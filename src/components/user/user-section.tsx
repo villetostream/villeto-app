@@ -1095,6 +1095,11 @@ export function UserSection() {
       return;
     }
     if (isConfirmationDetailPage) {
+      const from = searchParams.get("from");
+      if (from && from.startsWith("/") && !from.startsWith("//")) {
+        router.push(from);
+        return;
+      }
       router.push("/procurement/confirmation");
       return;
     }

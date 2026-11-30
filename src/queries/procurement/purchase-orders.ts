@@ -12,6 +12,9 @@ import { STALE_TIMES } from "@/lib/constants/stale-times";
 import {
   PurchaseOrderRecord,
   DeliveryReceiptRecord,
+  FulfillmentNoticeRecord,
+  PurchaseOrderFulfillmentsReceiptsData,
+  PurchaseOrderDisputesTimelineData,
   ReceiptEvidenceItem,
   FinalDecisionChoice,
   DeliveryOutcome,
@@ -20,6 +23,9 @@ import {
 export type {
   PurchaseOrderRecord,
   DeliveryReceiptRecord,
+  FulfillmentNoticeRecord,
+  PurchaseOrderFulfillmentsReceiptsData,
+  PurchaseOrderDisputesTimelineData,
   ReceiptEvidenceItem,
   FinalDecisionChoice,
   DeliveryOutcome,
@@ -44,6 +50,18 @@ export interface PurchaseOrderDetailResponse {
   message: string;
   status: number;
   data: PurchaseOrderRecord;
+}
+
+export interface PurchaseOrderFulfillmentsReceiptsResponse {
+  message: string;
+  status: number;
+  data: PurchaseOrderFulfillmentsReceiptsData;
+}
+
+export interface PurchaseOrderDisputesTimelineResponse {
+  message: string;
+  status: number;
+  data: PurchaseOrderDisputesTimelineData;
 }
 
 // ── List Purchase Orders ────────────────────────────────────────────────────
@@ -177,6 +195,70 @@ export const usePurchaseOrder = (id: string) => {
     staleTime: STALE_TIMES.LIVE,
   });
 };
+
+export const usePurchaseOrderFulfillmentsReceipts = (
+  id: string,
+  options?: { enabled?: boolean },
+) => {
+  const axios = useAxios();
+
+  return useQuery({
+    queryKey: workspaceQueryKey(
+      QUERY_KEYS.procurement.purchaseOrderFulfillmentsReceipts(id),
+    ),
+    queryFn: async () => {
+      const response = await axios.get<PurchaseOrderFulfillmentsReceiptsResponse>(
+        PROCUREMENT_KEYS.PURCHASE_ORDER_FULFILLMENTS_RECEIPTS(id),
+        { _skipErrorToast: true } as any,
+      );
+      return response.data;
+    },
+    enabled: !!id && (options?.enabled ?? true),
+    staleTime: STALE_TIMES.LIVE,
+  });
+};
+
+export const usePurchaseOrderDisputesTimeline = (
+  id: string,
+  options?: { enabled?: boolean },
+) => {
+  const axios = useAxios();
+
+  return useQuery({
+    queryKey: workspaceQueryKey(
+      QUERY_KEYS.procurement.purchaseOrderDisputesTimeline(id),
+    ),
+    queryFn: async () => {
+      const response = await axios.get<PurchaseOrderDisputesTimelineResponse>(
+        PROCUREMENT_KEYS.PURCHASE_ORDER_DISPUTES_TIMELINE(id),
+        { _skipErrorToast: true } as any,
+      );
+      return response.data;
+    },
+    enabled: !!id && (options?.enabled ?? true),
+    staleTime: STALE_TIMES.LIVE,
+  });
+};
+
+/**
+ * Merges receipt records from `/fulfillments-receipts` and dispute records from
+ * `/disputes-timeline` by `deliveryReceiptId` into a single deduplicated list.
+ */
+export function mergeReceiptConfirmations(
+  receipts: DeliveryReceiptRecord[] = [],
+  disputes: DeliveryReceiptRecord[] = [],
+): DeliveryReceiptRecord[] {
+  const byId = new Map<string, DeliveryReceiptRecord>();
+  for (const r of receipts) {
+    if (r.deliveryReceiptId) byId.set(r.deliveryReceiptId, r);
+  }
+  for (const d of disputes) {
+    if (d.deliveryReceiptId && !byId.has(d.deliveryReceiptId)) {
+      byId.set(d.deliveryReceiptId, d);
+    }
+  }
+  return Array.from(byId.values());
+}
 
 // ── Create Standalone Purchase Order (without PR) ───────────────────────────
 

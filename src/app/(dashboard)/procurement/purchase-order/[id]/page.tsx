@@ -8,6 +8,9 @@ import { AlertCircle, X, Loader2, XCircle, PackageCheck, Pencil, Plus, Trash2, A
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   usePurchaseOrder,
+  usePurchaseOrderFulfillmentsReceipts,
+  usePurchaseOrderDisputesTimeline,
+  mergeReceiptConfirmations,
   useIssuePurchaseOrder,
   useClosePurchaseOrder,
   useCancelPurchaseOrder,
@@ -31,6 +34,7 @@ import { useAuthorizationPolicies } from "@/features/auth/use-authorization-poli
 import { workspaceReadOnly } from "@/features/entity-workspace/store";
 import { getPOStatusLabel } from "@/lib/constants/purchase-order-status";
 import {
+  canPOAccessList,
   canPOApprove,
   canPOCancel,
   canPOClose,
@@ -307,6 +311,7 @@ function PODetailPage() {
   const canCancelPO   = !isReadOnly && (policies.purchaseOrders.canCancel || canPOCancel(can));
   const canReceivePO  = !isReadOnly && (policies.purchaseOrders.canReceive || canPOReceive(can));
   const canUpdateDraft = !isReadOnly && (policies.purchaseOrders.canUpdateDraft || canPOUpdateDraft(can));
+  const canViewConfirmation = canPOAccessList(can);
 
   type ModalType = "submit" | "issue" | "close" | "cancel" | "withdraw" | "approve" | "reject" | "delete_draft" | "edit_header" | "line_items" | "delete_line_item" | "final_billing" | null;
   const [modal, setModal] = useState<string | null>(null);
@@ -323,9 +328,33 @@ function PODetailPage() {
   const [submissionWarnings, setSubmissionWarnings] = useState<any[]>([]);
   const [isSubmissionWarningModalOpen, setIsSubmissionWarningModalOpen] = useState(false);
 
-  const { data, isPending: isQueryPending, isError, refetch } = usePurchaseOrder(id);
+  const { data, isPending: isQueryPending, isError, refetch: refetchBase } = usePurchaseOrder(id);
+  const { data: fulfillmentsReceiptsData, refetch: refetchFulfillments } =
+    usePurchaseOrderFulfillmentsReceipts(id);
+  const { data: disputesTimelineData, refetch: refetchDisputes } =
+    usePurchaseOrderDisputesTimeline(id);
+  const refetch = async () => {
+    await Promise.all([refetchBase(), refetchFulfillments(), refetchDisputes()]);
+  };
   const isPageLoading = isQueryPending && !data;
-  const po = data?.data;
+  const po = useMemo(() => {
+    if (!data?.data) return undefined;
+    const frData = fulfillmentsReceiptsData?.data;
+    const dtData = disputesTimelineData?.data;
+    const mergedReceipts = mergeReceiptConfirmations(
+      frData?.receipts ?? data.data.receiptConfirmations ?? data.data.receipts ?? [],
+      dtData?.disputes ?? data.data.disputes ?? [],
+    );
+    return {
+      ...data.data,
+      fulfillments: frData?.fulfillments ?? data.data.fulfillments ?? [],
+      deliveryNotices: frData?.deliveryNotices ?? data.data.deliveryNotices ?? [],
+      receipts: frData?.receipts ?? data.data.receipts ?? [],
+      receiptConfirmations: mergedReceipts,
+      disputes: dtData?.disputes ?? data.data.disputes ?? [],
+      timeline: dtData?.timeline ?? data.data.timeline ?? [],
+    };
+  }, [data?.data, fulfillmentsReceiptsData?.data, disputesTimelineData?.data]);
 
   const lineItemsToDisplay = useMemo(() => {
     return policyViolations 
@@ -1127,13 +1156,23 @@ function PODetailPage() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => router.push(`/procurement/confirmation/${id}`)}
-                className="h-8 px-3.5 rounded-lg bg-[#087f70] text-white text-xs font-semibold hover:bg-[#076a5e] transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
-              >
-                View Receiving Details
-              </button>
+              {canViewConfirmation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentSearch = searchParams.toString();
+                    const returnPath = currentSearch
+                      ? `/procurement/purchase-order/${id}?${currentSearch}`
+                      : `/procurement/purchase-order/${id}`;
+                    router.push(
+                      `/procurement/confirmation/${id}?from=${encodeURIComponent(returnPath)}`,
+                    );
+                  }}
+                  className="h-8 px-3.5 rounded-lg bg-[#087f70] text-white text-xs font-semibold hover:bg-[#076a5e] transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                >
+                  View Receiving Details
+                </button>
+              )}
             </div>
           )}
 

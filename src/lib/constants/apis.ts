@@ -127,6 +127,12 @@ export const PROCUREMENT_KEYS = {
   /** GET — dedicated confirmations/receiving queue endpoint */
   PURCHASE_ORDER_CONFIRMATIONS: "procurement/purchase-orders/confirmations",
   PURCHASE_ORDER: (id: string) => `procurement/purchase-orders/${id}` as const,
+  /** GET — purchase-order fulfillments, delivery notices, and receipts */
+  PURCHASE_ORDER_FULFILLMENTS_RECEIPTS: (id: string) =>
+    `procurement/purchase-orders/${id}/fulfillments-receipts` as const,
+  /** GET — purchase-order disputes and timeline */
+  PURCHASE_ORDER_DISPUTES_TIMELINE: (id: string) =>
+    `procurement/purchase-orders/${id}/disputes-timeline` as const,
   CANCEL_PURCHASE_ORDER: (id: string) => `procurement/purchase-orders/${id}/cancel` as const,
   ISSUE_PURCHASE_ORDER: (id: string) => `procurement/purchase-orders/${id}/issue` as const,
   CLOSE_PURCHASE_ORDER: (id: string) => `procurement/purchase-orders/${id}/close` as const,

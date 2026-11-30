@@ -29,6 +29,9 @@ import { toast } from "sonner";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import {
   usePurchaseOrder,
+  usePurchaseOrderFulfillmentsReceipts,
+  usePurchaseOrderDisputesTimeline,
+  mergeReceiptConfirmations,
   useConfirmPOReceipt,
   useUploadFulfillmentReceiptEvidence,
   useUploadReceiptExceptionEvidence,
@@ -2787,8 +2790,12 @@ function ConfirmationDetailPage() {
   const [selectedItemForDrawer, setSelectedItemForDrawer] = useState<any>(null);
 
   const { data, isLoading, isError } = usePurchaseOrder(id);
+  const { data: fulfillmentsReceiptsData, isLoading: isFulfillmentsLoading } =
+    usePurchaseOrderFulfillmentsReceipts(id);
+  const { data: disputesTimelineData, isLoading: isDisputesLoading } =
+    usePurchaseOrderDisputesTimeline(id);
 
-  if (isLoading) {
+  if (isLoading || isFulfillmentsLoading || isDisputesLoading) {
     return (
       <div className="flex h-full items-center justify-center p-12">
         <Loader2 className="w-6 h-6 animate-spin text-[#087f70]" />
@@ -2804,7 +2811,22 @@ function ConfirmationDetailPage() {
     );
   }
 
-  const po = data.data as any;
+  const frData = fulfillmentsReceiptsData?.data;
+  const dtData = disputesTimelineData?.data;
+  const mergedReceipts = mergeReceiptConfirmations(
+    frData?.receipts ?? data.data.receiptConfirmations ?? data.data.receipts ?? [],
+    dtData?.disputes ?? data.data.disputes ?? [],
+  );
+
+  const po = {
+    ...data.data,
+    fulfillments: frData?.fulfillments ?? data.data.fulfillments ?? [],
+    deliveryNotices: frData?.deliveryNotices ?? data.data.deliveryNotices ?? [],
+    receipts: frData?.receipts ?? data.data.receipts ?? [],
+    receiptConfirmations: mergedReceipts,
+    disputes: dtData?.disputes ?? data.data.disputes ?? [],
+    timeline: dtData?.timeline ?? data.data.timeline ?? [],
+  } as any;
   const canReceive =
     po.status === "ready_for_delivery" ||
     po.status === "partially_delivered" ||
