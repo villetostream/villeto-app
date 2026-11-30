@@ -180,6 +180,63 @@ export interface DeliveryReceiptRecord {
   lineItems?: DeliveryReceiptLineItemRecord[];
 }
 
+export interface FulfillmentNoticeLineItemRecord {
+  vendorDeliveryNoticeLineItemId?: string;
+  purchaseOrderLineItemId?: string;
+  name?: string;
+  quantityOrdered?: number;
+  quantityShipped?: number;
+  quantityReady?: number;
+  fulfillmentMethod?: string | null;
+  expectedDeliveryDate?: string | null;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  packingSlipNumber?: string | null;
+  remainingDisposition?: string | null;
+  dispositionReason?: string | null;
+  expectedReadyDate?: string | null;
+  quantityReceived?: number;
+  quantityAwaitingReceipt?: number;
+  [key: string]: unknown;
+}
+
+export interface FulfillmentNoticeRecord {
+  vendorDeliveryNoticeId: string;
+  shipmentReference?: string | null;
+  fulfillmentReference?: string | null;
+  declaration?: string | null;
+  fulfillmentMethod?: string | null;
+  status?: string | null;
+  shippedAt?: string | null;
+  readyAt?: string | null;
+  dispatchedAt?: string | null;
+  dispatchReference?: string | null;
+  dispatchStatus?: string | null;
+  expectedDeliveryDate?: string | null;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  packingSlipNumber?: string | null;
+  notes?: string | null;
+  isPartial?: boolean;
+  lineItems?: FulfillmentNoticeLineItemRecord[];
+  [key: string]: unknown;
+}
+
+export interface PurchaseOrderFulfillmentsReceiptsData {
+  purchaseOrderId: string;
+  legalEntity?: Record<string, unknown>;
+  fulfillments: FulfillmentNoticeRecord[];
+  deliveryNotices: FulfillmentNoticeRecord[];
+  receipts: DeliveryReceiptRecord[];
+}
+
+export interface PurchaseOrderDisputesTimelineData {
+  purchaseOrderId: string;
+  legalEntity?: Record<string, unknown>;
+  disputes: DeliveryReceiptRecord[];
+  timeline: import("../react-query/expenses").TimelineEvent[];
+}
+
 export interface PurchaseOrderLineItemRecord {
   purchaseRequestLineItemId?: string;
   purchaseOrderLineItemId?: string;
@@ -276,6 +333,10 @@ export interface PurchaseOrderRecord {
   /** Dispatched by vendor but not yet confirmed as received by the tenant */
   quantityAwaitingReceipt?: number;
   receiptConfirmations?: DeliveryReceiptRecord[];
+  receipts?: DeliveryReceiptRecord[];
+  fulfillments?: FulfillmentNoticeRecord[];
+  deliveryNotices?: FulfillmentNoticeRecord[];
+  disputes?: DeliveryReceiptRecord[];
   updatedAt?: string;
   shipmentDate?: string | null;
   digitalDeliveryDate?: string | null;

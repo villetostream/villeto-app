@@ -57,6 +57,8 @@ export const QUERY_KEYS = {
         purchaseRequest:   (id: string) => ['procurement', 'purchase-requests', id] as const,
         purchaseOrders:    ['procurement', 'purchase-orders'] as const,
         purchaseOrder:     (id: string) => ['procurement', 'purchase-orders', id] as const,
+        purchaseOrderFulfillmentsReceipts: (id: string) => ['procurement', 'purchase-orders', id, 'fulfillments-receipts'] as const,
+        purchaseOrderDisputesTimeline:     (id: string) => ['procurement', 'purchase-orders', id, 'disputes-timeline'] as const,
         confirmations:     (params?: Record<string, unknown>) => params ? ['procurement', 'confirmations', params] as const : ['procurement', 'confirmations'] as const,
         fulfillmentExceptions: (params?: Record<string, unknown>) => params ? ['procurement', 'fulfillment-exceptions', params] as const : ['procurement', 'fulfillment-exceptions'] as const,
         fulfillmentException: (deliveryReceiptId: string) => ['procurement', 'fulfillment-exceptions', deliveryReceiptId] as const,
