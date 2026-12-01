@@ -322,7 +322,8 @@ export function DemoWorkspaceShell({
 
       {/* ── Architecture Guide Modal (Non-intrusive) ── */}
       <Dialog open={showGuideModal} onOpenChange={setShowGuideModal}>
-        <DialogContent className="sm:max-w-3xl rounded-2xl p-6 max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl rounded-2xl p-0 overflow-hidden">
+          <div className="p-6 max-h-[88vh] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
           <DialogHeader className="space-y-1">
             <DialogTitle className="text-base font-bold text-[#10231d]">
               Spend Management &amp; AP Architecture Guide
@@ -391,6 +392,7 @@ export function DemoWorkspaceShell({
                 </p>
               </div>
             </div>
+          </div>
           </div>
         </DialogContent>
       </Dialog>

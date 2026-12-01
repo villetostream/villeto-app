@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -55,6 +56,7 @@ export function DemoAddBillWizardModal({
   const {
     vendors,
     ipas,
+    companyApCards,
     companyCardCapabilityEnabled,
     createStandardBillWizard,
   } = useBillPayDemoStore();
@@ -100,6 +102,9 @@ export function DemoAddBillWizardModal({
 
   // Step 3: Payment Details
   const [paymentMethod, setPaymentMethod] = useState<"bank_transfer" | "company_card">("bank_transfer");
+  const [selectedCardId, setSelectedCardId] = useState<string>(
+    companyApCards[0]?.id || "ap_card_ng_4821",
+  );
   const [beneficiaryName, setBeneficiaryName] = useState("");
   const [beneficiaryBank, setBeneficiaryBank] = useState("Access Bank PLC");
   const [accountNumber, setAccountNumber] = useState("");
@@ -336,7 +341,8 @@ export function DemoAddBillWizardModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-3xl rounded-2xl p-6 max-h-[92vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl w-[95vw] rounded-2xl p-0 overflow-hidden">
+          <div className="p-6 max-h-[90vh] overflow-y-auto overflow-x-hidden [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
           <DialogHeader className="pb-3 border-b border-black/[0.06]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -425,7 +431,7 @@ export function DemoAddBillWizardModal({
                 />
 
                 {vendorDropdownOpen && (
-                  <div className="absolute z-40 left-0 right-0 top-[62px] bg-white border border-black/[0.08] rounded-xl shadow-lg max-h-56 overflow-y-auto py-1">
+                  <div className="absolute z-40 left-0 right-0 top-[62px] bg-white border border-black/[0.08] rounded-xl shadow-lg max-h-56 overflow-y-auto py-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
                     {filteredVendors.map((v) => (
                       <button
                         key={v.id}
@@ -436,6 +442,10 @@ export function DemoAddBillWizardModal({
                           setVendorId(v.id);
                           setVendorQuery(v.name);
                           setPaymentTermCode(v.paymentTermCode || "NET30");
+                          setSupportType("non_po");
+                          setPoNumber("");
+                          setIpaId("");
+                          setLines([]);
                           setVendorDropdownOpen(false);
                         }}
                         className="w-full text-left px-3.5 py-2 hover:bg-[#f0faf8] flex items-center justify-between gap-2"
@@ -525,25 +535,42 @@ export function DemoAddBillWizardModal({
                 </div>
 
                 {billType === "invoice" ? (
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="font-semibold text-[#10231d]">Procurement Backing</label>
                     <Select
                       value={supportType}
-                      onValueChange={(v) => setSupportType(v as typeof supportType)}
+                      onValueChange={(v) => {
+                        const next = v as typeof supportType;
+                        setSupportType(next);
+                        if (next !== "po_backed") {
+                          setPoNumber("");
+                        }
+                        if (next !== "internal_purchase_approval") {
+                          setIpaId("");
+                        }
+                        // Clear auto-filled PO/IPA line items when switching back to Standalone or changing backing
+                        setLines([]);
+                      }}
                     >
-                      <SelectTrigger className="h-9.5 rounded-xl text-xs bg-white">
+                      <SelectTrigger className="w-full max-w-full h-9.5 rounded-xl text-xs bg-white overflow-hidden [&>span]:truncate">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="rounded-xl">
                         <SelectItem value="non_po" className="text-xs">
                           Standalone (Non-PO)
                         </SelectItem>
-                        <SelectItem value="po_backed" className="text-xs">
-                          Match Approved Purchase Order (Partial Delivery Supported)
-                        </SelectItem>
-                        <SelectItem value="internal_purchase_approval" className="text-xs">
-                          Link Self-Recorded PO / Internal Approval (External Vendor)
-                        </SelectItem>
+                        {vendorMode === "existing" &&
+                          selectedVendor?.portalStatus === "portal_registered" && (
+                            <SelectItem value="po_backed" className="text-xs">
+                              Match Approved Purchase Order (PO)
+                            </SelectItem>
+                          )}
+                        {(vendorMode === "new_external" ||
+                          selectedVendor?.portalStatus !== "portal_registered") && (
+                          <SelectItem value="internal_purchase_approval" className="text-xs">
+                            Link External Purchase Approval (Internal PO)
+                          </SelectItem>
+                        )}
                       </SelectContent>
                     </Select>
                   </div>
@@ -568,12 +595,12 @@ export function DemoAddBillWizardModal({
                 )}
 
                 {billType === "invoice" && supportType === "po_backed" && (
-                  <div className="sm:col-span-2 p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] space-y-2">
+                  <div className="sm:col-span-2 min-w-0 p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] space-y-2">
                     <label className="font-bold text-[#087f70] block">
                       Select Approved Purchase Order (Auto-fills Unbilled Accepted Delivery Lines)
                     </label>
                     <Select value={poNumber} onValueChange={handleSelectPo}>
-                      <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                      <SelectTrigger className="w-full max-w-full h-9 rounded-xl text-xs bg-white overflow-hidden [&>span]:truncate">
                         <SelectValue placeholder="Choose PO with confirmed deliveries..." />
                       </SelectTrigger>
                       <SelectContent className="rounded-xl">
@@ -697,12 +724,19 @@ export function DemoAddBillWizardModal({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-semibold text-[#10231d]">Due Date</label>
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full h-9.5 px-3 rounded-xl border border-gray-200 text-xs"
+                  <label className="font-semibold text-[#10231d]">
+                    Due Date{" "}
+                    <span className="text-[10px] font-normal text-[#68726d]">
+                      (Auto-calculated from terms)
+                    </span>
+                  </label>
+                  <DatePicker
+                    date={dueDate ? new Date(`${dueDate}T00:00:00`) : undefined}
+                    setDate={(d) => {
+                      if (d) setDueDate(d.toISOString().slice(0, 10));
+                    }}
+                    placeholder="Select due date"
+                    className="h-9.5 rounded-xl border-gray-200 text-xs"
                   />
                 </div>
               </div>
@@ -932,17 +966,52 @@ export function DemoAddBillWizardModal({
                   </div>
                 )
               ) : (
-                <div className="p-4 rounded-xl bg-[#f0faf8] border border-[#c8ece4] flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <CreditCard className="w-5 h-5 text-[#087f70]" />
-                    <div>
-                      <p className="font-bold text-[#10231d]">Villeto Corporate Card ••••4821</p>
-                      <p className="text-[11px] text-[#065f55]">
-                        No raw PAN/CVV entered — linked to issued corporate card instrument.
-                      </p>
-                    </div>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#10231d]">
+                      Select Company AP Payment Card (Legal Entity Owned)
+                    </span>
+                    <span className="text-[11px] text-[#087f70] font-medium">
+                      Managed in Configuration &rarr; Funding &amp; AP Cards
+                    </span>
                   </div>
-                  <CheckCircle2 className="w-4 h-4 text-[#087f70]" />
+
+                  <div className="space-y-2 max-h-44 overflow-y-auto pr-0.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
+                    {companyApCards
+                      .filter((c) => c.isActive)
+                      .map((card) => {
+                        const active = selectedCardId === card.id;
+                        return (
+                          <button
+                            key={card.id}
+                            type="button"
+                            onClick={() => setSelectedCardId(card.id)}
+                            className={`w-full p-3.5 rounded-xl border flex items-center justify-between text-left transition-all ${
+                              active
+                                ? "bg-[#f0faf8] border-[#087f70]"
+                                : "bg-white border-gray-200 hover:border-gray-300"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <CreditCard className="w-4 h-4 text-[#087f70] shrink-0" />
+                              <div className="min-w-0">
+                                <p className="font-bold text-[#10231d] truncate">
+                                  {card.cardLabel} &bull; ••••{card.last4}
+                                </p>
+                                <p className="text-[11px] text-[#68726d] truncate">
+                                  {card.legalEntityName} &middot; {card.network} &middot; Limit {formatNgn(card.monthlyLimit)}/mo &middot; {card.glLiabilityAccount}
+                                </p>
+                              </div>
+                            </div>
+                            {active && <CheckCircle2 className="w-4 h-4 text-[#087f70] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  <p className="text-[11px] text-[#68726d]">
+                    <strong>ERP Standard:</strong> AP vendor bills are settled using <strong>organization-owned Company AP Cards</strong> (configured by Treasury under <em>Configuration &rarr; Funding &amp; AP Cards</em>), never individual employee T&amp;E cards.
+                  </p>
                 </div>
               )}
             </div>
@@ -994,6 +1063,7 @@ export function DemoAddBillWizardModal({
                 </Button>
               )}
             </div>
+          </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -1131,7 +1201,7 @@ export function DemoAddBillWizardModal({
                     <p className="text-[11px]">Fill out the form to add items to your staging list.</p>
                   </div>
                 ) : (
-                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                  <div className="space-y-2 max-h-56 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
                     {stagedLines.map((s) => (
                       <div
                         key={s.id}

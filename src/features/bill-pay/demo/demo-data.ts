@@ -211,6 +211,18 @@ export interface DemoFundingAccount {
   isActive: boolean;
 }
 
+export interface DemoCompanyApCard {
+  id: string;
+  cardLabel: string;
+  network: "Mastercard" | "Visa";
+  last4: string;
+  legalEntityName: string;
+  glLiabilityAccount: string;
+  monthlyLimit: number;
+  currency: "NGN" | "GHS";
+  isActive: boolean;
+}
+
 export interface DemoMatchLine {
   id: string;
   itemName: string;
@@ -688,6 +700,7 @@ export interface BillPayDemoState {
   approvalWorkflows: DemoApprovalWorkflowRule[];
   paymentAuthRules: DemoPaymentAuthRule[];
   fundingAccounts: DemoFundingAccount[];
+  companyApCards: DemoCompanyApCard[];
 }
 
 export function generateApprovalStepsForBill(params: {
@@ -776,7 +789,7 @@ export function createInitialDemoState(): BillPayDemoState {
         id: "vnd_mainone",
         name: "MainOne Cable (FiberOne)",
         category: "Internet & Telecom",
-        portalStatus: "directory_only",
+        portalStatus: "portal_registered",
         status: "approved",
         verifiedBankName: "Guaranty Trust Bank",
         verifiedAccountNumber: "0234891120",
@@ -2022,6 +2035,30 @@ export function createInitialDemoState(): BillPayDemoState {
         currency: "NGN",
         glAccount: "1012 · Providus Treasury Account",
         availableBalance: 18900000,
+        isActive: true,
+      },
+    ],
+    companyApCards: [
+      {
+        id: "ap_card_ng_4821",
+        cardLabel: "Villeto Nigeria AP Settlement Card",
+        network: "Mastercard",
+        last4: "4821",
+        legalEntityName: "Villeto Nigeria Ltd",
+        glLiabilityAccount: "2100 · Corporate Card Payable",
+        monthlyLimit: 10000000,
+        currency: "NGN",
+        isActive: true,
+      },
+      {
+        id: "ap_card_ng_7310",
+        cardLabel: "Treasury Virtual AP Card (Utilities & Cloud)",
+        network: "Visa",
+        last4: "7310",
+        legalEntityName: "Villeto Nigeria Ltd",
+        glLiabilityAccount: "2100 · Corporate Card Payable",
+        monthlyLimit: 5000000,
+        currency: "NGN",
         isActive: true,
       },
     ],

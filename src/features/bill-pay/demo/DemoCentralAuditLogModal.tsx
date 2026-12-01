@@ -186,7 +186,7 @@ export function DemoCentralAuditLogModal({
         </div>
 
         {/* Audit Log Table */}
-        <div className="flex-1 overflow-y-auto border border-black/[0.06] rounded-xl bg-white min-h-[300px]">
+        <div className="flex-1 overflow-y-auto border border-black/[0.06] rounded-xl bg-white min-h-[300px] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
           {filteredLogs.length === 0 ? (
             <div className="py-16 text-center text-xs text-[#68726d] space-y-2">
               <History className="w-8 h-8 text-gray-300 mx-auto" />
