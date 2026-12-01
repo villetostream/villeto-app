@@ -29,6 +29,13 @@ export type VendorSitePurposeV2 = "purchasing" | "invoicing" | "remit_to";
 export interface ConnectedLegalEntity {
   legalEntityId: string;
   legalName: string;
+  vendorEntityRelationshipId?: string;
+  relationshipStatus?: string;
+  lifecycleStatus?: VendorLifecycleStatus | string;
+  onboardingStatus?: string;
+  purchasingEnabled?: boolean;
+  invoicingEnabled?: boolean;
+  paymentEnabled?: boolean;
 }
 
 export interface VendorSiteV2 {
@@ -181,6 +188,96 @@ export function resolveVendorLifecycleStatus(
   return "invited";
 }
 
+export type DerivedVendorRelationship =
+  | "not_connected"
+  | "pending_connection"
+  | "under_review"
+  | "invited"
+  | "rejected"
+  | "suspended"
+  | "inactive"
+  | "connected";
+
+export function deriveVendorRelationshipState(params: {
+  relationshipOverride?: string | null;
+  relationshipParam?: string | null;
+  activeEntityId?: string | null;
+  connectedLegalEntities: ConnectedLegalEntity[];
+  activeRelationship?: RawEntityRelationship | null;
+  activeEntitySummary?: ConnectedLegalEntity | null;
+  rawVendor: Record<string, unknown>;
+  lifecycleStatus: VendorLifecycleStatus;
+}): DerivedVendorRelationship {
+  const {
+    relationshipOverride,
+    relationshipParam,
+    activeEntityId,
+    connectedLegalEntities,
+    activeRelationship,
+    activeEntitySummary,
+    rawVendor,
+    lifecycleStatus,
+  } = params;
+
+  if (relationshipOverride) {
+    return relationshipOverride as DerivedVendorRelationship;
+  }
+  if (relationshipParam === "not_connected") {
+    if (
+      activeEntityId &&
+      connectedLegalEntities.some((e) => e.legalEntityId === activeEntityId)
+    ) {
+      return "connected";
+    }
+    return "not_connected";
+  }
+  if (
+    activeEntityId &&
+    connectedLegalEntities.length > 0 &&
+    !connectedLegalEntities.some((e) => e.legalEntityId === activeEntityId)
+  ) {
+    return "not_connected";
+  }
+
+  const entityLifecycle = getString(activeEntitySummary?.lifecycleStatus)
+    .toLowerCase()
+    .trim();
+  const effectiveLifecycle = entityLifecycle || lifecycleStatus;
+
+  if (effectiveLifecycle === "pending_vendor_action") {
+    return "pending_connection";
+  }
+  if (effectiveLifecycle === "pending_company_approval") {
+    return "under_review";
+  }
+  if (effectiveLifecycle === "suspended") {
+    return "suspended";
+  }
+  if (effectiveLifecycle === "inactive") {
+    return "inactive";
+  }
+  if (effectiveLifecycle === "rejected") {
+    return "rejected";
+  }
+  if (effectiveLifecycle === "invited") {
+    return "invited";
+  }
+
+  const relStatus = (
+    activeRelationship?.status ||
+    activeEntitySummary?.relationshipStatus ||
+    getString(rawVendor.relationshipStatus)
+  )
+    .toLowerCase()
+    .trim();
+
+  if (relStatus === "suspended") return "suspended";
+  if (relStatus === "rejected" || relStatus === "declined") return "rejected";
+  if (relStatus === "pending") return "pending_connection";
+
+  return "connected";
+}
+
 export function normalizeConnectedLegalEntities(
   raw: Record<string, unknown>,
 ): { legalEntityCount: number; legalEntities: ConnectedLegalEntity[] } {
@@ -190,6 +287,26 @@ export function normalizeConnectedLegalEntities(
       legalEntityId: getString(item.legalEntityId) || getString(item.id),
       legalName:
         pickString(item, "legalName", "displayName", "name") || "Legal Entity",
+      vendorEntityRelationshipId:
+        getString(item.vendorEntityRelationshipId) || undefined,
+      relationshipStatus:
+        getString(item.relationshipStatus) ||
+        getString(item.status) ||
+        undefined,
+      lifecycleStatus: getString(item.lifecycleStatus) || undefined,
+      onboardingStatus: getString(item.onboardingStatus) || undefined,
+      purchasingEnabled:
+        typeof item.purchasingEnabled === "boolean"
+          ? item.purchasingEnabled
+          : undefined,
+      invoicingEnabled:
+        typeof item.invoicingEnabled === "boolean"
+          ? item.invoicingEnabled
+          : undefined,
+      paymentEnabled:
+        typeof item.paymentEnabled === "boolean"
+          ? item.paymentEnabled
+          : undefined,
     }))
     .filter((item) => Boolean(item.legalEntityId));
 
@@ -206,6 +323,26 @@ export function normalizeConnectedLegalEntities(
               legalName:
                 pickString(le, "legalName", "displayName", "name") ||
                 "Legal Entity",
+              vendorEntityRelationshipId:
+                getString(rel.vendorEntityRelationshipId) || undefined,
+              relationshipStatus:
+                getString(rel.relationshipStatus) ||
+                getString(rel.status) ||
+                undefined,
+              lifecycleStatus: getString(rel.lifecycleStatus) || undefined,
+              onboardingStatus: getString(rel.onboardingStatus) || undefined,
+              purchasingEnabled:
+                typeof rel.purchasingEnabled === "boolean"
+                  ? rel.purchasingEnabled
+                  : undefined,
+              invoicingEnabled:
+                typeof rel.invoicingEnabled === "boolean"
+                  ? rel.invoicingEnabled
+                  : undefined,
+              paymentEnabled:
+                typeof rel.paymentEnabled === "boolean"
+                  ? rel.paymentEnabled
+                  : undefined,
             };
           })
           .filter((item) => Boolean(item.legalEntityId));
@@ -660,28 +797,64 @@ export const useInviteVendorToEntityV2 = () => {
 
 /**
  * Get a single vendor's detail profile.
- * Uses entity-scoped `/vendor-network/vendors/:vendorId` when `entityScoped` is requested,
- * or `/vendor-management/:vendorId/profile` for full profile view.
+ * Uses entity-scoped `/vendor-network/vendors/:vendorId` by default with `X-Villeto-Legal-Entity`
+ * from the active switcher selection (or explicit `options.legalEntityId`), falling back to
+ * `/vendor-management/:vendorId/profile` on HTTP 404 or when `entityScoped` is explicitly `false`.
  */
 export const useVendorNetworkDetail = (
   vendorId: string,
-  options?: { entityScoped?: boolean; enabled?: boolean },
+  options?: {
+    entityScoped?: boolean;
+    enabled?: boolean;
+    legalEntityId?: string | null;
+  },
 ) => {
   const axiosInstance = useAxios();
-  const isEnabled = (options?.enabled ?? true) && !!vendorId;
+  const workspaceEnabled = useEntityWorkspaceStore((s) => s.snapshot?.enabled);
+  const workspaceHydrated = useEntityWorkspaceStore((s) => s.snapshot !== null);
+  const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
+  const defaultEntityId = useEntityWorkspaceStore(
+    (s) =>
+      s.snapshot?.defaultSelection ||
+      s.snapshot?.primaryAssignment?.legalEntityId ||
+      null,
+  );
+  const effectiveEntityHeader =
+    options?.legalEntityId !== undefined
+      ? options.legalEntityId
+      : workspaceSelection || defaultEntityId;
+  const shouldUseEntityScoped = options?.entityScoped ?? true;
+  const isWorkspaceReady =
+    options?.legalEntityId !== undefined ||
+    !workspaceHydrated ||
+    !workspaceEnabled ||
+    Boolean(effectiveEntityHeader);
+  const isEnabled =
+    (options?.enabled ?? true) &&
+    !!vendorId &&
+    workspaceHydrated &&
+    isWorkspaceReady;
 
   return useQuery({
     queryKey: workspaceQueryKey([
       "vendor-network",
       "detail",
       vendorId,
-      Boolean(options?.entityScoped),
+      shouldUseEntityScoped,
+      effectiveEntityHeader || "none",
     ]),
     queryFn: async () => {
       if (!vendorId) return null;
-      if (options?.entityScoped) {
+      if (shouldUseEntityScoped) {
+        const headers: Record<string, string> = {};
+        if (effectiveEntityHeader) {
+          headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+        }
         try {
-          const res = await axiosInstance.get(`/vendor-network/vendors/${vendorId}`);
+          const res = await axiosInstance.get(
+            `/vendor-network/vendors/${vendorId}`,
+            { headers },
+          );
           return res.data;
         } catch (error) {
           if (!isAxiosError(error) || error.response?.status !== 404) {
@@ -717,9 +890,11 @@ export const useVendorSitesV2 = (
   enabled = true,
 ) => {
   const axiosInstance = useAxios();
+  const workspaceHydrated = useEntityWorkspaceStore((s) => s.snapshot !== null);
   const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
   const effectiveEntityHeader =
     params?.legalEntityId !== undefined ? params.legalEntityId : workspaceSelection;
+  const isReady = params?.legalEntityId !== undefined || workspaceHydrated;
 
   return useQuery({
     queryKey: workspaceQueryKey([
@@ -729,7 +904,7 @@ export const useVendorSitesV2 = (
       effectiveEntityHeader || "none",
       params,
     ]),
-    enabled: enabled && !!vendorId,
+    enabled: enabled && !!vendorId && isReady,
     queryFn: async () => {
       const query = new URLSearchParams();
       if (params?.page) query.set("page", String(params.page));
@@ -819,22 +994,42 @@ export interface RawEntityRelationship {
 export const useVendorEntityRelationships = (
   vendorId: string | undefined,
   enabled = true,
+  legalEntityId?: string | null,
 ) => {
   const axiosInstance = useAxios();
+  const workspaceHydrated = useEntityWorkspaceStore((s) => s.snapshot !== null);
+  const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
+  const defaultEntityId = useEntityWorkspaceStore(
+    (s) =>
+      s.snapshot?.defaultSelection ||
+      s.snapshot?.primaryAssignment?.legalEntityId ||
+      null,
+  );
   const workspaceGeneration = useEntityWorkspaceStore((s) => s.generation);
+  const effectiveEntityHeader =
+    legalEntityId !== undefined
+      ? legalEntityId
+      : workspaceSelection || defaultEntityId;
+  const isReady = legalEntityId !== undefined || workspaceHydrated;
 
   return useQuery({
     queryKey: [
       "vendor-management",
       "entity-relationships",
       vendorId,
+      effectiveEntityHeader || "none",
       workspaceGeneration,
     ],
-    enabled: enabled && !!vendorId,
+    enabled: enabled && !!vendorId && isReady,
     queryFn: async () => {
       try {
+        const headers: Record<string, string> = {};
+        if (effectiveEntityHeader) {
+          headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+        }
         const response = await axiosInstance.get(
           `/vendor-management/${vendorId}/entity-relationships`,
+          { headers },
         );
         const body = asRecord(response.data);
         const data = body.data ?? response.data;
@@ -857,12 +1052,33 @@ export const useVendorEntityRelationships = (
  */
 export const useVendorSiteDetailV2 = (siteId: string | null, enabled = true) => {
   const axiosInstance = useAxios();
+  const workspaceHydrated = useEntityWorkspaceStore((s) => s.snapshot !== null);
+  const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
+  const defaultEntityId = useEntityWorkspaceStore(
+    (s) =>
+      s.snapshot?.defaultSelection ||
+      s.snapshot?.primaryAssignment?.legalEntityId ||
+      null,
+  );
+  const effectiveEntityHeader = workspaceSelection || defaultEntityId;
 
   return useQuery({
-    queryKey: workspaceQueryKey(["vendor-network", "site-detail-v2", siteId]),
-    enabled: enabled && !!siteId,
+    queryKey: workspaceQueryKey([
+      "vendor-network",
+      "site-detail-v2",
+      siteId,
+      effectiveEntityHeader || "none",
+    ]),
+    enabled: enabled && !!siteId && workspaceHydrated,
     queryFn: async () => {
-      const response = await axiosInstance.get(`/vendor-network/v2/sites/${siteId}`);
+      const headers: Record<string, string> = {};
+      if (effectiveEntityHeader) {
+        headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+      }
+      const response = await axiosInstance.get(
+        `/vendor-network/v2/sites/${siteId}`,
+        { headers },
+      );
       const body = asRecord(response.data);
       return normalizeVendorSite(body.data ?? response.data);
     },
@@ -882,15 +1098,29 @@ export const useAssignVendorSitesV2 = (vendorId: string, relationshipId?: string
   return useMutation({
     mutationFn: async (payload: {
       relationshipId?: string;
+      legalEntityId?: string | null;
       siteAssignments: EntityInvitationSiteAssignmentInput[];
     }) => {
       const targetRelationshipId = payload.relationshipId || relationshipId;
       if (!targetRelationshipId) {
         throw new Error("A legal-entity relationship ID is required to assign sites.");
       }
+      const workspaceState = useEntityWorkspaceStore.getState();
+      const effectiveEntityHeader =
+        payload.legalEntityId !== undefined
+          ? payload.legalEntityId
+          : workspaceState.selection ||
+            workspaceState.snapshot?.defaultSelection ||
+            workspaceState.snapshot?.primaryAssignment?.legalEntityId ||
+            null;
+      const headers: Record<string, string> = {};
+      if (effectiveEntityHeader) {
+        headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+      }
       const response = await axiosInstance.post(
         `/vendor-network/v2/vendors/${vendorId}/entity-relationships/${targetRelationshipId}/site-assignments`,
         { siteAssignments: payload.siteAssignments },
+        { headers },
       );
       return response.data;
     },
@@ -908,8 +1138,22 @@ export const useEntityRelationshipDocumentsV2 = (
   vendorId: string,
   relationshipId: string | null | undefined,
   enabled = true,
+  legalEntityId?: string | null,
 ) => {
   const axiosInstance = useAxios();
+  const workspaceHydrated = useEntityWorkspaceStore((s) => s.snapshot !== null);
+  const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
+  const defaultEntityId = useEntityWorkspaceStore(
+    (s) =>
+      s.snapshot?.defaultSelection ||
+      s.snapshot?.primaryAssignment?.legalEntityId ||
+      null,
+  );
+  const effectiveEntityHeader =
+    legalEntityId !== undefined
+      ? legalEntityId
+      : workspaceSelection || defaultEntityId;
+  const isReady = legalEntityId !== undefined || workspaceHydrated;
 
   return useQuery({
     queryKey: workspaceQueryKey([
@@ -917,11 +1161,17 @@ export const useEntityRelationshipDocumentsV2 = (
       "relationship-documents-v2",
       vendorId,
       relationshipId,
+      effectiveEntityHeader || "none",
     ]),
-    enabled: enabled && !!vendorId && !!relationshipId,
+    enabled: enabled && !!vendorId && !!relationshipId && isReady,
     queryFn: async () => {
+      const headers: Record<string, string> = {};
+      if (effectiveEntityHeader) {
+        headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+      }
       const response = await axiosInstance.get(
         `/vendor-network/v2/vendors/${vendorId}/entity-relationships/${relationshipId}/documents`,
+        { headers },
       );
       const body = asRecord(response.data);
       const inner = isRecord(body.data) ? body.data : body;
@@ -952,6 +1202,7 @@ export const useApproveEntityRelationshipV2 = (
   return useMutation({
     mutationFn: async (payload: {
       relationshipId?: string;
+      legalEntityId?: string | null;
       decision: "approved" | "rejected";
       reason: string;
       paymentTermsDecision?: "approved" | "rejected";
@@ -961,10 +1212,27 @@ export const useApproveEntityRelationshipV2 = (
       if (!targetRelationshipId) {
         throw new Error("A legal-entity relationship ID is required.");
       }
-      const { relationshipId: _omit, ...body } = payload;
+      const {
+        relationshipId: _omit,
+        legalEntityId,
+        ...body
+      } = payload;
+      const workspaceState = useEntityWorkspaceStore.getState();
+      const effectiveEntityHeader =
+        legalEntityId !== undefined
+          ? legalEntityId
+          : workspaceState.selection ||
+            workspaceState.snapshot?.defaultSelection ||
+            workspaceState.snapshot?.primaryAssignment?.legalEntityId ||
+            null;
+      const headers: Record<string, string> = {};
+      if (effectiveEntityHeader) {
+        headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+      }
       const response = await axiosInstance.post(
         `/vendor-network/v2/vendors/${vendorId}/entity-relationships/${targetRelationshipId}/approve`,
         body,
+        { headers },
       );
       return response.data;
     },
@@ -988,10 +1256,25 @@ export const useVendorReview = (vendorId: string) => {
       note?: string;
       reason?: string;
       siteIds?: string[];
+      legalEntityId?: string | null;
     }) => {
+      const { legalEntityId, ...body } = payload;
+      const workspaceState = useEntityWorkspaceStore.getState();
+      const effectiveEntityHeader =
+        legalEntityId !== undefined
+          ? legalEntityId
+          : workspaceState.selection ||
+            workspaceState.snapshot?.defaultSelection ||
+            workspaceState.snapshot?.primaryAssignment?.legalEntityId ||
+            null;
+      const headers: Record<string, string> = {};
+      if (effectiveEntityHeader) {
+        headers["X-Villeto-Legal-Entity"] = effectiveEntityHeader;
+      }
       const response = await axiosInstance.patch(
         `/vendor-network/vendors/${vendorId}/review`,
-        payload,
+        body,
+        { headers },
       );
       return response.data;
     },

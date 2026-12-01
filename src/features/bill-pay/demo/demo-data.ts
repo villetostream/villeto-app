@@ -1,3 +1,216 @@
+export function maskAccountNumber(accountNumber?: string | null): string {
+  if (!accountNumber) return "—";
+  const digits = accountNumber.replace(/\s+/g, "");
+  if (digits.length <= 4) return `••••${digits}`;
+  return `••••${digits.slice(-4)}`;
+}
+
+export interface DemoLegalEntity {
+  id: string;
+  code: string;
+  legalName: string;
+  baseCurrency: "NGN" | "GHS";
+  readinessStatus: "accounting_ready" | "payment_workflow_ready";
+}
+
+export const DEMO_LEGAL_ENTITIES: DemoLegalEntity[] = [
+  {
+    id: "le_ng",
+    code: "VL-NG",
+    legalName: "Villeto Nigeria Ltd",
+    baseCurrency: "NGN",
+    readinessStatus: "payment_workflow_ready",
+  },
+  {
+    id: "le_gh",
+    code: "VL-GH",
+    legalName: "Villeto Ghana Ltd",
+    baseCurrency: "GHS",
+    readinessStatus: "accounting_ready",
+  },
+];
+
+export const DEMO_LEDGER_ACCOUNTS = [
+  { id: "gl_1520", code: "1520", name: "Computer Hardware", label: "1520 · Computer Hardware" },
+  { id: "gl_6010", code: "6010", name: "Office Lease Expense", label: "6010 · Office Lease Expense" },
+  { id: "gl_6100", code: "6100", name: "Electricity & Utilities", label: "6100 · Electricity & Utilities" },
+  { id: "gl_6210", code: "6210", name: "Bandwidth & Fiber", label: "6210 · Bandwidth & Fiber" },
+  { id: "gl_6300", code: "6300", name: "Cloud Hosting & SaaS", label: "6300 · Cloud Hosting & SaaS" },
+  { id: "gl_6400", code: "6400", name: "Legal & Professional Fees", label: "6400 · Legal & Professional Fees" },
+  { id: "gl_6450", code: "6450", name: "Marketing & Creative Services", label: "6450 · Marketing & Creative Services" },
+  { id: "gl_6510", code: "6510", name: "Statutory & Regulatory Fees", label: "6510 · Statutory & Regulatory Fees" },
+  { id: "gl_6520", code: "6520", name: "Facility Maintenance", label: "6520 · Facility Maintenance" },
+] as const;
+
+export const DEMO_TAX_CODES = [
+  { code: "NONE", label: "No VAT (0%)", rate: 0 },
+  { code: "VAT_7_5", label: "Nigeria VAT (7.5%)", rate: 7.5 },
+] as const;
+
+export const DEMO_WHT_CODES = [
+  { code: "NONE", label: "No WHT (0%)", rate: 0 },
+  { code: "WHT_5", label: "WHT Services / Supply (5%)", rate: 5 },
+  { code: "WHT_10", label: "WHT Professional / Rent (10%)", rate: 10 },
+] as const;
+
+export const DEMO_PAYMENT_TERMS = [
+  { code: "DUE_ON_RECEIPT", name: "Due on Receipt", days: 0 },
+  { code: "NET15", name: "Net 15 Days", days: 15 },
+  { code: "NET30", name: "Net 30 Days", days: 30 },
+  { code: "CUSTOM_0", name: "Specify per Invoice", days: 0 },
+] as const;
+
+export interface DemoPurchaseOrderRef {
+  poNumber: string;
+  vendorId: string;
+  vendorName: string;
+  department: string;
+  paymentTermCode: string;
+  lines: Array<{
+    id: string;
+    description: string;
+    unitOfMeasure: string;
+    unitPrice: number;
+    orderedQty: number;
+    acceptedGrnQty: number;
+    alreadyBilledQty: number;
+    glAccount: string;
+    ledgerAccountId: string;
+  }>;
+}
+
+export const DEMO_PURCHASE_ORDERS: DemoPurchaseOrderRef[] = [
+  {
+    poNumber: "PO-1794469015843-317",
+    vendorId: "vnd_dell",
+    vendorName: "Dell Supplies Nigeria",
+    department: "Engineering",
+    paymentTermCode: "NET30",
+    lines: [
+      {
+        id: "po_ln_1",
+        description: "Dell Latitude 7450 Business Laptop",
+        unitOfMeasure: "unit",
+        unitPrice: 500000,
+        orderedQty: 20,
+        acceptedGrnQty: 18,
+        alreadyBilledQty: 10,
+        glAccount: "1520 · Computer Hardware",
+        ledgerAccountId: "gl_1520",
+      },
+    ],
+  },
+  {
+    poNumber: "PO-2026-00412",
+    vendorId: "vnd_mainone",
+    vendorName: "MainOne Cable (FiberOne)",
+    department: "Engineering",
+    paymentTermCode: "NET15",
+    lines: [
+      {
+        id: "po_ln_2",
+        description: "Dedicated Fiber Failover Circuit Installation",
+        unitOfMeasure: "site",
+        unitPrice: 205000,
+        orderedQty: 2,
+        acceptedGrnQty: 1,
+        alreadyBilledQty: 0,
+        glAccount: "6210 · Bandwidth & Fiber",
+        ledgerAccountId: "gl_6210",
+      },
+    ],
+  },
+];
+
+export interface DemoBillLineItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unitOfMeasure: string;
+  unitPrice: number;
+  ledgerAccountId: string;
+  glAccount: string;
+  category: string;
+  vatRate: number;
+  whtRate: number;
+  subtotal: number;
+  vatAmount: number;
+  whtAmount: number;
+  lineTotal: number;
+}
+
+export interface DemoIpa {
+  id: string;
+  srpoNumber: string;
+  vendorId: string;
+  vendorName: string;
+  department: string;
+  category: string;
+  glAccount: string;
+  description: string;
+  approvedAmount: number;
+  consumedAmount: number;
+  remainingAmount: number;
+  validFrom: string;
+  validTo: string;
+  status: "approved" | "partially_consumed" | "fully_consumed";
+  approvedBy: string;
+  lines: Array<{
+    id: string;
+    description: string;
+    quantity: number;
+    unitOfMeasure: string;
+    unitPrice: number;
+    glAccount: string;
+  }>;
+}
+
+export interface DemoPaymentInstruction {
+  instructionId: string;
+  vendorId: string;
+  vendorName: string;
+  bankName: string;
+  maskedAccount: string;
+  amount: number;
+  billIds: string[];
+  billNumbers: string[];
+  status: "draft" | "authorized" | "exported" | "payment_recorded" | "returned";
+  bankReference?: string;
+  paidAt?: string;
+}
+
+export interface DemoApprovalWorkflowRule {
+  id: string;
+  name: string;
+  minAmount: number;
+  maxAmount: number | null;
+  department: string;
+  steps: string[];
+  preventSelfApproval: boolean;
+  isActive: boolean;
+}
+
+export interface DemoPaymentAuthRule {
+  id: string;
+  name: string;
+  minAmount: number;
+  maxAmount: number | null;
+  requiredAuthorizers: number;
+  requireDistinctFromMaker: boolean;
+  isActive: boolean;
+}
+
+export interface DemoFundingAccount {
+  id: string;
+  name: string;
+  bankName: string;
+  maskedAccount: string;
+  currency: "NGN" | "GHS";
+  glAccount: string;
+  availableBalance: number;
+  isActive: boolean;
+}
+
 export interface DemoMatchLine {
   id: string;
   itemName: string;
@@ -79,6 +292,16 @@ export interface DemoVendor {
   taxId?: string;
   contactEmail?: string;
   complianceRating?: "A" | "B" | "C";
+  onboardingMode?: "portal_invited" | "buyer_managed";
+  paymentTermCode?: string;
+  bankVerificationStatus?: "verified" | "pending" | "cooling_off";
+  coolingOffUntil?: string | null;
+  sites?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    purposes: ("purchasing" | "invoicing" | "remit_to")[];
+  }>;
 }
 
 export interface DemoAuditEntry {
@@ -172,10 +395,29 @@ export interface DemoBill {
   department: string;
   category: string;
   glAccount: string;
-  supportType: "non_po" | "po_backed" | "no_invoice_voucher";
+  supportType: "non_po" | "po_backed" | "no_invoice_voucher" | "internal_purchase_approval";
   invoiceAttached?: boolean;
   voucherType?: "contract_lease" | "advance_deposit" | "statutory_fee" | "payment_voucher";
   voucherReference?: string;
+  legalEntityId?: string;
+  createdByRole?: string;
+  ipaId?: string;
+  ipaNumber?: string;
+  paymentTermCode?: string;
+  lines?: DemoBillLineItem[];
+  subtotalAmount?: number;
+  vatAmount?: number;
+  whtAmount?: number;
+  netVendorPayable?: number;
+  postingStatus?: "unposted" | "posted" | "reversed";
+  financialObligationId?: string;
+  journalEntryId?: string;
+  paymentPreference?: {
+    method: "bank_transfer" | "company_card" | "virtual_card";
+    vendorPaymentAccountLabel?: string;
+    maskedAccountNumber?: string;
+    bankVerificationStatus?: "verified" | "pending";
+  };
   source:
     | "vendor_portal"
     | "email_ocr"
@@ -242,6 +484,11 @@ export interface DemoRecurringSchedule {
   contractEndDate?: string;
   autoRenew?: boolean;
   cancellationNoticeDays?: number;
+  paymentMethod?: "bank_transfer" | "card";
+  startDate?: string;
+  endDate?: string | null;
+  totalPaidToDate?: number;
+  cycleProgressPercent?: number;
 }
 
 export interface DemoRecurringOccurrence {
@@ -353,9 +600,18 @@ export interface DemoPayment {
     | "PROCESSING"
     | "AWAITING_CONFIRMATION"
     | "COMPLETED"
-    | "FAILED";
+    | "FAILED"
+    | "RETURNED";
   failureReason?: string;
   providerRef?: string;
+  executionChannel?: "manual_external" | "bank_file" | "provider_api";
+  createdByRole?: string;
+  authorizedBy?: string;
+  authorizedAt?: string;
+  exportedAt?: string;
+  returnedAmount?: number;
+  returnReason?: string;
+  instructions?: DemoPaymentInstruction[];
   allocations: Array<{
     billId: string;
     billNumber: string;
@@ -426,6 +682,12 @@ export interface BillPayDemoState {
   journals: DemoJournalEntry[];
   auditLogs: DemoAuditEntry[];
   currentDemoRole: string;
+  activeLegalEntityId: string;
+  companyCardCapabilityEnabled: boolean;
+  ipas: DemoIpa[];
+  approvalWorkflows: DemoApprovalWorkflowRule[];
+  paymentAuthRules: DemoPaymentAuthRule[];
+  fundingAccounts: DemoFundingAccount[];
 }
 
 export function generateApprovalStepsForBill(params: {
@@ -1631,5 +1893,137 @@ export function createInitialDemoState(): BillPayDemoState {
       },
     ],
     currentDemoRole: "FINANCE_CONTROLLER",
+    activeLegalEntityId: "le_ng",
+    companyCardCapabilityEnabled: true,
+    ipas: [
+      {
+        id: "ipa_photo_001",
+        srpoNumber: "IPA-2026-014",
+        vendorId: "vnd_ekedc",
+        vendorName: "Lagos Creative Media Studio (External)",
+        department: "Operations",
+        category: "Marketing & Creative",
+        glAccount: "6450 · Marketing & Creative Services",
+        description: "Q4 Product Launch Photography & Brand Shoot (Internal Spend Approval — not issued to vendor)",
+        approvedAmount: 400000,
+        consumedAmount: 0,
+        remainingAmount: 400000,
+        validFrom: "2026-11-01",
+        validTo: "2026-12-31",
+        status: "approved",
+        approvedBy: "Chidi Okafor (Financial Controller)",
+        lines: [
+          {
+            id: "ipa_l_1",
+            description: "Full-day studio photography & post-production editing",
+            quantity: 1,
+            unitOfMeasure: "package",
+            unitPrice: 400000,
+            glAccount: "6450 · Marketing & Creative Services",
+          },
+        ],
+      },
+      {
+        id: "ipa_legal_002",
+        srpoNumber: "IPA-2026-019",
+        vendorId: "vnd_lawma",
+        vendorName: "Adepoju & Partners Legal (External)",
+        department: "Administration",
+        category: "Legal & Professional",
+        glAccount: "6400 · Legal & Professional Fees",
+        description: "Annual Corporate Compliance & Tax Advisory Retainer (Internal Commitment)",
+        approvedAmount: 1500000,
+        consumedAmount: 350000,
+        remainingAmount: 1150000,
+        validFrom: "2026-10-01",
+        validTo: "2027-03-31",
+        status: "partially_consumed",
+        approvedBy: "Adebayo Okonjo (CFO)",
+        lines: [
+          {
+            id: "ipa_l_2",
+            description: "Corporate legal & regulatory advisory hours",
+            quantity: 10,
+            unitOfMeasure: "hours",
+            unitPrice: 150000,
+            glAccount: "6400 · Legal & Professional Fees",
+          },
+        ],
+      },
+    ],
+    approvalWorkflows: [
+      {
+        id: "wf_ap_1",
+        name: "Standard Operational Spend (< ₦100,000)",
+        minAmount: 0,
+        maxAmount: 99999,
+        department: "All Departments",
+        steps: ["Department Manager"],
+        preventSelfApproval: true,
+        isActive: true,
+      },
+      {
+        id: "wf_ap_2",
+        name: "Mid-Tier Finance Review (₦100,000 – ₦1,000,000)",
+        minAmount: 100000,
+        maxAmount: 1000000,
+        department: "All Departments",
+        steps: ["Department Manager", "Financial Controller"],
+        preventSelfApproval: true,
+        isActive: true,
+      },
+      {
+        id: "wf_ap_3",
+        name: "Executive Sign-Off (> ₦1,000,000)",
+        minAmount: 1000001,
+        maxAmount: null,
+        department: "All Departments",
+        steps: ["Department Manager", "Financial Controller", "Chief Financial Officer (CFO)"],
+        preventSelfApproval: true,
+        isActive: true,
+      },
+    ],
+    paymentAuthRules: [
+      {
+        id: "par_1",
+        name: "Standard Treasury Payout (≤ ₦1,000,000)",
+        minAmount: 0,
+        maxAmount: 1000000,
+        requiredAuthorizers: 1,
+        requireDistinctFromMaker: true,
+        isActive: true,
+      },
+      {
+        id: "par_2",
+        name: "High-Value Dual-Control Treasury (> ₦1,000,000)",
+        minAmount: 1000001,
+        maxAmount: null,
+        requiredAuthorizers: 2,
+        requireDistinctFromMaker: true,
+        isActive: true,
+      },
+    ],
+    fundingAccounts: [
+      {
+        id: "fa_zenith_ngn",
+        name: "Zenith Operating NGN · *8821",
+        bankName: "Zenith Bank PLC",
+        maskedAccount: "••••8821",
+        currency: "NGN",
+        glAccount: "1010 · Zenith Bank Operating",
+        availableBalance: 42500000,
+        isActive: true,
+      },
+      {
+        id: "fa_providus_ngn",
+        name: "Providus Treasury Main · *2837",
+        bankName: "Providus Bank",
+        maskedAccount: "••••2837",
+        currency: "NGN",
+        glAccount: "1012 · Providus Treasury Account",
+        availableBalance: 18900000,
+        isActive: true,
+      },
+    ],
   };
 }

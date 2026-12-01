@@ -169,44 +169,75 @@ export function DemoMatchingValidationEngine({ bill }: MatchingEngineProps) {
               </div>
             </div>
 
-            {/* Live Interactive Actions */}
+            {/* Live Interactive Actions (ERP-Compliant AP Resolutions) */}
             <div className="pt-2 border-t border-amber-200/60 flex flex-wrap items-center gap-2.5">
               <span className="text-[11px] font-semibold text-amber-900">
-                Test Exception Resolution Flows:
+                AP Exception Resolution Actions:
               </span>
               <Button
                 type="button"
                 size="sm"
-                disabled={isReceivingGoods}
-                onClick={handleSimulateDelivery}
+                onClick={() => {
+                  const res = useBillPayDemoStore
+                    .getState()
+                    .resolveMatchingException(
+                      bill.id,
+                      "revise_to_accepted_qty",
+                      "Capped payable to warehouse-accepted GRN quantity; remaining PO qty kept open in Procurement.",
+                    );
+                  if (res.ok) toast.success(res.message);
+                  else toast.error(res.message);
+                }}
                 className="rounded-lg bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8 gap-1.5"
               >
                 <PackageCheck className="w-3.5 h-3.5" />
-                {isReceivingGoods ? "Receiving Goods…" : "📦 Receive Remaining 4 Units in Warehouse"}
+                Revise Payable to Accepted Qty ({grnQty} Units)
               </Button>
 
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={isApplyingCredit}
-                onClick={handleApplyCreditNote}
+                onClick={() => {
+                  const res = useBillPayDemoStore
+                    .getState()
+                    .resolveMatchingException(
+                      bill.id,
+                      "request_supplier_correction",
+                      `Invoiced ${invoicedQty} units exceeds accepted delivery (${grnQty} units). Please issue revised invoice.`,
+                    );
+                  if (res.ok) toast.warning(res.message);
+                  else toast.error(res.message);
+                }}
                 className="rounded-lg border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-semibold h-8 gap-1.5"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
-                {isApplyingCredit ? "Applying…" : `Request Credit Note (${formatNgn(unreceivedAmount)})`}
+                Request Supplier Correction
               </Button>
 
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={handleAcceptReceived}
+                onClick={() => {
+                  const res = useBillPayDemoStore
+                    .getState()
+                    .resolveMatchingException(
+                      bill.id,
+                      "override_variance",
+                      "Authorized Controller/CFO variance override with audit trail.",
+                    );
+                  if (res.ok) toast.success(res.message);
+                  else toast.error(res.message);
+                }}
                 className="text-xs font-medium text-amber-800 hover:text-amber-950 h-8"
               >
-                Accept Delivered 6 Units Only
+                Authorized Variance Override
               </Button>
             </div>
+            <p className="text-[10px] text-amber-800/90">
+              Note: Physical Goods Receipt Notes (GRNs) are owned by <strong>Procurement → Confirmations</strong> (`/procurement/purchase-orders/confirmations`) — AP never fabricates a warehouse receipt or auto-creates a vendor credit note.
+            </p>
           </div>
         )}
 

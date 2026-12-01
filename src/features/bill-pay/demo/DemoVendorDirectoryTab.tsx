@@ -47,7 +47,7 @@ import {
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import { DemoBankVerificationModal } from "./DemoBankVerificationModal";
-import type { DemoVendor, DemoVendorCredit } from "./demo-data";
+import { maskAccountNumber, type DemoVendor, type DemoVendorCredit } from "./demo-data";
 
 function getDisplayTin(vendor: DemoVendor): string {
   if (vendor.taxId && vendor.taxId !== "TIN-99418290") {
@@ -71,6 +71,7 @@ function getDisplayTin(vendor: DemoVendor): string {
 
 export function DemoVendorDirectoryTab() {
   const {
+    activeLegalEntityId,
     vendors = [],
     bills = [],
     schedules = [],
@@ -619,6 +620,23 @@ export function DemoVendorDirectoryTab() {
                   onChange={(e) => setCreditReason(e.target.value)}
                   className="rounded-xl h-9 text-xs"
                 />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {[
+                    "External Vendor Overbilling",
+                    "Post-Acceptance Defect / Return",
+                    "Volume Rebate / SLA Credit",
+                    "Price / VAT Adjustment on Posted Bill",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCreditReason(preset)}
+                      className="px-2 py-0.5 rounded-md bg-[#f0faf8] border border-[#c8ece4] text-[10px] font-semibold text-[#065f55] hover:bg-[#e1f5f0]"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -679,6 +697,16 @@ export function DemoVendorDirectoryTab() {
             {vendorCredits.length} {vendorCredits.length === 1 ? "credit note" : "credit notes"} ready to offset
           </p>
         </div>
+      </div>
+
+      {/* Production Module Boundary Note */}
+      <div className="p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] text-xs text-[#065f55]">
+        <strong>Production Integration Note:</strong> Do <strong>not</strong> duplicate Villeto&apos;s existing{" "}
+        <span className="font-mono">/vendors</span> module inside Bill Pay. This demo view showcases the{" "}
+        <strong>3 extensions</strong> to add directly to <span className="font-mono">/vendors</span>:{" "}
+        (1) <strong>External (Off-Platform) Suppliers</strong>, (2){" "}
+        <strong>Dual-Control Bank Account Change Verification</strong>, and (3){" "}
+        <strong>Vendor Credit Notes</strong> (click any supplier row below &rarr; <em>Credit Notes</em> tab).
       </div>
 
       {/* Filter and Search Bar */}
@@ -746,13 +774,15 @@ export function DemoVendorDirectoryTab() {
             </div>
 
             {/* Onboard Supplier Button */}
-            <Button
-              type="button"
-              onClick={() => setShowOnboardModal(true)}
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8.5 px-3.5 gap-1.5 shadow-sm shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" /> Onboard Supplier
-            </Button>
+            {activeLegalEntityId !== "all" && (
+              <Button
+                type="button"
+                onClick={() => setShowOnboardModal(true)}
+                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8.5 px-3.5 gap-1.5 shadow-sm shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" /> Onboard Supplier
+              </Button>
+            )}
           </div>
         </div>
 
@@ -800,7 +830,12 @@ export function DemoVendorDirectoryTab() {
                               {vendor.name}
                             </p>
                             <p className="text-[11px] text-[#68726d] font-mono">
-                              TIN: {displayTin}
+                              TIN: {displayTin} ·{" "}
+                              <span className="font-sans font-semibold text-[#087f70]">
+                                {vendor.portalStatus === "portal_registered"
+                                  ? "Villeto Network"
+                                  : "External (Buyer-Managed)"}
+                              </span>
                             </p>
                           </div>
                         </div>
@@ -811,7 +846,7 @@ export function DemoVendorDirectoryTab() {
                       </td>
                       <td className="py-3 px-4">
                         <span className="font-mono text-xs text-gray-700 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 inline-block">
-                          {vendor.verifiedAccountNumber}
+                          {maskAccountNumber(vendor.verifiedAccountNumber)}
                         </span>
                       </td>
                       <td className="py-3 px-4">

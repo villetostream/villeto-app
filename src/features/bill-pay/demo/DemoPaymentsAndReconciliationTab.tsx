@@ -44,6 +44,7 @@ import { DemoJournalEntryDetailModal } from "./DemoJournalEntryDetailModal";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
 import {
+  maskAccountNumber,
   type DemoBankStatementLine,
   type DemoJournalEntry,
   type DemoPayment,
@@ -73,6 +74,7 @@ export function DemoPaymentsAndReconciliationTab({
       : initialTab || "payments";
 
   const {
+    activeLegalEntityId,
     bills,
     vendors,
     payments,
@@ -82,10 +84,28 @@ export function DemoPaymentsAndReconciliationTab({
     queryProviderStatus,
     retryFailedPayment,
     reconcileBankLine,
+    importBankStatementLine,
+    reverseBankReconciliation,
     createPaymentRun,
+    authorizePaymentRun,
+    exportPaymentRunBankFile,
+    recordInstructionManualPayment,
+    recordPaymentReturn,
     releasePayment,
     recordExternalPayment,
   } = useBillPayDemoStore();
+
+  const isReadOnlyAll = activeLegalEntityId === "all";
+
+  // Import Bank Statement modal state
+  const [showImportStatementModal, setShowImportStatementModal] = useState(false);
+  const [impChannel, setImpChannel] = useState<"NIP Bank Transfer" | "Card Settlement Feed">(
+    "NIP Bank Transfer",
+  );
+  const [impDescription, setImpDescription] = useState("NIP TRF / VENDOR SETTLEMENT");
+  const [impAmount, setImpAmount] = useState("250000");
+  const [impReference, setImpReference] = useState("");
+  const [impDate, setImpDate] = useState(new Date().toISOString().slice(0, 10));
 
   const [subTab, setSubTab] = useState<"payments" | "reconciliation" | "journals">(
     effectiveTab,
@@ -668,9 +688,9 @@ export function DemoPaymentsAndReconciliationTab({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[#68726d]">Account Number</p>
+                  <p className="text-[#68726d]">Account Number (Masked)</p>
                   <p className="font-semibold font-mono text-[#10231d] mt-1">
-                    {paymentVendor?.verifiedAccountNumber || "1014582901"}
+                    {maskAccountNumber(paymentVendor?.verifiedAccountNumber || "1014582901")}
                   </p>
                 </div>
                 <div>
@@ -691,6 +711,133 @@ export function DemoPaymentsAndReconciliationTab({
                 </div>
               </div>
             </div>
+
+            {/* V1 Payment Run — Per-Payee Instructions & Maker-Checker Controls */}
+            {selectedPayment.instructions && selectedPayment.instructions.length > 0 && (
+              <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden shadow-sm">
+                <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#10231d]">
+                      Per-Payee Payment Instructions ({selectedPayment.instructions.length})
+                    </h3>
+                    <p className="text-xs text-[#68726d]">
+                      V1 Flow: Maker-Checker Authorize → Export Bank File (CSV) → Record Manual Payment per beneficiary.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedPayment.status === "AWAITING_RELEASE" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          const res = authorizePaymentRun(selectedPayment.id);
+                          if (res.ok) toast.success(res.message);
+                          else toast.error(res.message);
+                        }}
+                        className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8"
+                      >
+                        Authorize Run (Maker-Checker)
+                      </Button>
+                    )}
+                    {(selectedPayment.status === "PROCESSING" || selectedPayment.authorizedBy) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const res = exportPaymentRunBankFile(selectedPayment.id);
+                          if (res.ok) toast.success(res.message);
+                          else toast.error(res.message);
+                        }}
+                        className="rounded-xl border-[#087f70]/40 text-[#087f70] hover:bg-[#f0faf8] text-xs font-semibold h-8"
+                      >
+                        Export Bank File (CSV)
+                      </Button>
+                    )}
+                    {selectedPayment.status === "COMPLETED" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const res = recordPaymentReturn(
+                            selectedPayment.id,
+                            "Beneficiary bank returned transfer (account dormant) — liability reopened.",
+                          );
+                          if (res.ok) toast.warning(res.message);
+                          else toast.error(res.message);
+                        }}
+                        className="rounded-xl border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold h-8"
+                      >
+                        Record Bank Return / Reversal
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-gray-100 bg-gray-50/60 text-[10px] font-semibold uppercase text-gray-500">
+                        <th className="py-3 px-4">Payee &amp; Masked Account</th>
+                        <th className="py-3 px-4">Bills Grouped</th>
+                        <th className="py-3 px-4 text-right">Amount</th>
+                        <th className="py-3 px-4">Instruction Status</th>
+                        <th className="py-3 px-4 text-right">V1 Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {selectedPayment.instructions.map((inst) => (
+                        <tr key={inst.instructionId} className="hover:bg-gray-50/70">
+                          <td className="py-3 px-4">
+                            <p className="font-bold text-[#10231d]">{inst.vendorName}</p>
+                            <p className="text-[11px] text-[#68726d] font-mono">
+                              {inst.bankName} · {inst.maskedAccount}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 text-gray-700">
+                            {inst.billNumbers.join(", ")}
+                          </td>
+                          <td className="py-3 px-4 text-right font-bold text-[#10231d] font-mono">
+                            {formatNgn(inst.amount)}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-800 uppercase">
+                              {inst.status.replace(/_/g, " ")}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {(inst.status === "authorized" || inst.status === "exported") ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  const ref = `BNK-${Date.now().toString().slice(-6)}`;
+                                  const res = recordInstructionManualPayment(
+                                    selectedPayment.id,
+                                    inst.instructionId,
+                                    { bankReference: ref, paymentDate: "2026-12-01" },
+                                  );
+                                  if (res.ok) toast.success(res.message);
+                                  else toast.error(res.message);
+                                }}
+                                className="rounded-lg bg-[#087f70] hover:bg-[#076a5e] text-white text-[11px] font-semibold h-7 px-3"
+                              >
+                                Record Manual Payment
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-[#68726d] font-mono">
+                                {inst.bankReference || "—"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* Allocated Bills Table */}
             <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden shadow-sm">
@@ -1035,16 +1182,18 @@ export function DemoPaymentsAndReconciliationTab({
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setSelectedBillIdsForRun(payableApprovedBills.map((b) => b.id));
-                    setShowPaymentRunModal(true);
-                  }}
-                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8.5 px-3.5 gap-1.5 shadow-sm"
-                >
-                  <Plus className="w-3.5 h-3.5" /> + Create Payment Run ({payableApprovedBills.length})
-                </Button>
+                {!isReadOnlyAll && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBillIdsForRun(payableApprovedBills.map((b) => b.id));
+                      setShowPaymentRunModal(true);
+                    }}
+                    className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8.5 px-3.5 gap-1.5 shadow-sm"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Create Payment Run ({payableApprovedBills.length})
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -1184,17 +1333,35 @@ export function DemoPaymentsAndReconciliationTab({
       {/* ── SUB-TAB 2: Bank & Card Statement Reconciliation ── */}
       {subTab === "reconciliation" && (
         <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 className="text-sm font-bold text-[#10231d] flex items-center gap-2">
                 <ArrowLeftRight className="w-4 h-4 text-[#087f70]" />
                 Bank &amp; Corporate Card Reconciliation
               </h2>
               <p className="text-xs text-[#68726d] mt-0.5">
-                Match actual bank statement lines and card settlement feeds to your completed Bill
+                Match imported bank statement lines and card settlement feeds to your completed Bill
                 Payments and approved Company Card Expenses.
               </p>
             </div>
+            {!isReadOnlyAll && (
+              <Button
+                type="button"
+                onClick={() => setShowImportStatementModal(true)}
+                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Import Bank Statement (CSV)
+              </Button>
+            )}
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#f0faf8] border border-[#c8ece4] text-xs text-[#065f55]">
+            <strong>How Reconciliation Works:</strong> Statement lines arrive via{" "}
+            <strong>Bank Statement CSV Import</strong> (or automated bank/card settlement feeds) after
+            payments are recorded. Matching a line confirms cash left the bank and clears{" "}
+            <span className="font-mono">1015 Bank Clearing</span> into{" "}
+            <span className="font-mono">1010 Operating Bank</span>. Click any row to inspect details, or{" "}
+            <strong>Reverse Match</strong> if matched in error.
           </div>
 
           {bankLines.length === 0 ? (
@@ -1208,91 +1375,91 @@ export function DemoPaymentsAndReconciliationTab({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {bankLines.map((line) => {
-                const matchingPayment =
-                  line.channel === "NIP Bank Transfer"
-                    ? payments.find(
-                        (p) =>
-                          p.status === "COMPLETED" &&
-                          !p.reconciledBankTxId &&
-                          (p.providerRef === line.reference || p.amount === line.amount),
-                      )
-                    : undefined;
+            <div className="overflow-x-auto -mx-5 px-5">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 text-[10px] font-semibold tracking-wider text-gray-400 uppercase">
+                    <th className="py-3 px-4">DATE &amp; REF</th>
+                    <th className="py-3 px-4">CHANNEL</th>
+                    <th className="py-3 px-4">BANK NARRATION</th>
+                    <th className="py-3 px-4">SUGGESTED MATCH</th>
+                    <th className="py-3 px-4 text-right">AMOUNT</th>
+                    <th className="py-3 px-4 text-right">STATUS</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {bankLines.map((line) => {
+                    const matchingPayment =
+                      line.channel === "NIP Bank Transfer"
+                        ? payments.find(
+                            (p) =>
+                              p.status === "COMPLETED" &&
+                              !p.reconciledBankTxId &&
+                              (p.providerRef === line.reference || p.amount === line.amount),
+                          )
+                        : undefined;
 
-                const matchingCardExp =
-                  line.channel === "Card Settlement Feed"
-                    ? companyCardExpenses.find(
-                        (e) =>
-                          e.reconciliationStatus === "PENDING" &&
-                          (e.providerTxId === line.reference || e.amount === line.amount),
-                      )
-                    : undefined;
+                    const matchingCardExp =
+                      line.channel === "Card Settlement Feed"
+                        ? companyCardExpenses.find(
+                            (e) =>
+                              e.reconciliationStatus === "PENDING" &&
+                              (e.providerTxId === line.reference || e.amount === line.amount),
+                          )
+                        : undefined;
 
-                const badge = mapDemoBadgeStatus(
-                  line.status === "MATCHED" ? "RECONCILED" : "PENDING",
-                );
+                    const badge = mapDemoBadgeStatus(
+                      line.status === "MATCHED" ? "RECONCILED" : "PENDING",
+                    );
 
-                return (
-                  <div
-                    key={line.id}
-                    onClick={() => setSelectedBankLine(line)}
-                    className="p-4 rounded-xl border border-black/[0.08] hover:border-[#087f70]/40 hover:bg-[#fbfcfb] transition-all cursor-pointer flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-bold uppercase">
-                          {line.channel}
-                        </span>
-                        <span className="text-xs font-bold text-[#10231d]">
+                    return (
+                      <tr
+                        key={line.id}
+                        onClick={() => setSelectedBankLine(line)}
+                        className="hover:bg-gray-50/70 cursor-pointer transition-colors text-xs"
+                      >
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <p className="font-semibold text-[#10231d]">{line.date}</p>
+                          <p className="text-[11px] font-mono text-[#68726d]">{line.reference}</p>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-bold uppercase">
+                            {line.channel}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-[#10231d] max-w-xs truncate">
                           {line.description}
-                        </span>
-                        <StatusBadge status={badge.status} label={badge.label} />
-                      </div>
-                      <p className="text-[11px] text-[#68726d]">
-                        {line.date} · Ref: {line.reference} ·{" "}
-                        <strong className="text-[#10231d]">{formatNgn(line.amount)}</strong>
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                      {line.status === "MATCHED" ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#087f70] bg-[#f0faf8] border border-[#c8ece4] px-3 py-1.5 rounded-xl">
-                          <CheckCircle2 className="w-4 h-4" /> Reconciled
-                        </span>
-                      ) : matchingPayment ? (
-                        <Button
-                          type="button"
-                          onClick={() => {
-                            reconcileBankLine(line.id, "ap_payment", matchingPayment.id);
-                            toast.success(`Matched to ${matchingPayment.paymentRef}`);
-                          }}
-                          className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4"
-                        >
-                          Match to {matchingPayment.paymentRef} ({formatNgn(matchingPayment.amount)})
-                        </Button>
-                      ) : matchingCardExp ? (
-                        <Button
-                          type="button"
-                          onClick={() => {
-                            reconcileBankLine(line.id, "card_expense", matchingCardExp.id);
-                            toast.success(`Matched to Card Expense (${matchingCardExp.merchant})`);
-                          }}
-                          className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4"
-                        >
-                          Match to Card Expense: {matchingCardExp.merchant} (
-                          {formatNgn(matchingCardExp.amount)})
-                        </Button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs text-amber-700 font-medium">
-                          <AlertTriangle className="w-3.5 h-3.5" /> Approve or settle matching
-                          record first
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                        </td>
+                        <td className="py-3.5 px-4 text-[#68726d]">
+                          {line.status === "MATCHED" ? (
+                            <span className="text-[#087f70] font-medium">
+                              Matched · Click to inspect or reverse
+                            </span>
+                          ) : matchingPayment ? (
+                            <span className="text-[#10231d] font-medium">
+                              {matchingPayment.paymentRef} ({matchingPayment.vendorName})
+                            </span>
+                          ) : matchingCardExp ? (
+                            <span className="text-[#10231d] font-medium">
+                              Card Expense · {matchingCardExp.merchant}
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 font-medium">
+                              No settled record yet
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-bold text-[#10231d] font-mono whitespace-nowrap">
+                          {formatNgn(line.amount)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <StatusBadge status={badge.status} label={badge.label} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -1306,10 +1473,16 @@ export function DemoPaymentsAndReconciliationTab({
             <div>
               <h2 className="text-sm font-bold text-[#10231d]">General Ledger Postings</h2>
               <p className="text-xs text-[#68726d]">
-                Bills record expense &amp; payable when approved, then clear payable &amp; cash
-                when paid.
+                Automatic read-only mirror of Villeto Accounting (/accounting). Click any entry to inspect or print its Voucher.
               </p>
             </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#f0faf8] border border-[#c8ece4] text-xs text-[#065f55]">
+            <strong>When Entries Are Created Automatically:</strong> (1){" "}
+            <strong>Bill Approval</strong> posts <span className="font-mono">DR Expense + Input VAT / CR Accounts Payable + WHT Payable</span>; (2){" "}
+            <strong>Payment Settlement</strong> clears <span className="font-mono">DR Accounts Payable / CR Operating Bank</span>; (3){" "}
+            <strong>Void or Bank Return</strong> posts balanced reversing entries. No manual journal entry is required here.
           </div>
 
           {journals.length === 0 ? (
@@ -1355,6 +1528,114 @@ export function DemoPaymentsAndReconciliationTab({
           )}
         </div>
       )}
+
+      {/* Import Bank Statement Line Modal */}
+      <Dialog open={showImportStatementModal} onOpenChange={setShowImportStatementModal}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-[#10231d]">
+              Import Bank Statement Line (CSV / Feed)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#68726d]">
+              Simulate importing a bank statement debit line (`POST /bill-pay/bank-transactions/import`) to reconcile against a settled payment or card expense.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1">
+              <label className="font-semibold text-gray-700">Statement Source / Channel</label>
+              <Select
+                value={impChannel}
+                onValueChange={(v) => setImpChannel(v as "NIP Bank Transfer" | "Card Settlement Feed")}
+              >
+                <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-xl">
+                  <SelectItem value="NIP Bank Transfer" className="text-xs">
+                    NIP Bank Transfer (Bank Statement CSV)
+                  </SelectItem>
+                  <SelectItem value="Card Settlement Feed" className="text-xs">
+                    Card Settlement Feed (Issuer Statement)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-gray-700">Bank Narration / Description *</label>
+              <input
+                value={impDescription}
+                onChange={(e) => setImpDescription(e.target.value)}
+                placeholder="e.g. NIP TRF MAINONE CABLE / INV-883"
+                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-gray-700">Amount (₦) *</label>
+                <input
+                  type="number"
+                  value={impAmount}
+                  onChange={(e) => setImpAmount(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-gray-700">Value Date</label>
+                <input
+                  type="date"
+                  value={impDate}
+                  onChange={(e) => setImpDate(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-gray-700">Bank Reference (optional)</label>
+              <input
+                value={impReference}
+                onChange={(e) => setImpReference(e.target.value)}
+                placeholder="Auto-generated if blank (e.g. NIP-20261201-1042)"
+                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs font-mono"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowImportStatementModal(false)}
+              className="rounded-xl text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const amt = Number(impAmount);
+                if (!impDescription.trim() || amt <= 0) {
+                  toast.error("Enter a bank narration and positive amount.");
+                  return;
+                }
+                const res = importBankStatementLine({
+                  channel: impChannel,
+                  description: impDescription.trim(),
+                  amount: amt,
+                  reference: impReference.trim() || `CSV-${Date.now().toString().slice(-6)}`,
+                  date: impDate,
+                });
+                if (res.ok) {
+                  toast.success(res.message);
+                  setShowImportStatementModal(false);
+                  setImpReference("");
+                }
+              }}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+            >
+              Import Statement Line
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {renderSharedModals()}
     </div>

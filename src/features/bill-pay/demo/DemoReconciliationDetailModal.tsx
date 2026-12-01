@@ -35,7 +35,8 @@ export function DemoReconciliationDetailModal({
   matchedPayment,
   matchedCardExpense,
 }: ReconciliationModalProps) {
-  const { reconcileBankLine } = useBillPayDemoStore();
+  const { activeLegalEntityId, reconcileBankLine, reverseBankReconciliation } = useBillPayDemoStore();
+  const isReadOnlyAll = activeLegalEntityId === "all";
   const [simulateMismatch, setSimulateMismatch] = useState(false);
 
   if (!bankLine) return null;
@@ -242,7 +243,29 @@ export function DemoReconciliationDetailModal({
             >
               Close
             </Button>
-            {!isReconciled && !simulateMismatch && (
+            {!isReadOnlyAll && isReconciled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const res = reverseBankReconciliation(
+                    bankLine.id,
+                    "Reversed from Reconciliation Detail for re-matching",
+                  );
+                  if (res.ok) {
+                    toast.info(res.message);
+                    onOpenChange(false);
+                  } else {
+                    toast.error(res.message);
+                  }
+                }}
+                className="rounded-xl border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold"
+              >
+                Reverse Match
+              </Button>
+            )}
+            {!isReadOnlyAll && !isReconciled && !simulateMismatch && (matchedPayment || matchedCardExpense) && (
               <Button
                 type="button"
                 size="sm"

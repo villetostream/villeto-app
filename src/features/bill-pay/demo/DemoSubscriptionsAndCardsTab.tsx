@@ -41,6 +41,8 @@ export function DemoSubscriptionsAndCardsTab({
 }) {
   const {
     subscriptionCards,
+    companyCardCapabilityEnabled,
+    activeLegalEntityId,
     issueSubscriptionCard,
     toggleCardFreeze,
     simulateSubscriptionCharge,
@@ -596,16 +598,27 @@ export function DemoSubscriptionsAndCardsTab({
 
   return (
     <div className="space-y-4">
+      {/* Feature Capability Gate Notice */}
+      {!companyCardCapabilityEnabled && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3 text-xs text-amber-950">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">Company Card Subscriptions Unavailable</p>
+            <p className="text-amber-900 mt-0.5">
+              Company Cards are currently disabled for this organization. Enable the capability in <strong>Configuration &amp; SRPO → Feature Capabilities</strong> to configure card subscriptions.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Corporate Card Rule Notice */}
       <div className="rounded-2xl border border-[#c8ece4] bg-[#f0faf8] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-0.5">
           <p className="text-xs font-bold text-[#087f70]">
-            Automatic Expense Tracking for Company Subscriptions
+            Cross-Module Boundary: Subscription Monitoring (Bill Pay) vs. Card Controls (/cards &amp; /expenses)
           </p>
           <p className="text-xs text-[#065f55]">
-            When a SaaS provider charges a subscription card, the charge automatically appears in{" "}
-            <strong>Company Expenses</strong> (Pending) for policy checks and reconciliation — it
-            never creates a duplicate unpaid vendor bill.
+            Bill Pay tracks <strong>Recurring Card Subscription expectations</strong> (`/bill-pay/recurring-card-subscriptions`). Actual card issuance, freeze/replacement, and swipe policy clearing belong to the <strong>Cards &amp; Expenses</strong> modules — never creating duplicate unpaid AP bills.
           </p>
         </div>
         <Button
@@ -630,13 +643,16 @@ export function DemoSubscriptionsAndCardsTab({
               without tying the card to a personal employee allowance.
             </p>
           </div>
-          <Button
-            type="button"
-            onClick={() => setShowIssueModal(true)}
-            className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
-          >
-            <Plus className="w-4 h-4" /> Create Virtual Card
-          </Button>
+          {activeLegalEntityId !== "all" && (
+            <Button
+              type="button"
+              disabled={!companyCardCapabilityEnabled}
+              onClick={() => setShowIssueModal(true)}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5 disabled:opacity-40"
+            >
+              <Plus className="w-4 h-4" /> Create Virtual Card
+            </Button>
+          )}
         </div>
 
         {subscriptionCards.length === 0 ? (

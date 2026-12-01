@@ -46,6 +46,7 @@ export function DemoCompanyExpensesCardTab({
   onSelectExpenseId?: (id: string | null) => void;
 }) {
   const {
+    activeLegalEntityId,
     companyCardExpenses,
     simulateEmployeeCardSwipe,
     attachCardExpenseReceipt,
@@ -611,13 +612,15 @@ export function DemoCompanyExpensesCardTab({
           >
             View Reconciliation &rarr;
           </Button>
-          <Button
-            type="button"
-            onClick={() => setShowSwipeModal(true)}
-            className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
-          >
-            <Plus className="w-4 h-4" /> Record Card Expense
-          </Button>
+          {activeLegalEntityId !== "all" && (
+            <Button
+              type="button"
+              onClick={() => setShowSwipeModal(true)}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Record Card Expense
+            </Button>
+          )}
         </div>
       </div>
 

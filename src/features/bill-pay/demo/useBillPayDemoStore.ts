@@ -3,16 +3,25 @@
 import { create } from "zustand";
 import {
   createInitialDemoState,
+  DEMO_LEGAL_ENTITIES,
+  DEMO_ROLES,
   generateApprovalStepsForBill,
+  maskAccountNumber,
   type BillPayDemoState,
   type DemoApprovalStep,
+  type DemoApprovalWorkflowRule,
   type DemoAuditEntry,
   type DemoBill,
+  type DemoBillLineItem,
   type DemoChannelIntake,
   type DemoCompanyExpenseCardTx,
+  type DemoFundingAccount,
+  type DemoIpa,
   type DemoJournalEntry,
   type DemoPayment,
   type DemoPaymentAttempt,
+  type DemoPaymentAuthRule,
+  type DemoPaymentInstruction,
   type DemoPolicyCheck,
   type DemoRecurringOccurrence,
   type DemoRecurringSchedule,
@@ -145,6 +154,7 @@ interface DemoActions {
   createRecurringSchedule: (input: {
     name: string;
     vendorId: string;
+    vendorName?: string;
     department: string;
     category: string;
     glAccount: string;
@@ -154,6 +164,9 @@ interface DemoActions {
     invoiceRequired: boolean;
     approvalMode: "each_occurrence" | "auto_within_tolerance";
     tolerancePercent: number;
+    paymentMethod?: "bank_transfer" | "card";
+    startDate?: string;
+    endDate?: string | null;
   }) => void;
   toggleScheduleStatus: (scheduleId: string) => void;
   generateAndSimulateCycle: (scheduleId: string, actualAmount?: number) => string;
@@ -255,6 +268,8 @@ interface DemoActions {
 
   // Phase 3: Governance, Role Switcher & Audit
   setCurrentDemoRole: (roleKey: string) => void;
+  setActiveLegalEntityId: (entityId: string) => void;
+  setCompanyCardCapabilityEnabled: (enabled: boolean) => void;
   addAuditLogEntry: (entry: Omit<DemoAuditEntry, "id" | "timestamp">) => void;
   updateVendorStatus: (vendorId: string, status: DemoVendor["status"]) => void;
   onboardVendor: (input: {
@@ -265,6 +280,68 @@ interface DemoActions {
     taxId?: string;
     contactEmail?: string;
   }) => { ok: boolean; vendorId: string };
+
+  // Phase 4: Villeto-Aligned ERP Flows (3-Step Wizard, SRPO/IPA, V1 Payment Runs, Configuration)
+  createStandardBillWizard: (input: {
+    vendorMode: "existing" | "new_external";
+    vendorId?: string;
+    newVendorName?: string;
+    newVendorCategory?: string;
+    newVendorEmail?: string;
+    billType: "invoice" | "non_invoice_voucher";
+    supportType: "non_po" | "po_backed" | "no_invoice_voucher" | "internal_purchase_approval";
+    invoiceNumber?: string;
+    voucherType?: "contract_lease" | "advance_deposit" | "statutory_fee" | "payment_voucher";
+    voucherReference?: string;
+    poNumber?: string;
+    ipaId?: string;
+    department: string;
+    paymentTermCode: string;
+    dueDate: string;
+    invoiceAttached: boolean;
+    lines: DemoBillLineItem[];
+    paymentMethod: "bank_transfer" | "company_card";
+    beneficiaryName?: string;
+    beneficiaryBank?: string;
+    accountNumber?: string;
+    sortCode?: string;
+    submitImmediately: boolean;
+  }) => { ok: boolean; billId?: string; billNumber?: string; message: string };
+  createIpa: (input: {
+    vendorName: string;
+    department: string;
+    category: string;
+    glAccount: string;
+    description: string;
+    approvedAmount: number;
+    validTo: string;
+  }) => { ok: boolean; ipaId: string; srpoNumber: string };
+  resolveMatchingException: (
+    billId: string,
+    action: "revise_to_accepted_qty" | "request_supplier_correction" | "override_variance",
+    reason: string,
+  ) => { ok: boolean; message: string };
+  voidOrReverseBill: (billId: string, reason: string) => { ok: boolean; message: string };
+  authorizePaymentRun: (paymentId: string) => { ok: boolean; message: string };
+  exportPaymentRunBankFile: (paymentId: string) => { ok: boolean; message: string };
+  recordInstructionManualPayment: (
+    paymentId: string,
+    instructionId: string,
+    input: { bankReference: string; paymentDate: string; proofFileName?: string },
+  ) => { ok: boolean; message: string };
+  recordPaymentReturn: (paymentId: string, reason: string) => { ok: boolean; message: string };
+  addApprovalWorkflowRule: (rule: Omit<DemoApprovalWorkflowRule, "id">) => void;
+  toggleApprovalWorkflowRule: (ruleId: string) => void;
+  addPaymentAuthRule: (rule: Omit<DemoPaymentAuthRule, "id">) => void;
+  addFundingAccount: (account: Omit<DemoFundingAccount, "id">) => void;
+  importBankStatementLine: (input: {
+    date: string;
+    description: string;
+    reference: string;
+    amount: number;
+    channel: "NIP Bank Transfer" | "Card Settlement Feed";
+  }) => { ok: boolean; message: string };
+  reverseBankReconciliation: (bankLineId: string, reason: string) => { ok: boolean; message: string };
 }
 
 function evaluateCardPolicies(params: {
@@ -544,6 +621,13 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     const state = get();
     const bill = state.bills.find((b) => b.id === billId);
     if (!bill) return { ok: false, message: "Bill not found." };
+    if (bill.createdByRole && bill.createdByRole === state.currentDemoRole) {
+      return {
+        ok: false,
+        message:
+          "Segregation of Duties (SoD): The bill creator cannot approve their own bill. Switch persona in the top Role switcher to review.",
+      };
+    }
     if (bill.matchingStatus === "EXCEPTION_HOLD") {
       return {
         ok: false,
@@ -556,7 +640,37 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     if (stepIdx === -1) return { ok: false, message: "Approval step not found." };
 
     const targetStep = steps[stepIdx];
-    const actor = actorName || targetStep.assignedToName;
+    if (stepIdx !== (bill.currentApprovalStepIndex || 0)) {
+      return {
+        ok: false,
+        message: "Sequential approval enforced: previous approval tiers must be completed first.",
+      };
+    }
+
+    // Resolve required persona roleKey for this sequential tier
+    const rt = `${targetStep.roleTitle} ${targetStep.assignedToName}`.toLowerCase();
+    const requiredRoleKey = rt.includes("cfo") || rt.includes("chief") || rt.includes("adebayo")
+      ? "CFO"
+      : rt.includes("treasury") || rt.includes("chioma")
+      ? "TREASURY"
+      : rt.includes("controller") || rt.includes("finance") || rt.includes("chidi")
+      ? "FINANCE_CONTROLLER"
+      : rt.includes("dept") || rt.includes("department") || rt.includes("ngozi") || rt.includes("manager")
+      ? "DEPT_MGR"
+      : null;
+
+    if (requiredRoleKey && state.currentDemoRole !== requiredRoleKey) {
+      const requiredProfile = DEMO_ROLES.find((r) => r.roleKey === requiredRoleKey);
+      return {
+        ok: false,
+        message: `Sequential Role Gate: Step ${targetStep.stepNumber} must be approved by ${
+          requiredProfile ? `${requiredProfile.name} (${requiredProfile.title})` : targetStep.roleTitle
+        }. Switch your active Role to continue.`,
+      };
+    }
+
+    const activeProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actor = activeProfile?.name || actorName || targetStep.assignedToName;
 
     const updatedSteps = steps.map((s, idx) =>
       idx === stepIdx
@@ -573,21 +687,27 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     const nextStepIdx = isAllApproved ? updatedSteps.length : stepIdx + 1;
 
     let updatedJournals = state.journals;
-    if (isAllApproved) {
+    const obligationId = isAllApproved ? `obl_${Date.now().toString().slice(-6)}` : undefined;
+    const journalId = isAllApproved ? `jrn_${Date.now()}` : undefined;
+    if (isAllApproved && journalId) {
+      const gross = bill.originalAmount;
+      const vat = bill.vatAmount || 0;
+      const wht = bill.whtAmount || 0;
+      const netAp = Math.max(0, gross - wht);
+      const expenseBase = Math.max(0, gross - vat);
+      const journalLines = [
+        { account: bill.glAccount, debit: expenseBase, credit: 0 },
+        ...(vat > 0 ? [{ account: "1410 · Input VAT Recoverable", debit: vat, credit: 0 }] : []),
+        { account: "2000 · Accounts Payable Control", debit: 0, credit: netAp },
+        ...(wht > 0 ? [{ account: "2210 · Withholding Tax (WHT) Payable", debit: 0, credit: wht }] : []),
+      ];
       const journal: DemoJournalEntry = {
-        id: `jrn_${Date.now()}`,
+        id: journalId,
         date: "2026-11-19",
         stage: "Bill Posting",
         sourceRef: bill.billNumber,
-        memo: `Accrue approved payable — ${bill.vendorName} (${bill.invoiceNumber})`,
-        lines: [
-          { account: bill.glAccount, debit: bill.outstandingAmount + bill.paidAmount, credit: 0 },
-          {
-            account: "2000 · Accounts Payable",
-            debit: 0,
-            credit: bill.outstandingAmount + bill.paidAmount,
-          },
-        ],
+        memo: `Accrue approved payable (${obligationId}) — ${bill.vendorName} (${bill.invoiceNumber})`,
+        lines: journalLines,
         status: "POSTED",
       };
       updatedJournals = [journal, ...state.journals];
@@ -598,6 +718,13 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
         b.id === billId
           ? {
               ...b,
+              ...(isAllApproved
+                ? {
+                    postingStatus: "posted" as const,
+                    financialObligationId: obligationId,
+                    journalEntryId: journalId,
+                  }
+                : {}),
               approvalSteps: updatedSteps,
               currentApprovalStepIndex: nextStepIdx,
               approvalStatus: isAllApproved ? "APPROVED" : "PENDING_APPROVAL",
@@ -667,6 +794,13 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     const state = get();
     const bill = state.bills.find((b) => b.id === billId);
     if (!bill) return { ok: false, message: "Bill not found." };
+    if (bill.createdByRole && bill.createdByRole === state.currentDemoRole) {
+      return {
+        ok: false,
+        message:
+          "Segregation of Duties (SoD): The bill creator cannot approve their own bill. Switch persona in the top Role switcher to review.",
+      };
+    }
     if (bill.matchingStatus === "EXCEPTION_HOLD") {
       return {
         ok: false,
@@ -944,12 +1078,13 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
   createRecurringSchedule: (input) => {
     const state = get();
     const vendor = state.vendors.find((v) => v.id === input.vendorId);
-    if (!vendor) return;
+    const resolvedVendorId = vendor?.id || input.vendorId || `vnd_ext_${Date.now()}`;
+    const resolvedVendorName = vendor?.name || input.vendorName?.trim() || "External Vendor";
     const schedule: DemoRecurringSchedule = {
       id: `rec_${Date.now()}`,
       name: input.name,
-      vendorId: vendor.id,
-      vendorName: vendor.name,
+      vendorId: resolvedVendorId,
+      vendorName: resolvedVendorName,
       department: input.department,
       category: input.category,
       glAccount: input.glAccount,
@@ -960,8 +1095,13 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       invoiceRequired: input.invoiceRequired,
       approvalMode: input.approvalMode,
       tolerancePercent: input.tolerancePercent,
+      paymentMethod: input.paymentMethod || "bank_transfer",
+      startDate: input.startDate || "2026-12-01",
+      endDate: input.endDate ?? null,
       status: "ACTIVE",
-      nextOccurrenceDate: "2026-12-25",
+      nextOccurrenceDate: input.startDate || "2026-12-25",
+      totalPaidToDate: 0,
+      cycleProgressPercent: 0,
     };
     set({ schedules: [schedule, ...state.schedules] });
   },
@@ -1573,21 +1713,49 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
 
     const isFuture = scheduledDate > "2026-11-19";
 
+    // Group bills into per-payee Payment Instructions (1 instruction per vendor + account)
+    const groupedByVendor = new Map<string, DemoBill[]>();
+    for (const b of targetBills) {
+      const list = groupedByVendor.get(b.vendorId) || [];
+      list.push(b);
+      groupedByVendor.set(b.vendorId, list);
+    }
+
+    const instructions: DemoPaymentInstruction[] = Array.from(groupedByVendor.entries()).map(
+      ([vendorId, vendorBills], idx) => {
+        const vendor = state.vendors.find((v) => v.id === vendorId);
+        return {
+          instructionId: `inst_${Date.now()}_${idx + 1}`,
+          vendorId,
+          vendorName: vendor?.name || vendorBills[0].vendorName,
+          bankName: vendor?.verifiedBankName || "Zenith Bank PLC",
+          maskedAccount: maskAccountNumber(vendor?.verifiedAccountNumber || "1014582901"),
+          amount: vendorBills.reduce((s, b) => s + b.outstandingAmount, 0),
+          billIds: vendorBills.map((b) => b.id),
+          billNumbers: vendorBills.map((b) => b.billNumber),
+          status: "draft",
+        };
+      },
+    );
+
     const newPayment: DemoPayment = {
       id: paymentId,
       paymentRef,
       vendorId: targetBills[0].vendorId,
       vendorName:
-        targetBills.length === 1
-          ? targetBills[0].vendorName
-          : `Batch Payout (${targetBills.length} Vendors)`,
+        instructions.length === 1
+          ? instructions[0].vendorName
+          : `Payment Run (${instructions.length} Payee Instructions · ${targetBills.length} Bills)`,
       method: "BANK_TRANSFER",
+      executionChannel: "bank_file",
       fundingAccount,
       amount: totalBatchAmount,
       currency: "NGN",
       scheduledDate,
       status: isFuture ? "SCHEDULED" : "AWAITING_RELEASE",
       allocations,
+      instructions,
+      createdByRole: state.currentDemoRole,
       isBatchPayment: true,
       batchName: effectiveBatchName,
       attempts: [],
@@ -2558,6 +2726,14 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     set({ currentDemoRole: roleKey });
   },
 
+  setActiveLegalEntityId: (entityId) => {
+    set({ activeLegalEntityId: entityId });
+  },
+
+  setCompanyCardCapabilityEnabled: (enabled) => {
+    set({ companyCardCapabilityEnabled: enabled });
+  },
+
   addAuditLogEntry: (entry) => {
     const newLog: DemoAuditEntry = {
       id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -2594,26 +2770,676 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       name: input.name,
       category: input.category,
       portalStatus: "directory_only",
+      onboardingMode: "buyer_managed",
       status: "approved",
       verifiedBankName: input.verifiedBankName,
       verifiedAccountNumber: input.verifiedAccountNumber,
+      bankVerificationStatus: "pending",
       pendingBankChange: null,
-      taxId: input.taxId || `TIN-${Math.floor(10000000 + Math.random() * 89999999)}-0001`,
-      contactEmail: input.contactEmail || `billing@${input.name.toLowerCase().replace(/[^a-z]/g, "")}.ng`,
-      complianceRating: "A",
+      taxId: input.taxId?.trim() || undefined,
+      contactEmail: input.contactEmail?.trim() || undefined,
+      complianceRating: "B",
     };
     set((s) => ({
       vendors: [newVendor, ...s.vendors],
     }));
     get().addAuditLogEntry({
-      actor: "Procurement / Compliance",
-      actorRole: "Governance",
-      action: "VENDOR_ONBOARDED",
+      actor: DEMO_ROLES.find((r) => r.roleKey === get().currentDemoRole)?.name || "Finance Officer",
+      actorRole: get().currentDemoRole,
+      action: "EXTERNAL_VENDOR_CREATED",
       entityType: "VENDOR",
       entityReference: newVendor.name,
-      details: `New supplier registered with verified ${newVendor.verifiedBankName} account (${newVendor.verifiedAccountNumber}) and TIN ${newVendor.taxId}.`,
+      details: `Registered buyer-managed external supplier with pending bank account (${newVendor.verifiedBankName} ${maskAccountNumber(newVendor.verifiedAccountNumber)}).`,
       status: "SUCCESS",
     });
     return { ok: true, vendorId };
+  },
+
+  createStandardBillWizard: (input) => {
+    const state = get();
+    if (state.activeLegalEntityId === "all") {
+      return { ok: false, message: "All-Entities view is read-only. Select a specific legal entity to create a bill." };
+    }
+    if (!input.lines || input.lines.length === 0) {
+      return { ok: false, message: "Add at least one line item before saving." };
+    }
+
+    let vendor = state.vendors.find((v) => v.id === input.vendorId);
+    let nextVendors = state.vendors;
+    let isNewExternal = false;
+
+    if (input.vendorMode === "new_external") {
+      if (!input.newVendorName?.trim()) {
+        return { ok: false, message: "Enter a name for the new external vendor." };
+      }
+      isNewExternal = true;
+      const newVendorId = `vnd_ext_${Date.now()}`;
+      vendor = {
+        id: newVendorId,
+        name: input.newVendorName.trim(),
+        category: input.newVendorCategory || "External Services",
+        portalStatus: "directory_only",
+        onboardingMode: "buyer_managed",
+        status: "invited",
+        verifiedBankName: input.beneficiaryBank?.trim() || "Pending Bank",
+        verifiedAccountNumber: input.accountNumber?.trim() || "",
+        bankVerificationStatus: "pending",
+        pendingBankChange: null,
+        contactEmail: input.newVendorEmail?.trim() || undefined,
+        complianceRating: "B",
+      };
+      nextVendors = [vendor, ...state.vendors];
+    }
+
+    if (!vendor) {
+      return { ok: false, message: "Select an existing vendor or enter a new external vendor." };
+    }
+
+    const subtotal = input.lines.reduce((s, l) => s + l.subtotal, 0);
+    const vatTotal = input.lines.reduce((s, l) => s + l.vatAmount, 0);
+    const whtTotal = input.lines.reduce((s, l) => s + l.whtAmount, 0);
+    const grossTotal = subtotal + vatTotal;
+    const netVendorPayable = Math.max(0, grossTotal - whtTotal);
+
+    // Check IPA commitment if linked
+    let nextIpas = state.ipas;
+    let matchedIpa: DemoIpa | undefined;
+    let matchingStatus: DemoBill["matchingStatus"] =
+      input.supportType === "po_backed" ? "MATCHED" : "NOT_APPLICABLE";
+
+    if (input.supportType === "internal_purchase_approval" && input.ipaId) {
+      matchedIpa = state.ipas.find((i) => i.id === input.ipaId);
+      if (matchedIpa) {
+        if (grossTotal > matchedIpa.remainingAmount) {
+          matchingStatus = "EXCEPTION_HOLD";
+        } else {
+          matchingStatus = "MATCHED";
+          const nextConsumed = matchedIpa.consumedAmount + grossTotal;
+          const nextRemaining = Math.max(0, matchedIpa.approvedAmount - nextConsumed);
+          nextIpas = state.ipas.map((i) =>
+            i.id === matchedIpa!.id
+              ? {
+                  ...i,
+                  consumedAmount: nextConsumed,
+                  remainingAmount: nextRemaining,
+                  status: nextRemaining === 0 ? "fully_consumed" : "partially_consumed",
+                }
+              : i,
+          );
+        }
+      }
+    }
+
+    const billId = `bill_wiz_${Date.now()}`;
+    const billNumber = `BILL-2026-${Math.floor(500 + Math.random() * 490)}`;
+    const entity =
+      DEMO_LEGAL_ENTITIES.find((e) => e.id === state.activeLegalEntityId) || DEMO_LEGAL_ENTITIES[0];
+    const actor = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const steps = generateApprovalStepsForBill({
+      amount: grossTotal,
+      department: input.department,
+      vendorName: vendor.name,
+      isNewVendor: isNewExternal,
+      hasBankChange: Boolean(vendor.pendingBankChange),
+    });
+
+    const newBill: DemoBill = {
+      id: billId,
+      billNumber,
+      invoiceNumber:
+        input.billType === "non_invoice_voucher"
+          ? input.voucherReference?.trim() || `VCH-${Date.now().toString().slice(-4)}`
+          : input.invoiceNumber?.trim() || `NO-INV-${Date.now().toString().slice(-4)}`,
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      entityName: entity.legalName,
+      legalEntityId: entity.id,
+      department: input.department,
+      category: input.lines[0]?.category || vendor.category,
+      glAccount: input.lines[0]?.glAccount || "6100 · Electricity & Utilities",
+      supportType: input.supportType,
+      voucherType: input.billType === "non_invoice_voucher" ? input.voucherType : undefined,
+      voucherReference: input.billType === "non_invoice_voucher" ? input.voucherReference : undefined,
+      invoiceAttached: input.invoiceAttached,
+      source: input.invoiceAttached ? "pdf_upload" : "manual",
+      sourceChannelLabel: input.invoiceAttached ? "Scanned Invoice (OCR)" : "Manual Entry (Optional Invoice)",
+      invoiceDate: "2026-12-01",
+      dueDate: input.dueDate || "2026-12-31",
+      paymentTermCode: input.paymentTermCode,
+      currency: "NGN",
+      originalAmount: grossTotal,
+      subtotalAmount: subtotal,
+      vatAmount: vatTotal,
+      whtAmount: whtTotal,
+      netVendorPayable,
+      creditApplied: 0,
+      paidAmount: 0,
+      outstandingAmount: netVendorPayable,
+      lines: input.lines,
+      ipaId: matchedIpa?.id,
+      ipaNumber: matchedIpa?.srpoNumber,
+      createdByRole: state.currentDemoRole,
+      postingStatus: "unposted",
+      paymentPreference: {
+        method: input.paymentMethod,
+        vendorPaymentAccountLabel:
+          input.paymentMethod === "bank_transfer"
+            ? `${input.beneficiaryBank || vendor.verifiedBankName}`
+            : "Company Card Instrument (*4821)",
+        maskedAccountNumber:
+          input.paymentMethod === "bank_transfer"
+            ? maskAccountNumber(input.accountNumber || vendor.verifiedAccountNumber)
+            : "••••4821",
+        bankVerificationStatus: isNewExternal ? "pending" : "verified",
+      },
+      approvalStatus: input.submitImmediately ? "PENDING_APPROVAL" : "DRAFT",
+      approvalSteps: input.submitImmediately ? steps : undefined,
+      currentApprovalStepIndex: input.submitImmediately ? 0 : undefined,
+      matchingStatus,
+      paymentStatus: "UNPAID",
+      reconciliationStatus: "NOT_STARTED",
+      timeline: [
+        {
+          id: `tl_${Date.now()}`,
+          timestamp: "Just now",
+          actor: actor ? `${actor.name} (${actor.title})` : "Finance User",
+          action: input.submitImmediately
+            ? `Created & submitted ${billNumber} (${input.lines.length} line item${input.lines.length > 1 ? "s" : ""})`
+            : `Saved ${billNumber} as Draft`,
+          detail: `Gross ₦${grossTotal.toLocaleString()} · WHT ₦${whtTotal.toLocaleString()} · Net Payable ₦${netVendorPayable.toLocaleString()}${
+            matchedIpa ? ` · Linked ${matchedIpa.srpoNumber}` : ""
+          }${isNewExternal ? " · New external vendor queued for verification" : ""}`,
+          kind: matchingStatus === "EXCEPTION_HOLD" ? "warning" : "success",
+        },
+      ],
+    };
+
+    set({
+      vendors: nextVendors,
+      ipas: nextIpas,
+      bills: [newBill, ...state.bills],
+      isEmptyMode: false,
+    });
+
+    get().addAuditLogEntry({
+      actor: actor?.name || "Finance User",
+      actorRole: state.currentDemoRole,
+      action: input.submitImmediately ? "BILL_SUBMITTED" : "BILL_DRAFT_CREATED",
+      entityType: "BILL",
+      entityReference: billNumber,
+      details: `Created bill for ${vendor.name} (Gross ₦${grossTotal.toLocaleString()}, Net Payable ₦${netVendorPayable.toLocaleString()}).`,
+      status: matchingStatus === "EXCEPTION_HOLD" ? "WARNING" : "SUCCESS",
+    });
+
+    return {
+      ok: true,
+      billId,
+      billNumber,
+      message: input.submitImmediately
+        ? `${billNumber} submitted into ${steps.length}-step approval workflow.${
+            matchingStatus === "EXCEPTION_HOLD" ? " Held: exceeds IPA remaining balance." : ""
+          }`
+        : `${billNumber} saved as Draft.`,
+    };
+  },
+
+  createIpa: (input) => {
+    const ipaId = `ipa_${Date.now()}`;
+    const srpoNumber = `IPA-2026-${Math.floor(100 + Math.random() * 899)}`;
+    const actor = DEMO_ROLES.find((r) => r.roleKey === get().currentDemoRole);
+    const newIpa: DemoIpa = {
+      id: ipaId,
+      srpoNumber,
+      vendorId: `vnd_ipa_${Date.now()}`,
+      vendorName: input.vendorName.trim(),
+      department: input.department,
+      category: input.category,
+      glAccount: input.glAccount,
+      description: input.description.trim(),
+      approvedAmount: input.approvedAmount,
+      consumedAmount: 0,
+      remainingAmount: input.approvedAmount,
+      validFrom: "2026-12-01",
+      validTo: input.validTo || "2027-03-31",
+      status: "approved",
+      approvedBy: actor ? `${actor.name} (${actor.title})` : "Financial Controller",
+      lines: [
+        {
+          id: `ipa_l_${Date.now()}`,
+          description: input.description.trim(),
+          quantity: 1,
+          unitOfMeasure: "service",
+          unitPrice: input.approvedAmount,
+          glAccount: input.glAccount,
+        },
+      ],
+    };
+    set((s) => ({ ipas: [newIpa, ...s.ipas] }));
+    get().addAuditLogEntry({
+      actor: actor?.name || "Finance Officer",
+      actorRole: get().currentDemoRole,
+      action: "IPA_SRPO_APPROVED",
+      entityType: "BILL",
+      entityReference: srpoNumber,
+      details: `Internal Purchase Approval (SRPO) created for ${newIpa.vendorName} — ₦${input.approvedAmount.toLocaleString()} (never issued to vendor).`,
+      status: "SUCCESS",
+    });
+    return { ok: true, ipaId, srpoNumber };
+  },
+
+  resolveMatchingException: (billId, action, reason) => {
+    const state = get();
+    const bill = state.bills.find((b) => b.id === billId);
+    if (!bill) return { ok: false, message: "Bill not found." };
+    const actor = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+
+    if (action === "override_variance" && state.currentDemoRole === "DEPT_MGR") {
+      return {
+        ok: false,
+        message: "Only Financial Controller or CFO can authorize a matching variance override.",
+      };
+    }
+
+    if (action === "request_supplier_correction") {
+      return get().requestBillCorrection(billId, reason || "Invoice exceeds received quantity — supplier revision requested.", actor?.name);
+    }
+
+    if (action === "revise_to_accepted_qty" && bill.poReference) {
+      const eligibleTotal = bill.poReference.lines.reduce(
+        (sum, l) => sum + l.grAcceptedQty * l.unitPrice,
+        0,
+      );
+      set({
+        bills: state.bills.map((b) =>
+          b.id === billId
+            ? {
+                ...b,
+                outstandingAmount: Math.max(0, eligibleTotal - b.paidAmount - b.creditApplied),
+                netVendorPayable: eligibleTotal,
+                matchingStatus: "MATCHED",
+                timeline: [
+                  ...b.timeline,
+                  {
+                    id: `tl_${Date.now()}`,
+                    timestamp: "Just now",
+                    actor: actor?.name || "AP Specialist",
+                    action: "Revised Payable Allocation to Accepted Receipt Qty",
+                    detail: `Approved payable capped at ₦${eligibleTotal.toLocaleString()} (remaining PO qty stays open in Procurement; no fictional GRN or auto-credit created). Reason: ${reason}`,
+                    kind: "success",
+                  },
+                ],
+              }
+            : b,
+        ),
+      });
+      return { ok: true, message: `Payable aligned to accepted receipt value (₦${eligibleTotal.toLocaleString()}). Remaining PO quantity stays open.` };
+    }
+
+    set({
+      bills: state.bills.map((b) =>
+        b.id === billId
+          ? {
+              ...b,
+              matchingStatus: "OVERRIDE_APPROVED",
+              timeline: [
+                ...b.timeline,
+                {
+                  id: `tl_${Date.now()}`,
+                  timestamp: "Just now",
+                  actor: actor ? `${actor.name} (${actor.title})` : "Controller",
+                  action: "Authorized Matching Variance Override",
+                  detail: `Exception cleared under bill_pay.exception.resolve · Reason: ${reason}`,
+                  kind: "warning",
+                },
+              ],
+            }
+          : b,
+      ),
+    });
+    return { ok: true, message: "Matching variance override recorded and audited." };
+  },
+
+  voidOrReverseBill: (billId, reason) => {
+    const state = get();
+    const bill = state.bills.find((b) => b.id === billId);
+    if (!bill) return { ok: false, message: "Bill not found." };
+    if (bill.paidAmount > 0) {
+      return { ok: false, message: "Cannot void/reverse a bill with active payments. Record a payment return first." };
+    }
+    const isPosted = bill.postingStatus === "posted" || bill.approvalStatus === "APPROVED";
+    const nextJournals = [...state.journals];
+    if (isPosted) {
+      nextJournals.unshift({
+        id: `jrn_rev_${Date.now()}`,
+        date: "2026-12-01",
+        stage: "Bill Posting",
+        sourceRef: `REV-${bill.billNumber}`,
+        memo: `Reversal of posted bill ${bill.billNumber} — ${reason}`,
+        lines: [
+          { account: "2000 · Accounts Payable Control", debit: bill.outstandingAmount, credit: 0 },
+          { account: bill.glAccount, debit: 0, credit: bill.outstandingAmount },
+        ],
+        status: "POSTED",
+      });
+    }
+    set({
+      bills: state.bills.map((b) =>
+        b.id === billId
+          ? {
+              ...b,
+              approvalStatus: "REJECTED",
+              postingStatus: isPosted ? "reversed" : "unposted",
+              outstandingAmount: 0,
+              timeline: [
+                ...b.timeline,
+                {
+                  id: `tl_${Date.now()}`,
+                  timestamp: "Just now",
+                  actor: DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole)?.name || "Finance Controller",
+                  action: isPosted ? "Posted Bill Reversed (Open Fiscal Period)" : "Unposted Bill Voided",
+                  detail: reason,
+                  kind: "danger",
+                },
+              ],
+            }
+          : b,
+      ),
+      journals: nextJournals,
+    });
+    return {
+      ok: true,
+      message: isPosted
+        ? `${bill.billNumber} reversed with immutable reversing GL journal.`
+        : `${bill.billNumber} voided.`,
+    };
+  },
+
+  authorizePaymentRun: (paymentId) => {
+    const state = get();
+    const payment = state.payments.find((p) => p.id === paymentId);
+    if (!payment) return { ok: false, message: "Payment run not found." };
+    const role = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    if (!role?.canReleasePayments) {
+      return {
+        ok: false,
+        message: "Only CFO or Treasury Lead can authorize Payment Runs. Switch persona in the top Role switcher.",
+      };
+    }
+    if (payment.createdByRole && payment.createdByRole === state.currentDemoRole) {
+      return {
+        ok: false,
+        message: "Maker-Checker Violation: The user who created this Payment Run cannot authorize it. Switch to another Treasury/CFO persona.",
+      };
+    }
+    set({
+      payments: state.payments.map((p) =>
+        p.id === paymentId
+          ? {
+              ...p,
+              status: "PROCESSING",
+              authorizedBy: `${role.name} (${role.title})`,
+              authorizedAt: "Just now",
+              instructions: p.instructions?.map((inst) => ({ ...inst, status: "authorized" })),
+            }
+          : p,
+      ),
+    });
+    get().addAuditLogEntry({
+      actor: role.name,
+      actorRole: role.title,
+      action: "PAYMENT_RUN_AUTHORIZED",
+      entityType: "PAYMENT",
+      entityReference: payment.paymentRef,
+      details: `Maker-Checker authorization granted for ${payment.paymentRef} (₦${payment.amount.toLocaleString()}). Ready for Bank File Export or Manual Recording.`,
+      status: "SUCCESS",
+    });
+    return { ok: true, message: `${payment.paymentRef} authorized by ${role.name}. Ready for Bank File Export or Manual Payment Recording.` };
+  },
+
+  exportPaymentRunBankFile: (paymentId) => {
+    const state = get();
+    const payment = state.payments.find((p) => p.id === paymentId);
+    if (!payment) return { ok: false, message: "Payment run not found." };
+    set({
+      payments: state.payments.map((p) =>
+        p.id === paymentId
+          ? {
+              ...p,
+              exportedAt: "Just now",
+              instructions: p.instructions?.map((inst) =>
+                inst.status === "authorized" ? { ...inst, status: "exported" } : inst,
+              ),
+            }
+          : p,
+      ),
+    });
+    return {
+      ok: true,
+      message: `Exported bulk bank schedule CSV for ${payment.paymentRef} (${payment.instructions?.length || 1} payee instructions). Bills remain unpaid until external payment is recorded.`,
+    };
+  },
+
+  recordInstructionManualPayment: (paymentId, instructionId, input) => {
+    const state = get();
+    const payment = state.payments.find((p) => p.id === paymentId);
+    if (!payment) return { ok: false, message: "Payment run not found." };
+    const inst = payment.instructions?.find((i) => i.instructionId === instructionId);
+    if (!inst) return { ok: false, message: "Payee instruction not found." };
+
+    const updatedInstructions = (payment.instructions || []).map((i) =>
+      i.instructionId === instructionId
+        ? {
+            ...i,
+            status: "payment_recorded" as const,
+            bankReference: input.bankReference,
+            paidAt: input.paymentDate,
+          }
+        : i,
+    );
+    const allRecorded = updatedInstructions.every((i) => i.status === "payment_recorded");
+    const affectedBillIds = new Set(inst.billIds);
+
+    const clearingJournal: DemoJournalEntry = {
+      id: `jrn_pay_${Date.now()}`,
+      date: input.paymentDate,
+      stage: "Payment Settlement",
+      sourceRef: `${payment.paymentRef} · ${input.bankReference}`,
+      memo: `Manual bank settlement recorded for ${inst.vendorName} (clearing pending bank feed)`,
+      lines: [
+        { account: "2000 · Accounts Payable Control", debit: inst.amount, credit: 0 },
+        { account: "1015 · Bank Clearing Account", debit: 0, credit: inst.amount },
+      ],
+      status: "POSTED",
+    };
+
+    const newBankLine = {
+      id: `bnk_${Date.now()}`,
+      date: input.paymentDate,
+      description: `BANK TRF ${inst.vendorName.toUpperCase()} / ${input.bankReference}`,
+      reference: input.bankReference,
+      amount: inst.amount,
+      channel: "NIP Bank Transfer" as const,
+      status: "UNMATCHED" as const,
+    };
+
+    set({
+      payments: state.payments.map((p) =>
+        p.id === paymentId
+          ? {
+              ...p,
+              status: allRecorded ? "COMPLETED" : "PROCESSING",
+              executionChannel: "manual_external",
+              providerRef: input.bankReference,
+              externalProofFileName: input.proofFileName || "bank_debit_advice.pdf",
+              instructions: updatedInstructions,
+            }
+          : p,
+      ),
+      bills: state.bills.map((b) => {
+        if (!affectedBillIds.has(b.id)) return b;
+        return {
+          ...b,
+          paidAmount: b.paidAmount + b.outstandingAmount,
+          outstandingAmount: 0,
+          paymentStatus: "PAID",
+          reconciliationStatus: "PENDING",
+        };
+      }),
+      journals: [clearingJournal, ...state.journals],
+      bankLines: [newBankLine, ...state.bankLines],
+    });
+
+    return {
+      ok: true,
+      message: `Recorded manual payment of ₦${inst.amount.toLocaleString()} to ${inst.vendorName} (Ref: ${input.bankReference}). Posted to Bank Clearing awaiting reconciliation.`,
+    };
+  },
+
+  recordPaymentReturn: (paymentId, reason) => {
+    const state = get();
+    const payment = state.payments.find((p) => p.id === paymentId);
+    if (!payment) return { ok: false, message: "Payment not found." };
+    const allocMap = new Map(payment.allocations.map((a) => [a.billId, a.amount]));
+
+    const reversalJournal: DemoJournalEntry = {
+      id: `jrn_ret_${Date.now()}`,
+      date: "2026-12-01",
+      stage: "Payment Settlement",
+      sourceRef: `RET-${payment.paymentRef}`,
+      memo: `Bank return reversal for ${payment.paymentRef} — ${reason}`,
+      lines: [
+        { account: "1015 · Bank Clearing Account", debit: payment.amount, credit: 0 },
+        { account: "2000 · Accounts Payable Control", debit: 0, credit: payment.amount },
+      ],
+      status: "POSTED",
+    };
+
+    set({
+      payments: state.payments.map((p) =>
+        p.id === paymentId
+          ? {
+              ...p,
+              status: "RETURNED",
+              returnedAmount: p.amount,
+              returnReason: reason,
+              instructions: p.instructions?.map((i) => ({ ...i, status: "returned" })),
+            }
+          : p,
+      ),
+      bills: state.bills.map((b) => {
+        const returnedAmt = allocMap.get(b.id);
+        if (!returnedAmt) return b;
+        const nextPaid = Math.max(0, b.paidAmount - returnedAmt);
+        const nextOut = b.outstandingAmount + returnedAmt;
+        return {
+          ...b,
+          paidAmount: nextPaid,
+          outstandingAmount: nextOut,
+          paymentStatus: nextPaid > 0 ? "PARTIALLY_PAID" : "UNPAID",
+          reconciliationStatus: "NOT_STARTED",
+          timeline: [
+            ...b.timeline,
+            {
+              id: `tl_${Date.now()}`,
+              timestamp: "Just now",
+              actor: "Treasury Operations",
+              action: `Bank Payment Returned (${payment.paymentRef})`,
+              detail: `₦${returnedAmt.toLocaleString()} returned by bank — liability reopened. Reason: ${reason}`,
+              kind: "danger",
+            },
+          ],
+        };
+      }),
+      journals: [reversalJournal, ...state.journals],
+    });
+
+    return {
+      ok: true,
+      message: `Bank return recorded for ${payment.paymentRef}. Reversal journal posted and AP bill liability reopened.`,
+    };
+  },
+
+  addApprovalWorkflowRule: (rule) => {
+    set((s) => ({
+      approvalWorkflows: [{ id: `wf_${Date.now()}`, ...rule }, ...s.approvalWorkflows],
+    }));
+  },
+
+  toggleApprovalWorkflowRule: (ruleId) => {
+    set((s) => ({
+      approvalWorkflows: s.approvalWorkflows.map((w) =>
+        w.id === ruleId ? { ...w, isActive: !w.isActive } : w,
+      ),
+    }));
+  },
+
+  addPaymentAuthRule: (rule) => {
+    set((s) => ({
+      paymentAuthRules: [{ id: `par_${Date.now()}`, ...rule }, ...s.paymentAuthRules],
+    }));
+  },
+
+  addFundingAccount: (account) => {
+    set((s) => ({
+      fundingAccounts: [{ id: `fa_${Date.now()}`, ...account }, ...s.fundingAccounts],
+    }));
+  },
+
+  importBankStatementLine: (input) => {
+    const line = {
+      id: `bnk_imp_${Date.now()}`,
+      date: input.date,
+      description: input.description.trim(),
+      reference: input.reference.trim(),
+      amount: input.amount,
+      channel: input.channel,
+      status: "UNMATCHED" as const,
+    };
+    set((s) => ({ bankLines: [line, ...s.bankLines] }));
+    return {
+      ok: true,
+      message: `Imported bank statement line (${input.reference.trim()} · ₦${input.amount.toLocaleString()}) for reconciliation.`,
+    };
+  },
+
+  reverseBankReconciliation: (bankLineId, reason) => {
+    const state = get();
+    const line = state.bankLines.find((l) => l.id === bankLineId);
+    if (!line || line.status !== "MATCHED") {
+      return { ok: false, message: "Bank line is not currently matched." };
+    }
+    const matchedId = line.matchedRecordId;
+    const matchedType = line.matchedRecordType;
+    set({
+      bankLines: state.bankLines.map((l) =>
+        l.id === bankLineId
+          ? { ...l, status: "UNMATCHED", matchedRecordId: undefined, matchedRecordType: undefined }
+          : l,
+      ),
+      payments:
+        matchedType === "ap_payment"
+          ? state.payments.map((p) =>
+              p.id === matchedId ? { ...p, reconciledBankTxId: undefined } : p,
+            )
+          : state.payments,
+      companyCardExpenses:
+        matchedType === "card_expense"
+          ? state.companyCardExpenses.map((e) =>
+              e.id === matchedId
+                ? { ...e, reconciliationStatus: "PENDING", reconciledBankTxId: undefined }
+                : e,
+            )
+          : state.companyCardExpenses,
+    });
+    get().addAuditLogEntry({
+      actor: DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole)?.name || "Treasury Lead",
+      actorRole: state.currentDemoRole,
+      action: "RECONCILIATION_REVERSED",
+      entityType: "PAYMENT",
+      entityReference: line.reference,
+      details: `Unmatched bank statement line without reversing underlying payment. Reason: ${reason}`,
+      status: "WARNING",
+    });
+    return { ok: true, message: `Reconciliation reversed for ${line.reference}. Line returned to Unmatched.` };
   },
 }));
