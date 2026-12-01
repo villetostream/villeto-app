@@ -20,6 +20,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -44,6 +45,7 @@ import { DemoJournalEntryDetailModal } from "./DemoJournalEntryDetailModal";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
 import {
+  DEMO_ROLES,
   maskAccountNumber,
   type DemoBankStatementLine,
   type DemoJournalEntry,
@@ -75,6 +77,10 @@ export function DemoPaymentsAndReconciliationTab({
 
   const {
     activeLegalEntityId,
+    currentDemoRole,
+    setCurrentDemoRole,
+    paymentAuthRules,
+    fundingAccounts,
     bills,
     vendors,
     payments,
@@ -289,27 +295,59 @@ export function DemoPaymentsAndReconciliationTab({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-gray-700">
-                  Dual-Control Authorizing Reviewer
-                </label>
-                <Select value={releaserName} onValueChange={setReleaserName}>
-                  <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-xl">
-                    <SelectItem value="Chioma Eze (Head of Corporate Treasury)" className="text-xs">
-                      Chioma Eze (Head of Corporate Treasury)
-                    </SelectItem>
-                    <SelectItem value="Adebayo Okonjo (Chief Financial Officer)" className="text-xs">
-                      Adebayo Okonjo (Chief Financial Officer)
-                    </SelectItem>
-                    <SelectItem value="Ibrahim Musa (Internal Controls Director)" className="text-xs">
-                      Ibrahim Musa (Internal Controls Director)
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {(() => {
+                const activeRoleProfile =
+                  DEMO_ROLES.find((r) => r.roleKey === currentDemoRole) || DEMO_ROLES[1];
+                const isSelfMaker =
+                  Boolean(releasingPayment.createdByRole) &&
+                  releasingPayment.createdByRole === currentDemoRole;
+                const lacksTreasuryPermission = !activeRoleProfile.canReleasePayments;
+                const isBlocked = isSelfMaker || lacksTreasuryPermission;
+                const suggestedRoleKey =
+                  releasingPayment.createdByRole === "TREASURY" ? "CFO" : "TREASURY";
+                const suggestedRole = DEMO_ROLES.find((r) => r.roleKey === suggestedRoleKey);
+
+                return (
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-gray-700">
+                      Authorizing Reviewer (From Active Role Switcher)
+                    </label>
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        isBlocked
+                          ? "bg-amber-50 border-amber-200 text-amber-950"
+                          : "bg-[#f0faf8] border-[#c8ece4] text-[#065f55]"
+                      }`}
+                    >
+                      <div>
+                        <p className="font-bold">
+                          {activeRoleProfile.name} ({activeRoleProfile.title})
+                        </p>
+                        <p className="text-[11px] opacity-90 mt-0.5">
+                          {isSelfMaker
+                            ? "Blocked (Maker-Checker SoD): You created this Payment Run and cannot authorize it."
+                            : lacksTreasuryPermission
+                            ? "Blocked (RBAC): This role does not have Treasury Payment Release authority."
+                            : "Verified distinct Treasury Authorizer — eligible to release this batch."}
+                        </p>
+                      </div>
+                      {isBlocked && suggestedRole && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentDemoRole(suggestedRole.roleKey);
+                            setReleaserName(`${suggestedRole.name} (${suggestedRole.title})`);
+                            toast.info(`Switched active role to ${suggestedRole.name}`);
+                          }}
+                          className="text-[11px] font-bold text-[#087f70] hover:underline shrink-0"
+                        >
+                          Switch to {suggestedRole.name} &rarr;
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-gray-700">Execution Mode</label>
@@ -342,22 +380,37 @@ export function DemoPaymentsAndReconciliationTab({
             >
               Cancel
             </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                if (!releasingPayment) return;
-                const res = releasePayment(releasingPayment.id, releaserName, releaseMode);
-                if (res.ok) {
-                  toast.success(res.message);
-                  setReleasingPayment(null);
-                } else {
-                  toast.error(res.message);
-                }
-              }}
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
-            >
-              Authorize &amp; Release
-            </Button>
+            {(() => {
+              const activeRoleProfile =
+                DEMO_ROLES.find((r) => r.roleKey === currentDemoRole) || DEMO_ROLES[1];
+              const isSelfMaker =
+                Boolean(releasingPayment?.createdByRole) &&
+                releasingPayment?.createdByRole === currentDemoRole;
+              const isBlocked = isSelfMaker || !activeRoleProfile.canReleasePayments;
+              return (
+                <Button
+                  type="button"
+                  disabled={isBlocked}
+                  onClick={() => {
+                    if (!releasingPayment) return;
+                    const res = releasePayment(
+                      releasingPayment.id,
+                      `${activeRoleProfile.name} (${activeRoleProfile.title})`,
+                      releaseMode,
+                    );
+                    if (res.ok) {
+                      toast.success(res.message);
+                      setReleasingPayment(null);
+                    } else {
+                      toast.error(res.message);
+                    }
+                  }}
+                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  Authorize &amp; Release
+                </Button>
+              );
+            })()}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -377,7 +430,7 @@ export function DemoPaymentsAndReconciliationTab({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          <div className="flex-1 overflow-y-auto p-6 space-y-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-gray-700">Batch Run Name</label>
@@ -392,19 +445,37 @@ export function DemoPaymentsAndReconciliationTab({
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-gray-700">Funding Bank Account</label>
                 <Select value={batchFundingAccount} onValueChange={setBatchFundingAccount}>
-                  <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                  <SelectTrigger className="w-full h-9 rounded-xl text-xs bg-white">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl">
-                    <SelectItem value="Providus Treasury Main · *2837" className="text-xs">
-                      Providus Treasury Main · *2837
-                    </SelectItem>
-                    <SelectItem value="Zenith Operating NGN · *8821" className="text-xs">
-                      Zenith Operating NGN · *8821
-                    </SelectItem>
+                    {fundingAccounts.map((fa) => (
+                      <SelectItem key={fa.id} value={fa.name} className="text-xs">
+                        {fa.name} (Avail: {formatNgn(fa.availableBalance)})
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
+                {(() => {
+                  const selectedAcc = fundingAccounts.find((f) => f.name === batchFundingAccount);
+                  if (!selectedAcc) return null;
+                  const isShort = selectedBatchSum > selectedAcc.availableBalance;
+                  return (
+                    <p
+                      className={`text-[11px] font-medium ${
+                        isShort ? "text-red-600" : "text-[#087f70]"
+                      }`}
+                    >
+                      Live Cash Balance: {formatNgn(selectedAcc.availableBalance)}
+                      {isShort ? " · Exceeds available balance!" : " · Sufficient funds"}
+                    </p>
+                  );
+                })()}
               </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-[11px] text-amber-950">
+              <strong>On-Demand Treasury Batch (Standard ERP):</strong> Payment Runs are never auto-disbursed on a cron timer. Creating this run groups selected bills into <strong>1 transfer per payee</strong> and places the batch in <strong>Awaiting Release</strong> — no cash moves until a distinct Treasury Authorizer signs off.
             </div>
 
             <div className="space-y-2">
@@ -434,7 +505,7 @@ export function DemoPaymentsAndReconciliationTab({
                   No approved bills currently awaiting payment. Approve bills in Standard Bills first.
                 </div>
               ) : (
-                <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-56 overflow-y-auto">
+                <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-56 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
                   {payableApprovedBills.map((bill) => {
                     const isChecked = selectedBillIdsForRun.includes(bill.id);
                     return (
@@ -472,11 +543,26 @@ export function DemoPaymentsAndReconciliationTab({
               )}
             </div>
 
-            {/* Total Batch Summary Card */}
+            {/* Total Batch & Payee Consolidation Summary Card */}
             <div className="p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#065f55]">
-                {selectedBillIdsForRun.length} bill{selectedBillIdsForRun.length !== 1 ? "s" : ""} selected for batch
-              </span>
+              <div>
+                <p className="font-semibold text-[#065f55]">
+                  {selectedBillIdsForRun.length} bill{selectedBillIdsForRun.length !== 1 ? "s" : ""} selected &rarr;{" "}
+                  <strong>
+                    {
+                      new Set(
+                        payableApprovedBills
+                          .filter((b) => selectedBillIdsForRun.includes(b.id))
+                          .map((b) => b.vendorId),
+                      ).size
+                    }{" "}
+                    combined Payee Instruction(s)
+                  </strong>
+                </p>
+                <p className="text-[11px] text-[#087f70] mt-0.5">
+                  Multiple bills for the same vendor automatically merge into 1 bank transfer.
+                </p>
+              </div>
               <span className="text-base font-extrabold text-[#087f70]">
                 {formatNgn(selectedBatchSum)}
               </span>
@@ -553,7 +639,8 @@ export function DemoPaymentsAndReconciliationTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {selectedPayment.status === "AWAITING_RELEASE" && (
+            {selectedPayment.status === "AWAITING_RELEASE" &&
+              (!selectedPayment.instructions || selectedPayment.instructions.length === 0) && (
               <Button
                 type="button"
                 onClick={() => setReleasingPayment(selectedPayment)}
@@ -713,52 +800,139 @@ export function DemoPaymentsAndReconciliationTab({
             </div>
 
             {/* V1 Payment Run — Per-Payee Instructions & Maker-Checker Controls */}
-            {selectedPayment.instructions && selectedPayment.instructions.length > 0 && (
+            {selectedPayment.instructions && selectedPayment.instructions.length > 0 && (() => {
+              const matchedAuthRule =
+                paymentAuthRules.find(
+                  (r) =>
+                    r.isActive &&
+                    selectedPayment.amount >= r.minAmount &&
+                    (r.maxAmount === null || selectedPayment.amount <= r.maxAmount),
+                ) || paymentAuthRules[0];
+              const activeRoleProfile =
+                DEMO_ROLES.find((r) => r.roleKey === currentDemoRole) || DEMO_ROLES[1];
+              const isMakerBlocked =
+                Boolean(selectedPayment.createdByRole) &&
+                selectedPayment.createdByRole === currentDemoRole &&
+                Boolean(matchedAuthRule?.requireDistinctFromMaker);
+              const lacksTreasuryRole = !activeRoleProfile.canReleasePayments;
+              const isAuthBlocked = isMakerBlocked || lacksTreasuryRole;
+              const suggestedAuthRole =
+                selectedPayment.createdByRole === "TREASURY" ? "CFO" : "TREASURY";
+              const suggestedAuthName =
+                suggestedAuthRole === "CFO"
+                  ? "Adebayo Okonjo (CFO)"
+                  : "Chioma Eze (Treasury Lead)";
+
+              return (
               <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden shadow-sm">
+                {/* Matched Payment Authorization Rule Banner */}
+                {matchedAuthRule && (
+                  <div
+                    className={`px-6 py-3 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
+                      selectedPayment.status === "AWAITING_RELEASE"
+                        ? "bg-amber-50/70 border-amber-200 text-amber-950"
+                        : "bg-[#f0faf8] border-[#c8ece4] text-[#065f55]"
+                    }`}
+                  >
+                    <div>
+                      <span className="font-bold">
+                        Applied Payment Authorization Rule: {matchedAuthRule.name}
+                      </span>{" "}
+                      &middot; Requires <strong>{matchedAuthRule.requiredAuthorizers} authorizer(s)</strong>
+                      {matchedAuthRule.requireDistinctFromMaker ? " · Distinct from Maker (SoD)" : ""}
+                    </div>
+                    {selectedPayment.status === "AWAITING_RELEASE" && isAuthBlocked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentDemoRole(suggestedAuthRole);
+                          toast.info(`Switched active role to ${suggestedAuthName} to authorize Payment Run`);
+                        }}
+                        className="text-[11px] font-bold text-[#087f70] hover:underline shrink-0"
+                      >
+                        {isMakerBlocked
+                          ? "Maker cannot self-authorize"
+                          : `Requires Treasury/CFO role (${activeRoleProfile.title} cannot release)`}{" "}
+                        &middot; Switch to {suggestedAuthName} &rarr;
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-[#10231d]">
                       Per-Payee Payment Instructions ({selectedPayment.instructions.length})
                     </h3>
                     <p className="text-xs text-[#68726d]">
-                      V1 Flow: Maker-Checker Authorize → Export Bank File (CSV) → Record Manual Payment per beneficiary.
+                      Step 1: Authorize Run (Maker-Checker) &rarr; Step 2: Export Bank File (CSV) &rarr; Step 3: Record Manual Payment per beneficiary.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {selectedPayment.status === "AWAITING_RELEASE" && (
+                    {(selectedPayment.status === "AWAITING_RELEASE" || selectedPayment.status === "SCHEDULED") && (
                       <Button
                         type="button"
                         size="sm"
+                        disabled={isAuthBlocked || isReadOnlyAll}
                         onClick={() => {
                           const res = authorizePaymentRun(selectedPayment.id);
                           if (res.ok) toast.success(res.message);
                           else toast.error(res.message);
                         }}
-                        className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8"
+                        className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] disabled:opacity-50 text-white text-xs font-semibold h-8"
                       >
-                        Authorize Run (Maker-Checker)
+                        1. Authorize Run (Maker-Checker)
                       </Button>
                     )}
-                    {(selectedPayment.status === "PROCESSING" || selectedPayment.authorizedBy) && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          const res = exportPaymentRunBankFile(selectedPayment.id);
-                          if (res.ok) toast.success(res.message);
-                          else toast.error(res.message);
-                        }}
-                        className="rounded-xl border-[#087f70]/40 text-[#087f70] hover:bg-[#f0faf8] text-xs font-semibold h-8"
-                      >
-                        Export Bank File (CSV)
-                      </Button>
-                    )}
+                    {(selectedPayment.status === "PROCESSING" || selectedPayment.authorizedBy) &&
+                      selectedPayment.status !== "COMPLETED" && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isReadOnlyAll}
+                            onClick={() => {
+                              const res = exportPaymentRunBankFile(selectedPayment.id);
+                              if (res.ok) toast.success(res.message);
+                              else toast.error(res.message);
+                            }}
+                            className="rounded-xl border-[#087f70]/40 text-[#087f70] hover:bg-[#f0faf8] text-xs font-semibold h-8"
+                          >
+                            2a. Export Bank CSV (V1)
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isReadOnlyAll}
+                            onClick={() => {
+                              const activeProf =
+                                DEMO_ROLES.find((r) => r.roleKey === currentDemoRole) || DEMO_ROLES[3];
+                              const res = releasePayment(
+                                selectedPayment.id,
+                                `${activeProf.name} (${activeProf.title})`,
+                                "complete",
+                              );
+                              if (res.ok) {
+                                toast.success(
+                                  `Dispatched all ${selectedPayment.instructions?.length || 1} payee instructions concurrently via Bank API (V2).`,
+                                );
+                              } else {
+                                toast.error(res.message);
+                              }
+                            }}
+                            className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8"
+                          >
+                            2b. Dispatch Batch via Bank API (V2)
+                          </Button>
+                        </>
+                      )}
                     {selectedPayment.status === "COMPLETED" && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
+                        disabled={isReadOnlyAll}
                         onClick={() => {
                           const res = recordPaymentReturn(
                             selectedPayment.id,
@@ -837,7 +1011,8 @@ export function DemoPaymentsAndReconciliationTab({
                   </table>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Allocated Bills Table */}
             <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden shadow-sm">
@@ -875,7 +1050,14 @@ export function DemoPaymentsAndReconciliationTab({
                         <td className="py-3.5 px-4">
                           <StatusBadge
                             status={selectedPayment.status === "COMPLETED" ? "paid" : "pending"}
-                            label={selectedPayment.status === "COMPLETED" ? "Settled" : "Processing"}
+                            label={
+                              selectedPayment.status === "COMPLETED"
+                                ? "Settled"
+                                : selectedPayment.status === "AWAITING_RELEASE" ||
+                                  selectedPayment.status === "SCHEDULED"
+                                ? "Awaiting Authorization"
+                                : "Authorized · Exporting"
+                            }
                           />
                         </td>
                       </tr>
@@ -1001,32 +1183,70 @@ export function DemoPaymentsAndReconciliationTab({
               </span>
               <h4 className="text-sm font-bold text-[#10231d]">Settlement Timeline</h4>
               <div className="space-y-3 text-xs">
-                <div className="flex items-start gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100">
+                <div className="flex items-start gap-3 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold text-[#10231d]">1. Treasury Payment Run</p>
+                    <p className="font-bold text-[#10231d]">1. Payment Run Created</p>
                     <p className="text-[11px] text-[#68726d] mt-0.5">
-                      Batch payout initiated from approved bills.
+                      Grouped approved bills into per-payee instructions (Draft).
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div
+                  className={`flex items-start gap-3 p-3 rounded-xl border ${
+                    selectedPayment.authorizedBy ||
+                    selectedPayment.status === "PROCESSING" ||
+                    selectedPayment.status === "COMPLETED"
+                      ? "bg-emerald-50/50 border-emerald-200/70"
+                      : "bg-amber-50/70 border-amber-200"
+                  }`}
+                >
+                  <ShieldCheck
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      selectedPayment.authorizedBy ||
+                      selectedPayment.status === "PROCESSING" ||
+                      selectedPayment.status === "COMPLETED"
+                        ? "text-emerald-600"
+                        : "text-amber-600"
+                    }`}
+                  />
                   <div>
-                    <p className="font-bold text-[#10231d]">2. Dual Control Authorization</p>
+                    <p className="font-bold text-[#10231d]">2. Payment Rule Authorization</p>
                     <p className="text-[11px] text-[#68726d] mt-0.5">
-                      Verified beneficiary account against bank registry.
+                      {selectedPayment.authorizedBy
+                        ? `Authorized by ${selectedPayment.authorizedBy}.`
+                        : "Pending distinct Treasury Authorizer sign-off (Maker-Checker)."}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100">
-                  <CreditCard className="w-4 h-4 text-[#087f70] shrink-0 mt-0.5" />
+                <div
+                  className={`flex items-start gap-3 p-3 rounded-xl border ${
+                    selectedPayment.status === "COMPLETED"
+                      ? "bg-emerald-50/50 border-emerald-200/70"
+                      : selectedPayment.status === "PROCESSING"
+                      ? "bg-amber-50/70 border-amber-200"
+                      : "bg-gray-50 border-gray-100 opacity-65"
+                  }`}
+                >
+                  <CreditCard
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      selectedPayment.status === "COMPLETED"
+                        ? "text-emerald-600"
+                        : selectedPayment.status === "PROCESSING"
+                        ? "text-amber-600"
+                        : "text-gray-400"
+                    }`}
+                  />
                   <div>
-                    <p className="font-bold text-[#10231d]">3. NIP Bank Transmission</p>
+                    <p className="font-bold text-[#10231d]">3. Bank File Export &amp; Transfer</p>
                     <p className="text-[11px] text-[#68726d] mt-0.5">
-                      Dispatched to banking network with provider ref.
+                      {selectedPayment.status === "COMPLETED"
+                        ? "All payee instructions settled with bank references."
+                        : selectedPayment.status === "PROCESSING"
+                        ? "Export CSV bank file & record manual transfer per beneficiary."
+                        : "Locked until Maker-Checker authorization completes."}
                     </p>
                   </div>
                 </div>
@@ -1037,7 +1257,7 @@ export function DemoPaymentsAndReconciliationTab({
                       ? "bg-emerald-50/70 border-emerald-200"
                       : selectedPayment.status === "FAILED"
                       ? "bg-red-50/70 border-red-200"
-                      : "bg-amber-50/70 border-amber-200"
+                      : "bg-gray-50 border-gray-100 opacity-65"
                   }`}
                 >
                   {selectedPayment.status === "COMPLETED" ? (
@@ -1045,18 +1265,18 @@ export function DemoPaymentsAndReconciliationTab({
                   ) : selectedPayment.status === "FAILED" ? (
                     <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                   ) : (
-                    <RefreshCw className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 animate-spin" />
+                    <Clock className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
                   )}
                   <div>
                     <p className="font-bold text-[#10231d]">
-                      4. {selectedPayment.status === "COMPLETED" ? "Settled & Confirmed" : selectedPayment.status === "FAILED" ? "Transfer Declined" : "Awaiting Bank Webhook"}
+                      4. {selectedPayment.status === "COMPLETED" ? "Settled & Ready to Reconcile" : selectedPayment.status === "FAILED" ? "Transfer Declined" : "Settlement Pending"}
                     </p>
                     <p className="text-[11px] text-[#68726d] mt-0.5">
                       {selectedPayment.status === "COMPLETED"
-                        ? "Bank confirmed funds arrived at beneficiary account."
+                        ? "Bills marked PAID and Stage 2 GL posted. Ready for bank statement match."
                         : selectedPayment.status === "FAILED"
                         ? selectedPayment.failureReason || "Bank rejected transfer"
-                        : "Temporary state preventing double-spending."}
+                        : "Awaiting completion of authorization and payee settlement."}
                     </p>
                   </div>
                 </div>
@@ -1069,17 +1289,22 @@ export function DemoPaymentsAndReconciliationTab({
               </span>
               <h4 className="text-sm font-bold text-[#10231d]">Bank Statement Matching</h4>
               <p className="text-xs text-[#68726d]">
-                Match this payment against incoming statement lines from your bank feed.
+                {selectedPayment.status === "COMPLETED"
+                  ? "Match this settled payment against imported bank statement lines."
+                  : "Reconciliation unlocks automatically once this Payment Run is authorized and settled."}
               </p>
               <Button
                 type="button"
+                disabled={selectedPayment.status !== "COMPLETED"}
                 onClick={() => {
                   setSelectedPaymentId(null);
                   setSubTab("reconciliation");
                 }}
-                className="w-full rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9"
+                className="w-full rounded-xl bg-[#087f70] hover:bg-[#076a5e] disabled:opacity-50 text-white text-xs font-semibold h-9"
               >
-                Open Bank Reconciliation &rarr;
+                {selectedPayment.status === "COMPLETED"
+                  ? "Open Bank Reconciliation →"
+                  : "Complete Settlement First"}
               </Button>
             </div>
           </div>
@@ -1581,11 +1806,13 @@ export function DemoPaymentsAndReconciliationTab({
               </div>
               <div className="space-y-1">
                 <label className="font-semibold text-gray-700">Value Date</label>
-                <input
-                  type="date"
-                  value={impDate}
-                  onChange={(e) => setImpDate(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                <DatePicker
+                  date={impDate ? new Date(`${impDate}T00:00:00`) : undefined}
+                  setDate={(d) => {
+                    if (d) setImpDate(d.toISOString().slice(0, 10));
+                  }}
+                  placeholder="Select value date"
+                  className="h-9 rounded-xl border-gray-200 text-xs"
                 />
               </div>
             </div>

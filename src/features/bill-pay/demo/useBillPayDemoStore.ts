@@ -16,6 +16,7 @@ import {
   type DemoChannelIntake,
   type DemoCompanyExpenseCardTx,
   type DemoFundingAccount,
+  type DemoCompanyApCard,
   type DemoIpa,
   type DemoJournalEntry,
   type DemoPayment,
@@ -334,6 +335,7 @@ interface DemoActions {
   toggleApprovalWorkflowRule: (ruleId: string) => void;
   addPaymentAuthRule: (rule: Omit<DemoPaymentAuthRule, "id">) => void;
   addFundingAccount: (account: Omit<DemoFundingAccount, "id">) => void;
+  addCompanyApCard: (card: Omit<DemoCompanyApCard, "id">) => void;
   importBankStatementLine: (input: {
     date: string;
     description: string;
@@ -1752,7 +1754,7 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       amount: totalBatchAmount,
       currency: "NGN",
       scheduledDate,
-      status: isFuture ? "SCHEDULED" : "AWAITING_RELEASE",
+      status: "AWAITING_RELEASE",
       allocations,
       instructions,
       createdByRole: state.currentDemoRole,
@@ -1769,7 +1771,7 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
         targetBillIds.has(b.id)
           ? {
               ...b,
-              paymentStatus: isFuture ? "SCHEDULED" : "AWAITING_RELEASE",
+              paymentStatus: "AWAITING_RELEASE",
               timeline: [
                 ...b.timeline,
                 {
@@ -3382,6 +3384,12 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
   addFundingAccount: (account) => {
     set((s) => ({
       fundingAccounts: [{ id: `fa_${Date.now()}`, ...account }, ...s.fundingAccounts],
+    }));
+  },
+
+  addCompanyApCard: (card) => {
+    set((s) => ({
+      companyApCards: [{ id: `ap_card_${Date.now()}`, ...card }, ...s.companyApCards],
     }));
   },
 

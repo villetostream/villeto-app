@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import {
@@ -79,6 +80,9 @@ export function DemoRecurringBillsTab({
   const [neverEnds, setNeverEnds] = useState(true);
   const [endDate, setEndDate] = useState("2027-12-01");
   const [paymentMethod, setPaymentMethod] = useState<"bank_transfer" | "card">("bank_transfer");
+  const [extBeneficiaryName, setExtBeneficiaryName] = useState("");
+  const [extBeneficiaryBank, setExtBeneficiaryBank] = useState("Zenith Bank PLC");
+  const [extAccountNumber, setExtAccountNumber] = useState("");
   const [amountType, setAmountType] = useState<"fixed" | "variable">("variable");
   const [tolerancePercent, setTolerancePercent] = useState(10);
   const [expectedAmount, setExpectedAmount] = useState("150000");
@@ -1215,7 +1219,7 @@ export function DemoRecurringBillsTab({
                   className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70]"
                 />
                 {vendorComboOpen && (
-                  <div className="absolute z-50 left-0 right-0 mt-1 rounded-xl border border-gray-200 bg-white shadow-lg max-h-44 overflow-y-auto p-1">
+                  <div className="absolute z-50 left-0 right-0 mt-1 rounded-xl border border-gray-200 bg-white shadow-lg max-h-44 overflow-y-auto p-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
                     {vendors
                       .filter((v) =>
                         v.name.toLowerCase().includes(vendorSearchQuery.trim().toLowerCase()),
@@ -1278,7 +1282,10 @@ export function DemoRecurringBillsTab({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setInvoiceRequired(false)}
+                    onClick={() => {
+                      setInvoiceRequired(false);
+                      setAmountType("fixed");
+                    }}
                     className={`p-3 rounded-xl border text-left transition-all ${
                       !invoiceRequired
                         ? "border-[#087f70] bg-[#f0faf8]"
@@ -1383,6 +1390,31 @@ export function DemoRecurringBillsTab({
                     </strong>
                   </p>
                 )}
+                {paymentMethod === "bank_transfer" && vendorMode === "external" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+                    <div className="sm:col-span-3 text-[11px] font-semibold text-amber-950">
+                      New External Vendor — Enter Bank Remittance Details (verified before first payout)
+                    </div>
+                    <input
+                      value={extBeneficiaryName}
+                      onChange={(e) => setExtBeneficiaryName(e.target.value)}
+                      placeholder="Beneficiary Name"
+                      className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs"
+                    />
+                    <input
+                      value={extBeneficiaryBank}
+                      onChange={(e) => setExtBeneficiaryBank(e.target.value)}
+                      placeholder="Bank Name"
+                      className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs"
+                    />
+                    <input
+                      value={extAccountNumber}
+                      onChange={(e) => setExtAccountNumber(e.target.value)}
+                      placeholder="10-Digit Account #"
+                      className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs font-mono"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -1404,11 +1436,13 @@ export function DemoRecurringBillsTab({
 
               <div className="space-y-1.5">
                 <label className="font-semibold text-gray-700">Start Date *</label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs"
+                <DatePicker
+                  date={startDate ? new Date(`${startDate}T00:00:00`) : undefined}
+                  setDate={(d) => {
+                    if (d) setStartDate(d.toISOString().slice(0, 10));
+                  }}
+                  placeholder="Select start date"
+                  className="h-10 rounded-xl border-gray-200 text-xs"
                 />
               </div>
 
@@ -1425,11 +1459,13 @@ export function DemoRecurringBillsTab({
                   </label>
                 </div>
                 {!neverEnds ? (
-                  <input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs"
+                  <DatePicker
+                    date={endDate ? new Date(`${endDate}T00:00:00`) : undefined}
+                    setDate={(d) => {
+                      if (d) setEndDate(d.toISOString().slice(0, 10));
+                    }}
+                    placeholder="Select end date"
+                    className="h-10 rounded-xl border-gray-200 text-xs"
                   />
                 ) : (
                   <div className="h-10 px-3 rounded-xl border border-gray-200 bg-gray-50 flex items-center text-gray-500">
@@ -1443,12 +1479,14 @@ export function DemoRecurringBillsTab({
                 <div className="flex items-center gap-2 h-10">
                   {(["fixed", "variable"] as const).map((t) => {
                     const active = amountType === t;
+                    const isDisabled = t === "variable" && !invoiceRequired;
                     return (
                       <button
                         key={t}
                         type="button"
+                        disabled={isDisabled}
                         onClick={() => setAmountType(t)}
-                        className={`flex-1 h-10 rounded-xl border px-3 flex items-center justify-center gap-2 font-semibold transition-all ${
+                        className={`flex-1 h-10 rounded-xl border px-3 flex items-center justify-center gap-2 font-semibold transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
                           active
                             ? "border-[#087f70] bg-[#f0faf8] text-[#087f70]"
                             : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
@@ -1466,6 +1504,11 @@ export function DemoRecurringBillsTab({
                     );
                   })}
                 </div>
+                {!invoiceRequired && (
+                  <p className="text-[11px] text-[#087f70]">
+                    Locked to <strong>Fixed</strong> because contract auto-generation uses the agreed fixed amount (no incoming supplier invoice to vary).
+                  </p>
+                )}
               </div>
 
               {amountType === "variable" && (

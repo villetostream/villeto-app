@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -51,6 +52,10 @@ export function DemoConfigurationTab() {
     approvalWorkflows,
     paymentAuthRules,
     fundingAccounts,
+    companyApCards,
+    payments,
+    bankLines,
+    companyCardExpenses,
     ipas,
     companyCardCapabilityEnabled,
     setCompanyCardCapabilityEnabled,
@@ -58,6 +63,7 @@ export function DemoConfigurationTab() {
     addApprovalWorkflowRule,
     addPaymentAuthRule,
     addFundingAccount,
+    addCompanyApCard,
     createIpa,
   } = useBillPayDemoStore();
 
@@ -67,6 +73,19 @@ export function DemoConfigurationTab() {
   const [showWorkflowModal, setShowWorkflowModal] = useState(false);
   const [showPayRuleModal, setShowPayRuleModal] = useState(false);
   const [showFundingModal, setShowFundingModal] = useState(false);
+  const [showApCardModal, setShowApCardModal] = useState(false);
+  const [historyTarget, setHistoryTarget] = useState<
+    | { type: "funding"; id: string; title: string; subtitle: string }
+    | { type: "ap_card"; id: string; last4: string; title: string; subtitle: string }
+    | null
+  >(null);
+
+  // Create Company AP Card state (Organization / Legal Entity owned — NOT employee T&E card)
+  const [apCardLabel, setApCardLabel] = useState("");
+  const [apCardNetwork, setApCardNetwork] = useState<"Mastercard" | "Visa">("Mastercard");
+  const [apCardGl, setApCardGl] = useState("2100 · Corporate Card Payable");
+  const [apCardLimit, setApCardLimit] = useState("5000000");
+  const [apCardCurrency, setApCardCurrency] = useState<"NGN" | "GHS">("NGN");
 
   // Create External Purchase Approval (Internal PO) form state — supports multiple line items
   const [ipaVendor, setIpaVendor] = useState("");
@@ -220,7 +239,7 @@ export function DemoConfigurationTab() {
         {[
           { key: "workflows" as const, label: "Approval & Payment Rules" },
           { key: "ipa" as const, label: `External Purchase Approvals (${ipas.length})` },
-          { key: "funding" as const, label: `Funding Accounts (${fundingAccounts.length})` },
+          { key: "funding" as const, label: `Funding & AP Cards (${fundingAccounts.length + companyApCards.length})` },
           { key: "capabilities" as const, label: "Feature Capabilities" },
         ].map((t) => (
           <button
@@ -462,7 +481,15 @@ export function DemoConfigurationTab() {
             {fundingAccounts.map((fa) => (
               <div
                 key={fa.id}
-                className="p-4 rounded-xl border border-black/[0.08] bg-[#fbfcfb] space-y-2 text-xs"
+                onClick={() =>
+                  setHistoryTarget({
+                    type: "funding",
+                    id: fa.id,
+                    title: fa.name,
+                    subtitle: `${fa.bankName} · ${fa.maskedAccount} · ${fa.glAccount}`,
+                  })
+                }
+                className="p-4 rounded-xl border border-black/[0.08] bg-[#fbfcfb] hover:border-[#087f70]/50 hover:bg-white cursor-pointer transition-all space-y-2 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <p className="font-bold text-[#10231d]">{fa.name}</p>
@@ -474,11 +501,98 @@ export function DemoConfigurationTab() {
                   {fa.bankName} · <span className="font-mono">{fa.maskedAccount}</span>
                 </p>
                 <p className="text-[11px] text-[#087f70] font-medium">Linked GL: {fa.glAccount}</p>
-                <p className="text-sm font-bold text-[#10231d] pt-1">
-                  Available Balance: {formatNgn(fa.availableBalance)}
-                </p>
+                <div className="flex items-center justify-between pt-1">
+                  <p className="text-sm font-bold text-[#10231d]">
+                    Available Balance: {formatNgn(fa.availableBalance)}
+                  </p>
+                  <span className="text-[11px] font-semibold text-[#087f70]">
+                    View History &rarr;
+                  </span>
+                </div>
               </div>
             ))}
+          </div>
+
+          {/* Company AP Payment Cards (Legal Entity Owned — NOT Employee T&E Cards) */}
+          <div className="pt-4 border-t border-gray-100 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <CreditCard className="w-4 h-4 text-[#087f70] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-[#10231d]">
+                    Company AP Payment Cards (Legal Entity Owned)
+                  </h3>
+                  <p className="text-xs text-[#68726d]">
+                    Organization-level corporate cards used to settle AP vendor bills (separate from employee T&amp;E cards). Controlled by <strong>Feature Capabilities</strong>.
+                  </p>
+                </div>
+              </div>
+              {!isReadOnlyAll && companyCardCapabilityEnabled && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setShowApCardModal(true)}
+                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Company AP Card
+                </Button>
+              )}
+            </div>
+
+            {!companyCardCapabilityEnabled ? (
+              <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  <strong>Company Card Capability is disabled:</strong> Enable it under{" "}
+                  <em>Feature Capabilities</em> to issue Company AP Cards or pay vendor bills by card.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSubTab("capabilities")}
+                  className="text-[11px] font-bold text-[#087f70] hover:underline shrink-0"
+                >
+                  Open Feature Capabilities &rarr;
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {companyApCards.map((card) => (
+                  <div
+                    key={card.id}
+                    onClick={() =>
+                      setHistoryTarget({
+                        type: "ap_card",
+                        id: card.id,
+                        last4: card.last4,
+                        title: `${card.cardLabel} (••••${card.last4})`,
+                        subtitle: `${card.legalEntityName} · ${card.network} · ${card.glLiabilityAccount}`,
+                      })
+                    }
+                    className="p-4 rounded-xl border border-[#c8ece4] bg-[#f0faf8]/50 hover:border-[#087f70] hover:bg-[#f0faf8] cursor-pointer transition-all space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-[#10231d]">{card.cardLabel}</p>
+                      <span className="px-2 py-0.5 rounded-full bg-[#e7f6f2] text-[#087f70] text-[10px] font-bold">
+                        {card.network} · ••••{card.last4}
+                      </span>
+                    </div>
+                    <p className="text-[#68726d]">
+                      Owner: <strong>{card.legalEntityName}</strong> (Company Treasury — Not Employee Card)
+                    </p>
+                    <p className="text-[11px] text-[#087f70] font-medium">
+                      Linked GL Liability: {card.glLiabilityAccount}
+                    </p>
+                    <div className="flex items-center justify-between pt-1">
+                      <p className="text-sm font-bold text-[#10231d]">
+                        Monthly AP Limit: {formatNgn(card.monthlyLimit)}
+                      </p>
+                      <span className="text-[11px] font-semibold text-[#087f70]">
+                        View History &rarr;
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -544,11 +658,13 @@ export function DemoConfigurationTab() {
               </div>
               <div className="space-y-1">
                 <label className="font-semibold text-gray-700">Valid Until</label>
-                <input
-                  type="date"
-                  value={ipaValidTo}
-                  onChange={(e) => setIpaValidTo(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                <DatePicker
+                  date={ipaValidTo ? new Date(`${ipaValidTo}T00:00:00`) : undefined}
+                  setDate={(d) => {
+                    if (d) setIpaValidTo(d.toISOString().slice(0, 10));
+                  }}
+                  placeholder="Select expiry date"
+                  className="h-9 rounded-xl border-gray-200 text-xs"
                 />
               </div>
               <div className="space-y-1">
@@ -1051,6 +1167,240 @@ export function DemoConfigurationTab() {
               Add Funding Account
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Company AP Payment Card Modal (Organization / Legal Entity Owned) */}
+      <Dialog open={showApCardModal} onOpenChange={setShowApCardModal}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-[#10231d] flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-[#087f70]" />
+              Add Company AP Payment Card
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#68726d]">
+              Issue an organization-owned corporate card for settling AP vendor bills (never tied to an individual employee).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1">
+              <label className="font-semibold text-gray-700">Company Card Label *</label>
+              <input
+                value={apCardLabel}
+                onChange={(e) => setApCardLabel(e.target.value)}
+                placeholder="e.g. Villeto Nigeria AP Settlement Card"
+                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-gray-700">Card Network</label>
+                <Select
+                  value={apCardNetwork}
+                  onValueChange={(v) => setApCardNetwork(v as "Mastercard" | "Visa")}
+                >
+                  <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    <SelectItem value="Mastercard">Mastercard</SelectItem>
+                    <SelectItem value="Visa">Visa</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-gray-700">Currency</label>
+                <Select
+                  value={apCardCurrency}
+                  onValueChange={(v) => setApCardCurrency(v as "NGN" | "GHS")}
+                >
+                  <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    <SelectItem value="NGN">NGN</SelectItem>
+                    <SelectItem value="GHS">GHS</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-gray-700">Monthly AP Limit *</label>
+                <input
+                  type="number"
+                  value={apCardLimit}
+                  onChange={(e) => setApCardLimit(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-gray-700">Mapped GL Liability</label>
+                <input
+                  value={apCardGl}
+                  onChange={(e) => setApCardGl(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowApCardModal(false)}
+              className="rounded-xl text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const lim = Number(apCardLimit);
+                if (!apCardLabel.trim() || lim <= 0) {
+                  toast.error("Enter a company card label and positive monthly AP limit.");
+                  return;
+                }
+                const last4 = String(Math.floor(1000 + Math.random() * 8999));
+                addCompanyApCard({
+                  cardLabel: apCardLabel.trim(),
+                  network: apCardNetwork,
+                  last4,
+                  legalEntityName: "Villeto Nigeria Ltd",
+                  glLiabilityAccount: apCardGl.trim() || "2100 · Corporate Card Payable",
+                  monthlyLimit: lim,
+                  currency: apCardCurrency,
+                  isActive: true,
+                });
+                toast.success(`Company AP Card "${apCardLabel.trim()}" (••••${last4}) added to Legal Entity.`);
+                setShowApCardModal(false);
+                setApCardLabel("");
+              }}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+            >
+              Add Company AP Card
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Funding Account / Company AP Card Transaction History Modal */}
+      <Dialog open={Boolean(historyTarget)} onOpenChange={(o) => !o && setHistoryTarget(null)}>
+        <DialogContent className="sm:max-w-2xl rounded-2xl p-0 overflow-hidden">
+          {historyTarget && (() => {
+            const rows =
+              historyTarget.type === "funding"
+                ? [
+                    ...payments
+                      .filter((p) => p.fundingAccount === historyTarget.title)
+                      .map((p) => ({
+                        id: p.id,
+                        date: p.scheduledDate,
+                        ref: p.paymentRef,
+                        party: p.vendorName,
+                        amount: p.amount,
+                        status: p.status.replace(/_/g, " "),
+                      })),
+                    ...bankLines
+                      .filter((b) => b.channel === "NIP Bank Transfer")
+                      .map((b) => ({
+                        id: b.id,
+                        date: b.date,
+                        ref: b.reference,
+                        party: b.description,
+                        amount: b.amount,
+                        status: b.status === "MATCHED" ? "RECONCILED" : "STATEMENT UNMATCHED",
+                      })),
+                  ]
+                : [
+                    ...companyCardExpenses
+                      .filter((e) => e.cardLast4 === historyTarget.last4)
+                      .map((e) => ({
+                        id: e.id,
+                        date: e.transactionDate,
+                        ref: e.providerTxId,
+                        party: `${e.merchant} · ${e.description}`,
+                        amount: e.amount,
+                        status: e.reconciliationStatus,
+                      })),
+                    ...bankLines
+                      .filter(
+                        (b) =>
+                          b.channel === "Card Settlement Feed" &&
+                          b.description.includes(historyTarget.last4),
+                      )
+                      .map((b) => ({
+                        id: b.id,
+                        date: b.date,
+                        ref: b.reference,
+                        party: b.description,
+                        amount: b.amount,
+                        status: b.status === "MATCHED" ? "RECONCILED" : "STATEMENT PENDING",
+                      })),
+                  ];
+
+            return (
+              <div className="p-6 max-h-[85vh] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent space-y-4">
+                <DialogHeader>
+                  <DialogTitle className="text-base font-bold text-[#10231d]">
+                    Transaction History &middot; {historyTarget.title}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-[#68726d]">
+                    {historyTarget.subtitle}
+                  </DialogDescription>
+                </DialogHeader>
+
+                {rows.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-[#68726d] rounded-xl bg-gray-50 border border-gray-100">
+                    No disbursements or settlement lines recorded on this instrument yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-gray-100 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-gray-100 bg-gray-50/70 text-[10px] font-semibold uppercase text-gray-500">
+                          <th className="py-2.5 px-3">Date &amp; Ref</th>
+                          <th className="py-2.5 px-3">Counterparty / Narration</th>
+                          <th className="py-2.5 px-3 text-right">Amount</th>
+                          <th className="py-2.5 px-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {rows.map((r) => (
+                          <tr key={r.id} className="hover:bg-gray-50/60">
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <p className="font-semibold text-[#10231d]">{r.date}</p>
+                              <p className="text-[10px] font-mono text-[#68726d]">{r.ref}</p>
+                            </td>
+                            <td className="py-2.5 px-3 text-gray-700">{r.party}</td>
+                            <td className="py-2.5 px-3 text-right font-bold font-mono text-[#10231d] whitespace-nowrap">
+                              {formatNgn(r.amount)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#f0faf8] text-[#087f70] uppercase">
+                                {r.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setHistoryTarget(null)}
+                    className="rounded-xl text-xs"
+                  >
+                    Close
+                  </Button>
+                </DialogFooter>
+              </div>
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </div>

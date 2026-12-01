@@ -289,7 +289,7 @@ export function AddBillModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <div className="flex-1 overflow-y-auto p-6 space-y-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
           {/* Step 1: Does this bill have a supplier invoice attached? */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold uppercase tracking-wide text-[#087f70]">
