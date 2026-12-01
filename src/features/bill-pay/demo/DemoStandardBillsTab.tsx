@@ -30,6 +30,7 @@ import { Receipt2 } from "iconsax-reactjs";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DemoMatchingValidationEngine } from "./DemoMatchingValidationEngine";
+import { DemoAddBillWizardModal } from "./DemoAddBillWizardModal";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import {
   Dialog,
@@ -109,11 +110,18 @@ function getBillTypeMeta(bill: DemoBill): {
   label: string;
   pillClass: string;
 } {
-  if (bill.supportType === "no_invoice_voucher" || bill.invoiceAttached === false) {
+  if (bill.supportType === "no_invoice_voucher") {
     return {
       key: "no_invoice_voucher",
       label: "No Invoice · Voucher",
       pillClass: "bg-[#f5f3ff] text-[#6d28d9]",
+    };
+  }
+  if (bill.supportType === "internal_purchase_approval") {
+    return {
+      key: "standard_non_po",
+      label: "SRPO / IPA Backed",
+      pillClass: "bg-[#eff6ff] text-[#1d4ed8]",
     };
   }
   if (bill.recurringScheduleId || bill.source === "recurring_schedule") {
@@ -664,6 +672,9 @@ export function DemoStandardBillsTab({
   onSelectBillId?: (id: string | null) => void;
 }) {
   const {
+    activeLegalEntityId,
+    currentDemoRole,
+    setCurrentDemoRole,
     bills,
     vendors,
     vendorCredits,
@@ -1546,38 +1557,81 @@ export function DemoStandardBillsTab({
                       </p>
                     )}
 
-                    {/* Active Action Controls on Current Step */}
-                    {isCurrent && (
-                      <div className="mt-3 pt-3 border-t border-[#c8ece4] flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => {
-                            const res = approveBillStep(
-                              selectedBill.id,
-                              step.id,
-                              step.assignedToName,
-                              `Approved by ${step.roleTitle}`,
-                            );
-                            if (res.ok) toast.success(res.message);
-                            else toast.error(res.message);
-                          }}
-                          className="flex-1 rounded-lg bg-[#087f70] hover:bg-[#076a5e] text-white text-[11px] font-semibold h-7.5 gap-1"
-                        >
-                          <CheckCircle2 className="w-3 h-3" /> Approve Step
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setShowCorrectionModal(true)}
-                          className="rounded-lg border-orange-200 text-orange-700 hover:bg-orange-50 text-[11px] font-semibold h-7.5 px-2"
-                          title="Request modifications from invoice creator"
-                        >
-                          Revise
-                        </Button>
-                      </div>
-                    )}
+                    {/* Active Action Controls on Current Step (Enforces Sequential Role Switching) */}
+                    {isCurrent && (() => {
+                      const rt = `${step.roleTitle} ${step.assignedToName}`.toLowerCase();
+                      const reqRoleKey =
+                        rt.includes("cfo") || rt.includes("chief") || rt.includes("adebayo")
+                          ? "CFO"
+                          : rt.includes("treasury") || rt.includes("chioma")
+                          ? "TREASURY"
+                          : rt.includes("controller") || rt.includes("finance") || rt.includes("chidi")
+                          ? "FINANCE_CONTROLLER"
+                          : rt.includes("dept") || rt.includes("department") || rt.includes("ngozi") || rt.includes("manager")
+                          ? "DEPT_MGR"
+                          : null;
+                      const isSelfApprovalBlocked =
+                        Boolean(selectedBill.createdByRole) &&
+                        selectedBill.createdByRole === currentDemoRole;
+                      const isWrongRole = Boolean(reqRoleKey && currentDemoRole !== reqRoleKey);
+
+                      return (
+                        <div className="mt-3 pt-3 border-t border-[#c8ece4] space-y-2">
+                          {(isWrongRole || isSelfApprovalBlocked) && (
+                            <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1.5">
+                              <p className="font-semibold">
+                                {isSelfApprovalBlocked
+                                  ? "Self-approval blocked (SoD): Bill creator cannot approve."
+                                  : `Switch role to ${step.assignedToName} (${step.roleTitle}) to approve Step ${step.stepNumber}.`}
+                              </p>
+                              {reqRoleKey && reqRoleKey !== currentDemoRole && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentDemoRole(reqRoleKey);
+                                    toast.info(`Switched active role to ${step.assignedToName} (${step.roleTitle})`);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#087f70] hover:underline"
+                                >
+                                  Switch Role to {step.assignedToName} →
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isWrongRole || isSelfApprovalBlocked || activeLegalEntityId === "all"}
+                              onClick={() => {
+                                const res = approveBillStep(
+                                  selectedBill.id,
+                                  step.id,
+                                  step.assignedToName,
+                                  `Approved by ${step.roleTitle}`,
+                                );
+                                if (res.ok) toast.success(res.message);
+                                else toast.error(res.message);
+                              }}
+                              className="flex-1 rounded-lg bg-[#087f70] hover:bg-[#076a5e] disabled:opacity-50 text-white text-[11px] font-semibold h-7.5 gap-1"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Approve Step {step.stepNumber}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={activeLegalEntityId === "all"}
+                              onClick={() => setShowCorrectionModal(true)}
+                              className="rounded-lg border-orange-200 text-orange-700 hover:bg-orange-50 text-[11px] font-semibold h-7.5 px-2"
+                              title="Request modifications from invoice creator"
+                            >
+                              Revise
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -1647,6 +1701,8 @@ export function DemoStandardBillsTab({
                   <p className="font-semibold text-[#10231d] mt-1">
                     {selectedBill.poReference
                       ? selectedBill.poReference.poNumber
+                      : selectedBill.ipaNumber
+                      ? `${selectedBill.ipaNumber} (SRPO)`
                       : selectedBill.recurringScheduleId
                       ? "Recurring Schedule"
                       : "Standalone Bill"}
@@ -1707,6 +1763,33 @@ export function DemoStandardBillsTab({
                     {formatNgn(selectedBill.outstandingAmount)}
                   </p>
                 </div>
+                {selectedBill.vatAmount !== undefined && (
+                  <div>
+                    <p className="text-[#68726d]">VAT / WHT Retained</p>
+                    <p className="font-semibold text-[#10231d] mt-1">
+                      +{formatNgn(selectedBill.vatAmount)} / -{formatNgn(selectedBill.whtAmount || 0)}
+                    </p>
+                  </div>
+                )}
+                {selectedBill.paymentPreference && (
+                  <div>
+                    <p className="text-[#68726d]">Payment Preference</p>
+                    <p className="font-semibold text-[#10231d] mt-1">
+                      {selectedBill.paymentPreference.vendorPaymentAccountLabel}{" "}
+                      <span className="font-mono text-[#087f70]">
+                        {selectedBill.paymentPreference.maskedAccountNumber}
+                      </span>
+                    </p>
+                  </div>
+                )}
+                {selectedBill.financialObligationId && (
+                  <div>
+                    <p className="text-[#68726d]">Accounting Obligation</p>
+                    <p className="font-mono font-semibold text-[#087f70] mt-1">
+                      {selectedBill.financialObligationId} (Posted)
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Vendor Credits Available Banner */}
@@ -2107,13 +2190,15 @@ export function DemoStandardBillsTab({
             </SelectContent>
           </Select>
 
-          <Button
-            type="button"
-            onClick={() => setShowAddBill(true)}
-            className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
-          >
-            <Plus className="w-4 h-4" /> Add Bill
-          </Button>
+          {activeLegalEntityId !== "all" && (
+            <Button
+              type="button"
+              onClick={() => setShowAddBill(true)}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Add Bill
+            </Button>
+          )}
         </div>
       </div>
 
@@ -2279,7 +2364,7 @@ export function DemoStandardBillsTab({
         </div>
       )}
 
-      <AddBillModal
+      <DemoAddBillWizardModal
         open={showAddBill}
         onOpenChange={setShowAddBill}
         onCreated={(id) => setSelectedBillId(id)}

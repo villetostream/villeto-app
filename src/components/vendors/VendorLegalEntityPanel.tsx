@@ -91,6 +91,7 @@ interface EntityRelationship {
     displayName: string | null;
   } | null;
   status: "pending" | "approved" | "suspended";
+  lifecycleStatus?: string;
   onboardingStatus: string;
   purchasingEnabled: boolean;
   invoicingEnabled: boolean;
@@ -515,10 +516,31 @@ function VendorLegalEntityPanelContent({
     "manage",
   );
   const canManageEntityConfiguration = canReadEntityConfiguration;
+  const workspaceSelection = useEntityWorkspaceStore((state) => state.selection);
+  const defaultEntityId = useEntityWorkspaceStore(
+    (state) =>
+      state.snapshot?.defaultSelection ||
+      state.snapshot?.primaryAssignment?.legalEntityId ||
+      null,
+  );
+  const effectiveEntityHeader = workspaceSelection || defaultEntityId;
+
+  const resolveEntityHeaders = useCallback(
+    (overrideLegalEntityId?: string | null): Record<string, string> => {
+      const target =
+        overrideLegalEntityId && overrideLegalEntityId !== "all"
+          ? overrideLegalEntityId
+          : effectiveEntityHeader;
+      return target ? { "X-Villeto-Legal-Entity": target } : {};
+    },
+    [effectiveEntityHeader],
+  );
+
   const cachedRelationships = queryClient.getQueryData<EntityRelationship[]>([
     "vendor-management",
     "entity-relationships",
     vendorId,
+    effectiveEntityHeader || "none",
     workspaceGeneration,
   ]);
   const [sites, setSites] = useState<VendorSite[]>(initialSites);
@@ -562,13 +584,20 @@ function VendorLegalEntityPanelContent({
         workspaceGeneration === useEntityWorkspaceStore.getState().generation;
       if (!isCurrent()) return;
       setMatrixError(false);
+      const headers = resolveEntityHeaders();
       try {
         const sitesRequest = axiosInstance
-          .get(`/vendor-network/v2/vendors/${vendorId}/sites`, { signal })
+          .get(`/vendor-network/v2/vendors/${vendorId}/sites`, {
+            signal,
+            headers,
+          })
           .catch(async (err) => {
             if (isAxiosError(err) && err.response?.status === 404) {
               return axiosInstance
-                .get(`/vendor-management/${vendorId}/sites`, { signal })
+                .get(`/vendor-management/${vendorId}/sites`, {
+                  signal,
+                  headers,
+                })
                 .catch(() => null);
             }
             return null;
@@ -577,6 +606,7 @@ function VendorLegalEntityPanelContent({
           ? axiosInstance
               .get(`/vendor-management/${vendorId}/entity-relationships`, {
                 signal,
+                headers,
               })
               .catch(() => null)
           : Promise.resolve(null);
@@ -610,6 +640,7 @@ function VendorLegalEntityPanelContent({
                 "vendor-management",
                 "entity-relationships",
                 vendorId,
+                effectiveEntityHeader || "none",
                 workspaceGeneration,
               ],
               unwrapped,
@@ -631,6 +662,8 @@ function VendorLegalEntityPanelContent({
       vendorId,
       canReadEntityConfiguration,
       workspaceGeneration,
+      effectiveEntityHeader,
+      resolveEntityHeaders,
       initialSites.length,
       initialRelationships.length,
       queryClient,
@@ -771,6 +804,7 @@ function VendorLegalEntityPanelContent({
     reason: string,
   ) => {
     setSubmitting(true);
+    const headers = resolveEntityHeaders(relationship.legalEntity?.legalEntityId);
     try {
       if (action === "approve") {
         try {
@@ -780,6 +814,7 @@ function VendorLegalEntityPanelContent({
               decision: "approved",
               reason: reason.trim() || "Approved for legal entity",
             },
+            { headers },
           );
         } catch (err) {
           if (isAxiosError(err) && err.response?.status === 404) {
@@ -789,6 +824,7 @@ function VendorLegalEntityPanelContent({
                 expectedVersion: relationship.configurationVersion,
                 ...(reason.trim() ? { reason: reason.trim() } : {}),
               },
+              { headers },
             );
           } else {
             throw err;
@@ -801,6 +837,7 @@ function VendorLegalEntityPanelContent({
             expectedVersion: relationship.configurationVersion,
             ...(reason.trim() ? { reason: reason.trim() } : {}),
           },
+          { headers },
         );
       }
       toast.success(
@@ -843,6 +880,7 @@ function VendorLegalEntityPanelContent({
       return;
     }
     setSubmitting(true);
+    const headers = resolveEntityHeaders(relationship.legalEntity?.legalEntityId);
     try {
       try {
         await axiosInstance.post(
@@ -855,6 +893,7 @@ function VendorLegalEntityPanelContent({
               ...(effectiveTo ? { effectiveTo } : {}),
             })),
           },
+          { headers },
         );
       } catch (err) {
         if (isAxiosError(err) && err.response?.status === 404) {
@@ -868,6 +907,7 @@ function VendorLegalEntityPanelContent({
                   ...(effectiveFrom ? { effectiveFrom } : {}),
                   ...(effectiveTo ? { effectiveTo } : {}),
                 },
+                { headers },
               );
             }
           }
@@ -904,6 +944,7 @@ function VendorLegalEntityPanelContent({
     putPurchasingOnHold: boolean,
   ) => {
     setSubmitting(true);
+    const headers = resolveEntityHeaders(relationship.legalEntity?.legalEntityId);
     try {
       await axiosInstance.patch(
         `/vendor-management/${vendorId}/entity-relationships/${relationship.vendorEntityRelationshipId}/site-assignments/${assignment.vendorEntitySiteAssignmentId}`,
@@ -915,6 +956,7 @@ function VendorLegalEntityPanelContent({
             expectedVersion: relationship.configurationVersion,
           } : {}),
         },
+        { headers },
       );
       toast.success(
         putPurchasingOnHold
@@ -951,6 +993,7 @@ function VendorLegalEntityPanelContent({
       return;
     }
     setSubmitting(true);
+    const headers = resolveEntityHeaders(relationship.legalEntity?.legalEntityId);
     try {
       await axiosInstance.patch(
         `/vendor-management/${vendorId}/entity-relationships/${relationship.vendorEntityRelationshipId}/controls`,
@@ -958,6 +1001,7 @@ function VendorLegalEntityPanelContent({
           expectedVersion: relationship.configurationVersion,
           purchasingEnabled: enabled,
         },
+        { headers },
       );
       toast.success(
         enabled
@@ -1159,6 +1203,11 @@ function VendorLegalEntityPanelContent({
               ...changes,
               expectedVersion: controlsRelationship.configurationVersion,
             },
+            {
+              headers: resolveEntityHeaders(
+                controlsRelationship.legalEntity?.legalEntityId,
+              ),
+            },
           );
           setControlsRelationship(null);
           await invalidateVendorManagement(queryClient);
@@ -1335,16 +1384,22 @@ function RelationshipRow({
               Suspend
             </button>
           )} */}
-          {relationship.status === "pending" && canApprove && (
-            <button
-              type="button"
-              onClick={() => onLifecycle("approve")}
-              disabled={submitting}
-              className="inline-flex h-8 items-center rounded-[8px] bg-[#087f70] px-3.5 text-[12px] font-semibold text-white hover:bg-[#076b5e] transition-colors cursor-pointer"
-            >
-              Approve
-            </button>
-          )}
+          {relationship.status === "pending" &&
+            canApprove &&
+            (relationship.lifecycleStatus === "pending_vendor_action" ? (
+              <span className="inline-flex h-8 items-center rounded-[8px] border border-[#ffe099] bg-[#fff9e6] px-3 text-[11px] font-semibold text-[#b27b00]">
+                Awaiting vendor
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onLifecycle("approve")}
+                disabled={submitting}
+                className="inline-flex h-8 items-center rounded-[8px] bg-[#087f70] px-3.5 text-[12px] font-semibold text-white hover:bg-[#076b5e] transition-colors cursor-pointer"
+              >
+                Approve
+              </button>
+            ))}
           {relationship.status === "suspended" && canReactivate && (
             <button
               type="button"

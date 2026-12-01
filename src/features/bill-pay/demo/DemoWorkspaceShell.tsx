@@ -5,11 +5,15 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   BookOpen,
+  ChevronDown,
   Plus,
   RotateCcw,
   Trash2,
   History,
   ShieldCheck,
+  Building2,
+  SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,9 +31,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
-import { AddBillModal } from "./DemoStandardBillsTab";
+import { DemoAddBillWizardModal } from "./DemoAddBillWizardModal";
 import { DemoCentralAuditLogModal } from "./DemoCentralAuditLogModal";
-import { DEMO_ROLES } from "./demo-data";
+import { DEMO_LEGAL_ENTITIES, DEMO_ROLES } from "./demo-data";
 
 export type DemoPageKey =
   | "bills"
@@ -38,7 +42,8 @@ export type DemoPageKey =
   | "payments"
   | "company_expenses"
   | "reconciliation"
-  | "vendors";
+  | "vendors"
+  | "configuration";
 
 interface DemoWorkspaceShellProps {
   activePage: DemoPageKey;
@@ -61,6 +66,7 @@ export function DemoWorkspaceShell({
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showAddBillModal, setShowAddBillModal] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
+  const [showDemoToolsMenu, setShowDemoToolsMenu] = useState(false);
 
   const {
     isEmptyMode,
@@ -69,6 +75,8 @@ export function DemoWorkspaceShell({
     auditLogs = [],
     currentDemoRole = "FINANCE_CONTROLLER",
     setCurrentDemoRole,
+    activeLegalEntityId = "le_ng",
+    setActiveLegalEntityId,
   } = useBillPayDemoStore();
 
   const PAGE_LABELS: Record<DemoPageKey, string> = {
@@ -79,6 +87,7 @@ export function DemoWorkspaceShell({
     reconciliation: "Bank Reconciliation",
     intake: "Intake & Supplier Portal",
     vendors: "Vendors & Governance",
+    configuration: "Configuration & Policies",
   };
 
   function handleLoadSampleData() {
@@ -108,35 +117,68 @@ export function DemoWorkspaceShell({
       router.push("/bill-pay/demo/company-expenses");
     } else if (page === "vendors") {
       router.push("/bill-pay/demo/vendors");
+    } else if (page === "configuration") {
+      router.push("/bill-pay/demo/configuration");
     }
   }
 
   return (
     <div className="w-full pb-12 space-y-5">
-      {/* ── Top Ribbon (Full Width) - only shown in list views, hidden in full-page detail view ── */}
+      {/* ── Top Ribbon (Clean 2-zone header — never jam-packed) ── */}
       {!isDetailView && (
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-5 py-3 rounded-2xl border border-black/[0.06] shadow-2xs">
-          <div className="flex items-center gap-2 text-xs text-[#68726d] flex-wrap">
-            <span className="font-semibold text-gray-900">Bill Pay</span>
-            <span>&rsaquo;</span>
-            <span className="text-[#087f70] font-semibold">
-              {PAGE_LABELS[activePage] || "Architecture Demo"}
-            </span>
-          </div>
+          {/* Left: Breadcrumb + Entity & Role Context */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 text-xs text-[#68726d] pr-2 border-r border-gray-200">
+              <span className="font-semibold text-gray-900">Bill Pay</span>
+              <span>&rsaquo;</span>
+              <span className="text-[#087f70] font-semibold">
+                {PAGE_LABELS[activePage] || "Workspace"}
+              </span>
+            </div>
 
-          {/* Action Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Persona Role Switcher - Compact single-line enterprise pill */}
-            <div className="flex items-center gap-1.5 px-2.5 h-8.5 rounded-xl border border-black/[0.08] bg-white text-xs font-semibold text-[#10231d]">
+            {/* Legal Entity Workspace Switcher */}
+            <div className="flex items-center gap-1.5 px-2.5 h-8.5 rounded-xl border border-black/[0.08] bg-[#fbfcfb] text-xs font-semibold text-[#10231d]">
+              <Building2 className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+              <Select
+                value={activeLegalEntityId}
+                onValueChange={(val) => {
+                  setActiveLegalEntityId(val);
+                  if (val === "all") {
+                    toast.info("Switched to All Entities (Read-Only mode)");
+                  } else {
+                    const ent = DEMO_LEGAL_ENTITIES.find((e) => e.id === val);
+                    if (ent) toast.info(`Workspace: ${ent.legalName} (${ent.baseCurrency})`);
+                  }
+                }}
+              >
+                <SelectTrigger className="h-auto p-0 border-none bg-transparent shadow-none text-xs font-bold text-[#10231d] focus:ring-0 gap-1 inline-flex items-center">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-xl text-xs">
+                  {DEMO_LEGAL_ENTITIES.map((ent) => (
+                    <SelectItem key={ent.id} value={ent.id} className="text-xs">
+                      {ent.legalName} ({ent.baseCurrency})
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="all" className="text-xs font-semibold text-amber-800">
+                    All Entities (Read-Only)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Persona Role Switcher */}
+            <div className="flex items-center gap-1.5 px-2.5 h-8.5 rounded-xl border border-black/[0.08] bg-[#fbfcfb] text-xs font-semibold text-[#10231d]">
               <ShieldCheck className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
-              <span className="text-[#68726d] font-normal text-xs">Role:</span>
+              <span className="text-[#68726d] font-normal text-xs">Acting as:</span>
               <Select
                 value={currentDemoRole}
                 onValueChange={(val) => {
                   setCurrentDemoRole(val);
                   const role = DEMO_ROLES.find((r) => r.roleKey === val);
                   if (role) {
-                    toast.info(`Acting as: ${role.name}`, {
+                    toast.info(`Switched role to ${role.name}`, {
                       description: `${role.title} · ${role.description}`,
                     });
                   }
@@ -164,65 +206,105 @@ export function DemoWorkspaceShell({
                 </SelectContent>
               </Select>
             </div>
-
-            {/* Central Audit Trail Modal Trigger */}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowAuditModal(true)}
-              className="h-8.5 px-3 rounded-xl border-black/[0.08] bg-white hover:bg-gray-50 text-xs font-semibold text-[#10231d] gap-1.5"
-            >
-              <History className="w-3.5 h-3.5 text-[#087f70]" />
-              <span>Audit Log</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#087f70]/10 text-[#087f70]">
-                {auditLogs.length}
-              </span>
-            </Button>
-
-            <div className="h-4 w-px bg-gray-200 hidden md:block" />
-
-            <button
-              type="button"
-              onClick={handleLoadSampleData}
-              title="Reset with sample bills and card expenses"
-              className={`inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-xl text-xs font-semibold border transition-colors ${
-                !isEmptyMode
-                  ? "bg-[#f0faf8] text-[#087f70] border-[#c8ece4]"
-                  : "bg-white text-gray-600 hover:bg-gray-50 border-black/[0.08]"
-              }`}
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Preset Data
-            </button>
-
-            <button
-              type="button"
-              onClick={handleClearToZero}
-              title="Clear all records to start empty"
-              className={`inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-xl text-xs font-semibold border transition-colors ${
-                isEmptyMode
-                  ? "bg-gray-100 text-gray-900 font-bold border-gray-300"
-                  : "bg-white text-gray-500 hover:bg-gray-50 border-black/[0.08]"
-              }`}
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Start Empty
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowGuideModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 h-8.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f0faf8] hover:border-[#087f70]/40 text-xs font-semibold text-[#10231d] transition-all"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[#087f70]" /> Architecture Guide
-            </button>
-
-            <Button
-              type="button"
-              onClick={() => setShowAddBillModal(true)}
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8.5 px-3.5 gap-1.5 shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add a Vendor Bill
-            </Button>
           </div>
+
+          {/* Right: Configuration + Compact Demo Tools Dropdown + Primary CTA */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleNavigate("configuration")}
+              className={`inline-flex items-center gap-1.5 px-3 h-8.5 rounded-xl border text-xs font-semibold transition-all ${
+                activePage === "configuration"
+                  ? "bg-[#f0faf8] text-[#087f70] border-[#c8ece4]"
+                  : "border-black/[0.08] bg-white hover:bg-[#f0faf8] text-[#10231d]"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#087f70]" /> Configuration
+            </button>
+
+            {/* Compact Demo Utilities Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowDemoToolsMenu((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 h-8.5 rounded-xl border border-black/[0.08] bg-white hover:bg-gray-50 text-xs font-semibold text-[#10231d] transition-all"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#087f70]" />
+                <span>Demo Tools</span>
+                <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+              </button>
+
+              {showDemoToolsMenu && (
+                <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-black/[0.08] bg-white shadow-lg p-1.5 z-50 text-xs space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDemoToolsMenu(false);
+                      setShowAuditModal(true);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-50 text-[#10231d] font-medium"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <History className="w-3.5 h-3.5 text-[#087f70]" /> Audit Log
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#087f70]/10 text-[#087f70]">
+                      {auditLogs.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDemoToolsMenu(false);
+                      setShowGuideModal(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-50 text-[#10231d] font-medium"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#087f70]" /> Architecture Guide
+                  </button>
+                  <div className="my-1 border-t border-gray-100" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDemoToolsMenu(false);
+                      handleLoadSampleData();
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[#f0faf8] font-medium ${
+                      !isEmptyMode ? "text-[#087f70] font-semibold" : "text-gray-700"
+                    }`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Reset Preset Data
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDemoToolsMenu(false);
+                      handleClearToZero();
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-red-50 font-medium ${
+                      isEmptyMode ? "text-red-700 font-semibold" : "text-gray-600"
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Start Empty (Zero State)
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isDetailView && activeLegalEntityId === "all" && (
+        <div className="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
+          <span>
+            <strong>All Legal Entities · Read-Only View:</strong> Creation, approval, and payment actions are disabled across entities. Switch to a single legal entity above to perform actions.
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveLegalEntityId("le_ng")}
+            className="text-[11px] font-bold text-[#087f70] hover:underline shrink-0"
+          >
+            Switch to Villeto Nigeria Ltd →
+          </button>
         </div>
       )}
 
@@ -231,13 +313,11 @@ export function DemoWorkspaceShell({
         {children}
       </main>
 
-      {/* ── Add Bill Modal ── */}
-      <AddBillModal
+      {/* ── 3-Step Add Bill Wizard Modal ── */}
+      <DemoAddBillWizardModal
         open={showAddBillModal}
         onOpenChange={setShowAddBillModal}
         onCreated={() => handleNavigate("bills")}
-        onOpenRecurring={() => handleNavigate("recurring")}
-        onOpenVendorPortal={() => handleNavigate("intake")}
       />
 
       {/* ── Architecture Guide Modal (Non-intrusive) ── */}

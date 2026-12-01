@@ -118,8 +118,16 @@ export function ConnectToEntityDialog({
     useVendorSitesV2(
       vendorId,
       { status: "active", assignment: "all", legalEntityId: "all" },
-      open && advancedOpen,
+      open,
     );
+
+  const orderedSites = useMemo(() => {
+    return [...vendorSites].sort((a, b) => {
+      if (a.isPrimary && !b.isPrimary) return -1;
+      if (!a.isPrimary && b.isPrimary) return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [vendorSites]);
 
   const connectedIds = useMemo(
     () => new Set(connectedLegalEntities.map((e) => e.legalEntityId)),
@@ -282,12 +290,28 @@ export function ConnectToEntityDialog({
   const configuredAdvancedCount =
     (requestSeparatePaymentTerms ? 1 : 0) +
     (requestSeparateBankDetails ? 1 : 0) +
-    Object.keys(selectedSitePurposes).length +
     attachmentRequests.length;
+
+  const selectedSiteCount = Object.keys(selectedSitePurposes).length;
+  const isAllSitesSelected =
+    orderedSites.length > 0 && selectedSiteCount === orderedSites.length;
+
+  const handleToggleAllSites = () => {
+    setSelectedSitePurposes(() => {
+      if (isAllSitesSelected) {
+        return {};
+      }
+      const next: Record<string, VendorSitePurposeV2[]> = {};
+      for (const site of orderedSites) {
+        next[site.vendorSiteId] = [...ALL_PURPOSES];
+      }
+      return next;
+    });
+  };
 
   return (
     <Dialog open={open} onOpenChange={(val) => !val && onClose()}>
-      <DialogContent className="max-w-[520px] max-h-[88vh] overflow-y-auto p-6 sm:p-7 rounded-[18px] bg-white border border-black/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+      <DialogContent className="max-w-[540px] max-h-[88vh] overflow-y-auto p-6 sm:p-7 rounded-[18px] bg-white border border-black/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
         <DialogHeader className="space-y-1.5 text-left">
           <DialogTitle className="text-[20px] font-bold text-[#0b100e]">
             Connect to Entity
@@ -327,7 +351,165 @@ export function ConnectToEntityDialog({
             </div>
           )}
 
-          {/* Message (optional) — primary clean field matching design */}
+          {/* Vendor Sites & Permitted Purposes — directly visible */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="text-[13px] font-medium text-[#0b100e]">
+                  Available Vendor Sites{" "}
+                  <span className="text-[#84908a] font-normal">(optional)</span>
+                </label>
+                {selectedSiteCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#e7f6f2] text-[#087f70] text-[10px] font-bold">
+                    {selectedSiteCount} selected
+                  </span>
+                )}
+              </div>
+              {orderedSites.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleToggleAllSites}
+                  className="text-[12px] font-semibold text-[#00a389] hover:underline cursor-pointer"
+                >
+                  {isAllSitesSelected
+                    ? "Clear selection"
+                    : orderedSites.length > 1
+                      ? "Select all sites"
+                      : "Select site"}
+                </button>
+              )}
+            </div>
+
+            {isSitesLoading ? (
+              <div className="flex items-center gap-2 rounded-[10px] border border-black/[0.08] bg-[#f9faf9] p-3.5 text-[12px] text-[#68726d]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#087f70]" />
+                <span>Loading available vendor sites...</span>
+              </div>
+            ) : orderedSites.length === 0 ? (
+              <p className="rounded-[10px] border border-dashed border-black/[0.1] bg-[#f9faf9]/60 p-3.5 text-[12px] text-[#68726d]">
+                No active vendor sites registered yet. Sites can be assigned in
+                Entity Configuration once added by the vendor.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {orderedSites.map((site) => {
+                  const chosenPurposes =
+                    selectedSitePurposes[site.vendorSiteId];
+                  const isSelected = Boolean(chosenPurposes);
+                  const isAllSitePurposes =
+                    isSelected &&
+                    ALL_PURPOSES.every((p) => chosenPurposes.includes(p));
+
+                  return (
+                    <div
+                      key={site.vendorSiteId}
+                      className={`rounded-[10px] border p-3 transition-colors ${
+                        isSelected
+                          ? "border-[#00a389]/60 bg-[#f0faf8]/50"
+                          : "border-black/[0.08] bg-white hover:border-black/[0.14]"
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <Checkbox
+                          id={`site-${site.vendorSiteId}`}
+                          checked={isSelected}
+                          onCheckedChange={(checked) =>
+                            toggleSiteSelection(
+                              site.vendorSiteId,
+                              checked === true,
+                            )
+                          }
+                          className="mt-0.5"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor={`site-${site.vendorSiteId}`}
+                              className="flex flex-wrap items-center gap-1.5 cursor-pointer min-w-0"
+                            >
+                              <span className="text-[13px] font-semibold text-[#0b100e] truncate">
+                                {site.name}
+                              </span>
+                              {site.code && (
+                                <span className="text-[11px] font-mono text-[#68726d]">
+                                  ({site.code})
+                                </span>
+                              )}
+                              {site.isPrimary && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#e7f6f2] text-[#087f70] text-[10px] font-semibold">
+                                  Primary
+                                </span>
+                              )}
+                            </label>
+                            {isSelected && (
+                              <span className="text-[10px] font-medium text-[#087f70] shrink-0">
+                                {isAllSitePurposes
+                                  ? "All purposes"
+                                  : `${chosenPurposes.length} of ${ALL_PURPOSES.length} purposes`}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-[11px] text-[#68726d] flex items-center gap-1 mt-0.5 truncate">
+                            <MapPin className="w-3 h-3 shrink-0 text-[#087f70]" />
+                            {[
+                              site.addressLine1,
+                              site.city,
+                              site.stateOrProvince,
+                              site.countryCode,
+                            ]
+                              .filter(Boolean)
+                              .join(", ") || "Location on file"}
+                          </p>
+
+                          {isSelected && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                              {ALL_PURPOSES.map((purpose) => {
+                                const active =
+                                  chosenPurposes.includes(purpose);
+                                return (
+                                  <button
+                                    key={purpose}
+                                    type="button"
+                                    onClick={() =>
+                                      toggleSitePurpose(
+                                        site.vendorSiteId,
+                                        purpose,
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                                      active
+                                        ? "bg-[#00a389] text-white border-[#00a389]"
+                                        : "bg-white text-[#68726d] border-black/[0.12] hover:border-[#00a389]"
+                                    }`}
+                                  >
+                                    {PURPOSE_LABELS[purpose]}
+                                  </button>
+                                );
+                              })}
+                              {!isAllSitePurposes && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    toggleSiteSelection(site.vendorSiteId, true)
+                                  }
+                                  className="text-[11px] font-semibold text-[#087f70] hover:underline ml-1 cursor-pointer"
+                                >
+                                  Reset to all
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Message (optional) */}
           <div className="space-y-2">
             <label
               htmlFor="connect-entity-message"
@@ -362,7 +544,7 @@ export function ConnectToEntityDialog({
                     Advanced requirements
                   </span>
                   <span className="text-[11px] text-[#84908a]">
-                    (sites, terms & documents)
+                    (terms & documents)
                   </span>
                   {configuredAdvancedCount > 0 && (
                     <span className="px-2 py-0.5 rounded-full bg-[#e7f6f2] text-[#087f70] text-[10px] font-bold">
@@ -416,119 +598,7 @@ export function ConnectToEntityDialog({
                 </div>
               </div>
 
-              {/* 2. Vendor Sites & Purposes */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
-                    Assign Vendor Sites (optional)
-                  </p>
-                  <span className="text-[11px] text-[#84908a]">
-                    Can also be configured later
-                  </span>
-                </div>
-
-                {isSitesLoading ? (
-                  <div className="flex items-center gap-2 py-3 text-[12px] text-[#68726d]">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087f70]" />
-                    <span>Loading vendor sites...</span>
-                  </div>
-                ) : vendorSites.length === 0 ? (
-                  <p className="rounded-[8px] border border-dashed border-black/[0.1] p-3 text-[12px] text-[#68726d]">
-                    No active vendor sites registered yet. Sites can be assigned
-                    in Entity Configuration once added by the vendor.
-                  </p>
-                ) : (
-                  <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                    {vendorSites.map((site) => {
-                      const chosenPurposes =
-                        selectedSitePurposes[site.vendorSiteId];
-                      const isSelected = Boolean(chosenPurposes);
-                      return (
-                        <div
-                          key={site.vendorSiteId}
-                          className={`rounded-[8px] border p-3 transition-colors ${
-                            isSelected
-                              ? "border-[#00a389]/50 bg-[#f0faf8]/50"
-                              : "border-black/[0.08] bg-white"
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <Checkbox
-                              id={`site-${site.vendorSiteId}`}
-                              checked={isSelected}
-                              onCheckedChange={(checked) =>
-                                toggleSiteSelection(
-                                  site.vendorSiteId,
-                                  checked === true,
-                                )
-                              }
-                              className="mt-0.5"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <label
-                                htmlFor={`site-${site.vendorSiteId}`}
-                                className="flex items-center gap-2 cursor-pointer"
-                              >
-                                <span className="text-[13px] font-semibold text-[#0b100e] truncate">
-                                  {site.name}
-                                </span>
-                                <span className="text-[11px] font-mono text-[#68726d]">
-                                  {site.code}
-                                </span>
-                                {site.isPrimary && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#e7f6f2] text-[#087f70] text-[10px] font-semibold">
-                                    Primary
-                                  </span>
-                                )}
-                              </label>
-                              <p className="text-[11px] text-[#68726d] flex items-center gap-1 mt-0.5 truncate">
-                                <MapPin className="w-3 h-3 shrink-0" />
-                                {[
-                                  site.addressLine1,
-                                  site.city,
-                                  site.countryCode,
-                                ]
-                                  .filter(Boolean)
-                                  .join(", ") || "Location on file"}
-                              </p>
-
-                              {isSelected && (
-                                <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
-                                  {ALL_PURPOSES.map((purpose) => {
-                                    const active =
-                                      chosenPurposes.includes(purpose);
-                                    return (
-                                      <button
-                                        key={purpose}
-                                        type="button"
-                                        onClick={() =>
-                                          toggleSitePurpose(
-                                            site.vendorSiteId,
-                                            purpose,
-                                          )
-                                        }
-                                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                                          active
-                                            ? "bg-[#00a389] text-white border-[#00a389]"
-                                            : "bg-white text-[#68726d] border-black/[0.12] hover:border-[#00a389]"
-                                        }`}
-                                      >
-                                        {PURPOSE_LABELS[purpose]}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* 3. Entity-Specific Document Requests */}
+              {/* 2. Entity-Specific Document Requests */}
               <div className="space-y-2.5">
                 <p className="text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
                   Request Additional Documents

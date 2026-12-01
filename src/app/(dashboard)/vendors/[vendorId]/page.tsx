@@ -48,6 +48,7 @@ import {
   useVendorPaymentTerms,
   resolveVendorLifecycleStatus,
   normalizeConnectedLegalEntities,
+  deriveVendorRelationshipState,
   type VendorPaymentTerm,
   type RawEntityRelationship,
 } from "@/queries/vendors/vendor-network";
@@ -139,7 +140,7 @@ function VendorDetailsPage() {
   const { data: vendorResponse, isLoading: isVendorLoading } =
     useVendorNetworkDetail(vendorId);
   const { data: masterResponse, isLoading: isMasterLoading } =
-    useMasterVendorDetail(vendorId, canManageMasterList);
+    useMasterVendorDetail(vendorId, fromMaster && canManageMasterList);
   const { data: vendorSites = [], isLoading: isSitesLoading } =
     useVendorSitesV2(vendorId);
   const {
@@ -151,7 +152,8 @@ function VendorDetailsPage() {
   const rawMaster = asRecord(masterResponse?.data ?? masterResponse);
   const hasVendorData =
     Object.keys(rawVendor).length > 0 || Object.keys(rawMaster).length > 0;
-  const isLoading = isVendorLoading && (canManageMasterList ? isMasterLoading : true);
+  const isLoading =
+    isVendorLoading && (fromMaster && canManageMasterList ? isMasterLoading : true);
 
   const reviewMutation = useVendorReview(vendorId);
   const relationshipApprovalMutation = useApproveEntityRelationshipV2(vendorId);
@@ -270,16 +272,27 @@ function VendorDetailsPage() {
     return map;
   }, [activeRelationship]);
 
+  const activeEntitySummary = useMemo(() => {
+    if (!activeEntityId) return null;
+    return (
+      connectedLegalEntities.find((e) => e.legalEntityId === activeEntityId) ||
+      null
+    );
+  }, [connectedLegalEntities, activeEntityId]);
+
   const activeEntityRelationshipId = useMemo(() => {
     if (activeRelationship?.vendorEntityRelationshipId) {
       return activeRelationship.vendorEntityRelationshipId;
+    }
+    if (activeEntitySummary?.vendorEntityRelationshipId) {
+      return activeEntitySummary.vendorEntityRelationshipId;
     }
     const directId =
       getString(rawVendor.vendorEntityRelationshipId) ||
       getString(rawVendor.relationshipId);
     if (directId) return directId;
     return null;
-  }, [activeRelationship, rawVendor]);
+  }, [activeRelationship, activeEntitySummary, rawVendor]);
 
   const lifecycleStatus = useMemo(
     () =>
@@ -290,38 +303,29 @@ function VendorDetailsPage() {
   );
 
   // Derive effective relationship state
-  const derivedRelationship = useMemo(() => {
-    if (relationshipOverride) return relationshipOverride;
-    if (relationshipParam === "not_connected") {
-      if (
-        activeEntityId &&
-        connectedLegalEntities.some((e) => e.legalEntityId === activeEntityId)
-      ) {
-        return "connected";
-      }
-      return "not_connected";
-    }
-    if (
-      activeEntityId &&
-      connectedLegalEntities.length > 0 &&
-      !connectedLegalEntities.some((e) => e.legalEntityId === activeEntityId)
-    ) {
-      return "not_connected";
-    }
-    if (lifecycleStatus === "pending_vendor_action") return "pending_connection";
-    if (lifecycleStatus === "pending_company_approval") return "under_review";
-    if (lifecycleStatus === "suspended") return "suspended";
-    if (lifecycleStatus === "inactive") return "inactive";
-    if (lifecycleStatus === "rejected") return "rejected";
-    if (lifecycleStatus === "invited") return "invited";
-    return "connected";
-  }, [
-    relationshipOverride,
-    relationshipParam,
-    activeEntityId,
-    connectedLegalEntities,
-    lifecycleStatus,
-  ]);
+  const derivedRelationship = useMemo(
+    () =>
+      deriveVendorRelationshipState({
+        relationshipOverride,
+        relationshipParam,
+        activeEntityId,
+        connectedLegalEntities,
+        activeRelationship,
+        activeEntitySummary,
+        rawVendor,
+        lifecycleStatus,
+      }),
+    [
+      relationshipOverride,
+      relationshipParam,
+      activeEntityId,
+      connectedLegalEntities,
+      activeRelationship,
+      activeEntitySummary,
+      rawVendor,
+      lifecycleStatus,
+    ],
+  );
 
   if (isLoading) {
     return (
@@ -681,7 +685,7 @@ function VendorDetailsPage() {
               Profile
             </button>
             {canManageEntityConfiguration &&
-              derivedRelationship !== "not_connected" && (
+              derivedRelationship === "connected" && (
                 <Link
                   href={configurationHref}
                   className="px-5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#68726d] hover:text-[#0b100e] transition-colors"

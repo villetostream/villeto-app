@@ -13,13 +13,33 @@ import { useAuthorizationPolicies } from "@/features/auth/use-authorization-poli
 import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   useVendorNetworkDetail,
   useMasterVendorDetail,
   useVendorSitesV2,
+  useVendorEntityRelationships,
+  useVendorReview,
+  useApproveEntityRelationshipV2,
   useVendorStatusUpdate,
+  resolveVendorLifecycleStatus,
+  normalizeConnectedLegalEntities,
+  deriveVendorRelationshipState,
+  type RawEntityRelationship,
 } from "@/queries/vendors/vendor-network";
 import { DeactivateVendorOrgDialog } from "@/components/vendors/DeactivateVendorOrgDialog";
-import { asArray, asRecord, getString, isRecord } from "@/lib/types/api-error";
+import {
+  asArray,
+  asRecord,
+  getApiErrorMessage,
+  getString,
+  isRecord,
+} from "@/lib/types/api-error";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
 
@@ -40,15 +60,26 @@ function VendorConfigurationPage() {
       state.can("vendor.entity_configuration", "manage"),
   );
 
+  const [relationshipOverride, setRelationshipOverride] = useState<
+    string | null
+  >(null);
   const [deactivateOrgModalOpen, setDeactivateOrgModalOpen] = useState(false);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
 
   // Use the exact same cached queries as the Profile page to avoid duplicate/blocking requests
   const { data: vendorResponse, isLoading: isVendorLoading } =
     useVendorNetworkDetail(vendorId);
   const { data: masterResponse, isLoading: isMasterLoading } =
-    useMasterVendorDetail(vendorId, canManageMasterList);
+    useMasterVendorDetail(vendorId, fromMaster && canManageMasterList);
   const { data: vendorSites = [] } = useVendorSitesV2(vendorId);
+  const { data: entityRelationships = [] } = useVendorEntityRelationships(
+    vendorId,
+    !fromMaster,
+  );
 
+  const reviewMutation = useVendorReview(vendorId);
+  const relationshipApprovalMutation = useApproveEntityRelationshipV2(vendorId);
   const statusMutation = useVendorStatusUpdate(vendorId);
 
   const rawVendor = asRecord(vendorResponse?.data ?? vendorResponse);
@@ -86,24 +117,171 @@ function VendorConfigurationPage() {
       ? workspaceSelection
       : null;
 
+  const { legalEntities: connectedLegalEntities } = useMemo(
+    () =>
+      normalizeConnectedLegalEntities(
+        Object.keys(rawMaster).length > 0 ? rawMaster : rawVendor,
+      ),
+    [rawMaster, rawVendor],
+  );
+
+  const activeRelationship = useMemo(() => {
+    if (!activeEntityId) return null;
+    const found = entityRelationships.find((r) => {
+      const le = r.legalEntity;
+      return (
+        le?.legalEntityId === activeEntityId ||
+        r.legalEntityId === activeEntityId
+      );
+    });
+    if (found) return found;
+
+    const rels = asArray(rawVendor.entityRelationships).filter(isRecord);
+    const matched = rels.find((rel) => {
+      const le = asRecord(rel.legalEntity);
+      return (
+        getString(le.legalEntityId) === activeEntityId ||
+        getString(rel.legalEntityId) === activeEntityId
+      );
+    });
+    return (matched as unknown as RawEntityRelationship) || null;
+  }, [entityRelationships, rawVendor, activeEntityId]);
+
+  const activeEntitySummary = useMemo(() => {
+    if (!activeEntityId) return null;
+    return (
+      connectedLegalEntities.find((e) => e.legalEntityId === activeEntityId) ||
+      null
+    );
+  }, [connectedLegalEntities, activeEntityId]);
+
+  const activeEntityRelationshipId = useMemo(() => {
+    if (activeRelationship?.vendorEntityRelationshipId) {
+      return activeRelationship.vendorEntityRelationshipId;
+    }
+    if (activeEntitySummary?.vendorEntityRelationshipId) {
+      return activeEntitySummary.vendorEntityRelationshipId;
+    }
+    const directId =
+      getString(rawVendor.vendorEntityRelationshipId) ||
+      getString(rawVendor.relationshipId);
+    if (directId) return directId;
+    return null;
+  }, [activeRelationship, activeEntitySummary, rawVendor]);
+
+  const lifecycleStatus = useMemo(
+    () =>
+      resolveVendorLifecycleStatus(
+        Object.keys(rawVendor).length > 0 ? rawVendor : rawMaster,
+      ),
+    [rawVendor, rawMaster],
+  );
+
+  const derivedRelationship = useMemo(
+    () =>
+      deriveVendorRelationshipState({
+        relationshipOverride,
+        relationshipParam: searchParams.get("relationship"),
+        activeEntityId,
+        connectedLegalEntities,
+        activeRelationship,
+        activeEntitySummary,
+        rawVendor,
+        lifecycleStatus,
+      }),
+    [
+      relationshipOverride,
+      searchParams,
+      activeEntityId,
+      connectedLegalEntities,
+      activeRelationship,
+      activeEntitySummary,
+      rawVendor,
+      lifecycleStatus,
+    ],
+  );
+
   const rawRelationships = asArray(
     rawVendor.entityRelationships || rawMaster.entityRelationships,
   ).filter(isRecord);
 
-  const handleSuspendEntityRelationship = async () => {
+  const handleApproveVendor = async () => {
     try {
-      await statusMutation.mutateAsync({
-        status: "Suspended",
-        legalEntityId: activeEntityId,
-      });
-      toast.success("Vendor relationship suspended for the selected entity.");
+      if (activeEntityRelationshipId) {
+        await relationshipApprovalMutation.mutateAsync({
+          relationshipId: activeEntityRelationshipId,
+          decision: "approved",
+          reason: "Compliance checks completed",
+        });
+      } else {
+        const activeSiteIds = vendorSites
+          .filter((s) => s.status === "active")
+          .map((s) => s.vendorSiteId);
+        await reviewMutation.mutateAsync({
+          decision: "approve",
+          ...(activeSiteIds.length > 0 ? { siteIds: activeSiteIds } : {}),
+        });
+      }
+      toast.success(`${vendorDisplayName} has been approved.`);
+      setRelationshipOverride("connected");
     } catch (err) {
-      logger.error("Failed to suspend vendor:", err);
-      toast.error("Failed to suspend vendor.");
+      logger.error("Failed to approve vendor:", err);
+      toast.error(getApiErrorMessage(err, "Failed to approve vendor."));
     }
   };
 
-  const isActionPending = statusMutation.isPending;
+  const handleRejectVendor = async () => {
+    if (!rejectReason.trim()) {
+      toast.error("Provide a reason so the vendor knows what to correct.");
+      return;
+    }
+    try {
+      if (activeEntityRelationshipId) {
+        await relationshipApprovalMutation.mutateAsync({
+          relationshipId: activeEntityRelationshipId,
+          decision: "rejected",
+          reason: rejectReason.trim(),
+        });
+      } else {
+        await reviewMutation.mutateAsync({
+          decision: "rejected",
+          note: rejectReason.trim(),
+          reason: rejectReason.trim(),
+        });
+      }
+      toast.success("Vendor submission returned for correction.");
+      setRejectModalOpen(false);
+      setRejectReason("");
+      setRelationshipOverride("pending_connection");
+    } catch (err) {
+      logger.error("Failed to reject vendor:", err);
+      toast.error(getApiErrorMessage(err, "Failed to reject vendor."));
+    }
+  };
+
+  const handleReactivateVendor = async () => {
+    try {
+      await statusMutation.mutateAsync({
+        status: "Active",
+        legalEntityId: activeEntityId,
+        organizationWide: fromMaster,
+      });
+      toast.success(
+        fromMaster
+          ? "Vendor reactivated across the company."
+          : "Vendor relationship reactivated.",
+      );
+      setRelationshipOverride("connected");
+    } catch (err) {
+      logger.error("Failed to reactivate vendor:", err);
+      toast.error(getApiErrorMessage(err, "Failed to reactivate vendor."));
+    }
+  };
+
+  const isActionPending =
+    reviewMutation.isPending ||
+    relationshipApprovalMutation.isPending ||
+    statusMutation.isPending;
 
   const profileHref = fromMaster
     ? `/vendors/${vendorId}?from=master`
@@ -126,6 +304,16 @@ function VendorConfigurationPage() {
       router.replace(profileHref);
     }
   }, [fromMaster, searchParams, profileHref, router]);
+
+  // Guard: redirect to profile if vendor is not yet approved/connected.
+  // Only redirect after data has loaded to avoid false redirects during hydration.
+  const hasVendorData = Object.keys(merged).length > 0;
+  useEffect(() => {
+    if (!hasVendorData) return; // still loading
+    if (derivedRelationship !== "connected") {
+      router.replace(profileHref);
+    }
+  }, [hasVendorData, derivedRelationship, profileHref, router]);
 
   const isInitialLoading =
     isVendorLoading &&
@@ -158,38 +346,105 @@ function VendorConfigurationPage() {
                 <h1 className="text-[20px] font-bold text-[#0b100e]">
                   {vendorDisplayName}
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#e7f6f2] text-[#087f70] border border-[#c8ece4]">
-                  {fromMaster ? "Connected" : "Active"}
-                </span>
+                {derivedRelationship === "not_connected" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#f5f7f6] text-[#68726d] border border-black/[0.08]">
+                    Not connected
+                  </span>
+                ) : derivedRelationship === "pending_connection" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#fff9e6] text-[#b27b00] border border-[#ffe099]">
+                    Pending connection
+                  </span>
+                ) : derivedRelationship === "under_review" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#fff9e6] text-[#b27b00] border border-[#ffe099]">
+                    Under Review
+                  </span>
+                ) : derivedRelationship === "invited" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#f5f7f6] text-[#68726d] border border-black/[0.08]">
+                    Invited
+                  </span>
+                ) : derivedRelationship === "rejected" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#fdf2f2] text-[#d33d44] border border-[#fbd5d5]">
+                    Rejected
+                  </span>
+                ) : derivedRelationship === "suspended" ||
+                  derivedRelationship === "inactive" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#fdf2f2] text-[#d33d44] border border-[#fbd5d5]">
+                    {derivedRelationship === "inactive"
+                      ? "Inactive"
+                      : "Suspended"}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#e7f6f2] text-[#087f70] border border-[#c8ece4]">
+                    {fromMaster ? "Connected" : "Active"}
+                  </span>
+                )}
               </div>
 
               <p className="text-[13px] text-[#68726d] mt-0.5">
                 {vendorDisplayEmail}
               </p>
 
-              <button
-                type="button"
-                onClick={() => router.push(`/vendors/${vendorId}/transactions`)}
-                className="h-8 px-3.5 rounded-[6px] bg-[#00a389] hover:bg-[#008f78] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors mt-2.5 cursor-pointer shadow-2xs"
-              >
-                <span>View transaction history</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {derivedRelationship === "connected" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    router.push(`/vendors/${vendorId}/transactions`)
+                  }
+                  className="h-8 px-3.5 rounded-[6px] bg-[#00a389] hover:bg-[#008f78] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors mt-2.5 cursor-pointer shadow-2xs"
+                >
+                  <span>View transaction history</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
           {/* Action Buttons Top Right */}
           <div className="flex flex-wrap items-center gap-3">
-            {policies.vendors.canDeactivate && (
+            {derivedRelationship === "pending_connection" ? (
+              <span className="h-10 px-4 inline-flex items-center rounded-[8px] bg-[#fff9e6] text-[#b27b00] border border-[#ffe099] text-[12px] font-semibold">
+                Awaiting vendor acceptance
+              </span>
+            ) : derivedRelationship === "under_review" ? (
               <>
-                {/* <button
+                {policies.vendors.canReject && (
+                  <button
+                    type="button"
+                    disabled={isActionPending}
+                    onClick={() => setRejectModalOpen(true)}
+                    className="h-10 px-5 rounded-[8px] border border-[#d33d44] text-[#d33d44] hover:bg-[#fdf2f2] text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Return for correction
+                  </button>
+                )}
+                {policies.vendors.canApprove && (
+                  <button
+                    type="button"
+                    disabled={isActionPending}
+                    onClick={() => void handleApproveVendor()}
+                    className="h-10 px-5 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer disabled:opacity-50 flex items-center gap-2"
+                  >
+                    {isActionPending && (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    )}
+                    Approve vendor
+                  </button>
+                )}
+              </>
+            ) : derivedRelationship === "suspended" ||
+              derivedRelationship === "inactive" ? (
+              policies.vendors.canActivate && (
+                <button
                   type="button"
                   disabled={isActionPending}
-                  onClick={() => void handleSuspendEntityRelationship()}
-                  className="h-10 px-5 rounded-[8px] border border-[#f59e0b] text-[#d97706] hover:bg-[#fffbeb] text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  onClick={() => void handleReactivateVendor()}
+                  className="h-10 px-5 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
                 >
-                  Suspend vendor
-                </button> */}
+                  Reactivate vendor
+                </button>
+              )
+            ) : derivedRelationship === "connected" ? (
+              policies.vendors.canDeactivate && (
                 <button
                   type="button"
                   disabled={isActionPending}
@@ -198,8 +453,8 @@ function VendorConfigurationPage() {
                 >
                   Deactivate vendor
                 </button>
-              </>
-            )}
+              )
+            ) : null}
           </div>
         </div>
 
@@ -232,6 +487,65 @@ function VendorConfigurationPage() {
         organizationWide={fromMaster}
         legalEntityId={activeEntityId}
       />
+
+      <Dialog
+        open={rejectModalOpen}
+        onOpenChange={(val) => !val && setRejectModalOpen(false)}
+      >
+        <DialogContent className="max-w-[460px] p-6 rounded-[18px] bg-white border border-black/[0.08]">
+          <DialogHeader className="space-y-1.5 text-left">
+            <DialogTitle className="text-[18px] font-bold text-[#0b100e]">
+              Return vendor submission for correction?
+            </DialogTitle>
+            <DialogDescription className="text-[13px] text-[#68726d]">
+              The relationship will return to{" "}
+              <span className="font-semibold text-[#0b100e]">
+                pending vendor action
+              </span>{" "}
+              so {vendorDisplayName} can update its documents, banking, or
+              payment terms and resubmit.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 space-y-4">
+            <div className="space-y-2">
+              <label
+                htmlFor="config-vendor-reject-reason"
+                className="text-[13px] font-medium text-[#0b100e] block"
+              >
+                Reason <span className="text-[#84908a]">(Required)</span>
+              </label>
+              <textarea
+                id="config-vendor-reject-reason"
+                rows={4}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. The requested tax clearance certificate has expired"
+                className="w-full p-3.5 rounded-[8px] border border-black/[0.12] bg-white text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#d33d44] resize-none"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setRejectModalOpen(false)}
+                className="h-10 px-5 rounded-[8px] border border-black/[0.15] bg-white text-[13px] font-semibold text-[#0b100e] hover:bg-[#f5f7f6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!rejectReason.trim() || isActionPending}
+                onClick={() => void handleRejectVendor()}
+                className="h-10 px-5 rounded-[8px] bg-[#d33d44] hover:bg-[#be2f36] text-white text-[13px] font-semibold disabled:opacity-50 cursor-pointer flex items-center gap-2"
+              >
+                {isActionPending && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+                Return for Correction
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
