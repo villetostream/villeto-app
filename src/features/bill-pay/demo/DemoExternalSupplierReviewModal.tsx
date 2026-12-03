@@ -285,7 +285,19 @@ export function DemoExternalSupplierReviewModal({
                     <Building2 className="w-3.5 h-3.5 text-emerald-700" />
                     Submitted by <strong>{submitted.submittedByName || vendor.name}</strong> ({submitted.submittedAt})
                   </span>
+                  {(submitted.businessRegNumber || submitted.businessTaxId) && (
+                    <span className="font-mono text-[10px] bg-white/80 px-2 py-0.5 rounded border border-emerald-200/80 text-emerald-900">
+                      {submitted.businessRegNumber ? `RC: ${submitted.businessRegNumber}` : ""}
+                      {submitted.businessRegNumber && submitted.businessTaxId ? " · " : ""}
+                      {submitted.businessTaxId ? `TIN: ${submitted.businessTaxId}` : ""}
+                    </span>
+                  )}
                 </div>
+                {submitted.businessAddress && (
+                  <p className="text-[11px] text-emerald-800">
+                    <strong>Business Address:</strong> {submitted.businessAddress}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-[#68726d]">

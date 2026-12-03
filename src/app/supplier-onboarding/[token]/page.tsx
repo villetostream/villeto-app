@@ -48,13 +48,18 @@ export default function ExternalSupplierOnboardingPage() {
     vendors,
     syncExternalSuppliersFromStorage,
     submitExternalSupplierLinkDetails,
+    requestNewExpiredLink,
   } = useBillPayDemoStore();
 
   const [hydrated, setHydrated] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [newLinkRequested, setNewLinkRequested] = useState(false);
 
-  // Form state
+  // Form state — Business & Bank Details
   const [contactName, setContactName] = useState("");
+  const [businessRegNumber, setBusinessRegNumber] = useState("");
+  const [businessTaxId, setBusinessTaxId] = useState("");
+  const [businessAddress, setBusinessAddress] = useState("");
   const [bankName, setBankName] = useState(DEMO_NIGERIAN_BANKS[1].name);
   const [accountNumber, setAccountNumber] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
@@ -89,6 +94,12 @@ export default function ExternalSupplierOnboardingPage() {
     return vendors.find((v) => v.secureLinkToken === token) || null;
   }, [vendors, token]);
 
+  useEffect(() => {
+    if (supplier?.taxId && !businessTaxId) {
+      setBusinessTaxId(supplier.taxId);
+    }
+  }, [supplier?.taxId, businessTaxId]);
+
   const latestRejection = supplier?.rejectionHistory?.[0] || null;
   const onboardingStatus = supplier?.externalOnboardingStatus || "pending_payment_details";
   const isBankChange =
@@ -98,19 +109,27 @@ export default function ExternalSupplierOnboardingPage() {
   const remainingExpiry = useMemo(() => {
     const expiresAtMs = supplier?.secureLinkExpiresAtMs;
     if (!expiresAtMs) {
-      return { expired: false, label: "Expires in 71h 59m" };
+      return { expired: false, label: "Expires in 71h 59m", expiredAgo: "" };
     }
     const diffMs = expiresAtMs - nowMs;
     if (diffMs <= 0) {
-      return { expired: true, label: "Expired" };
+      const elapsedMinutes = Math.max(1, Math.floor(Math.abs(diffMs) / 60000));
+      const elapsedHours = Math.floor(elapsedMinutes / 60);
+      const expiredAgo =
+        elapsedHours >= 24
+          ? `${Math.floor(elapsedHours / 24)} day(s) ago`
+          : elapsedHours > 0
+          ? `${elapsedHours} hour${elapsedHours === 1 ? "" : "s"} ago`
+          : `${elapsedMinutes} minute${elapsedMinutes === 1 ? "" : "s"} ago`;
+      return { expired: true, label: "Expired", expiredAgo };
     }
     const totalMinutes = Math.floor(diffMs / 60000);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
     if (hours > 0) {
-      return { expired: false, label: `Expires in ${hours}h ${minutes}m` };
+      return { expired: false, label: `Expires in ${hours}h ${minutes}m`, expiredAgo: "" };
     }
-    return { expired: false, label: `Expires in ${Math.max(1, minutes)}m` };
+    return { expired: false, label: `Expires in ${Math.max(1, minutes)}m`, expiredAgo: "" };
   }, [supplier?.secureLinkExpiresAtMs, nowMs]);
 
   function handleVerifyAccount() {
@@ -158,6 +177,9 @@ export default function ExternalSupplierOnboardingPage() {
         verifiedAt: verificationResult.verifiedAt || "Just now",
         submittedByName: contactName.trim() || `${supplier.name} Finance`,
         submittedByEmail: supplier.contactEmail || "",
+        businessRegNumber: businessRegNumber.trim() || undefined,
+        businessTaxId: businessTaxId.trim() || undefined,
+        businessAddress: businessAddress.trim() || undefined,
       });
 
       setIsSubmitting(false);
@@ -371,26 +393,87 @@ export default function ExternalSupplierOnboardingPage() {
         ) : remainingExpiry.expired &&
           (onboardingStatus === "pending_payment_details" ||
             onboardingStatus === "correction_requested") ? (
-          <div className="bg-white rounded-2xl border border-amber-200 p-8 text-center space-y-4 shadow-2xs">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-              <Clock className="w-6 h-6" />
-            </div>
-            <div className="space-y-1 max-w-md mx-auto">
-              <h1 className="text-lg font-bold text-[#10231d]">Secure Link Has Expired</h1>
-              <p className="text-xs text-[#68726d] leading-relaxed">
-                This 72-hour payout onboarding link for <strong>{supplier.name}</strong> has expired
-                for security reasons. Please ask <strong>Villeto Nigeria Ltd</strong> to resend a
-                fresh secure link.
+          <div className="bg-white rounded-2xl border border-amber-200 p-7 sm:p-8 shadow-2xs space-y-6">
+            <div className="flex flex-col items-center text-center space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+                <Clock className="w-7 h-7" />
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                Link Expired &middot; {remainingExpiry.expiredAgo}
+              </span>
+              <h1 className="text-xl font-bold text-[#10231d]">
+                This Secure Onboarding Link Has Expired
+              </h1>
+              <p className="text-xs text-[#68726d] max-w-lg leading-relaxed">
+                For your security, payout onboarding links from{" "}
+                <strong>Villeto Nigeria Ltd</strong> expire automatically after 72 hours. This link
+                can no longer be used to submit bank details.
               </p>
             </div>
-            <div className="pt-2">
-              <Link
-                href="/bill-pay/demo/vendors?tab=external"
-                className="inline-flex items-center gap-1.5 px-4 h-9 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" /> Return to Organization View (Demo)
-              </Link>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-[#fbfcfb] border border-black/[0.06] text-xs">
+              <div>
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-[#68726d]">
+                  Supplier Entity
+                </p>
+                <p className="font-bold text-[#10231d] mt-0.5">{supplier.name}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-[#68726d]">
+                  Original Invitation Sent
+                </p>
+                <p className="font-semibold text-[#10231d] mt-0.5">
+                  {supplier.secureLinkSentAt || "Over 72 hours ago"} ({supplier.contactEmail})
+                </p>
+              </div>
             </div>
+
+            {newLinkRequested ? (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3 text-xs text-emerald-950">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold">Fresh Link Requested — Organization Notified</p>
+                  <p className="text-[11px] text-emerald-800">
+                    <strong>Villeto Nigeria Ltd</strong> has been notified to resend a new 72-hour
+                    secure link to <strong>{supplier.contactEmail}</strong>. Once resent, this page
+                    will unlock automatically.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const res = requestNewExpiredLink(token);
+                    if (res.ok) {
+                      setNewLinkRequested(true);
+                      toast.success(res.message);
+                    }
+                  }}
+                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-10 px-5 gap-1.5 shadow-sm"
+                >
+                  <Mail className="w-4 h-4" /> Request New 72-Hour Secure Link
+                </Button>
+                <Link
+                  href="/bill-pay/demo/vendors?tab=external"
+                  className="inline-flex items-center gap-1.5 px-4 h-10 rounded-xl border border-black/[0.08] bg-white hover:bg-gray-50 text-[#10231d] text-xs font-semibold"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Return to Organization View (Demo)
+                </Link>
+              </div>
+            )}
+
+            {newLinkRequested && (
+              <div className="flex justify-center">
+                <Link
+                  href="/bill-pay/demo/vendors?tab=external"
+                  className="inline-flex items-center gap-1.5 px-4 h-9 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+                >
+                  Open Organization View to Resend Link &rarr;
+                </Link>
+              </div>
+            )}
           </div>
         ) : (
           /* ── STATE 2: ENTER & VERIFY BANK DETAILS FORM ── */
@@ -497,10 +580,10 @@ export default function ExternalSupplierOnboardingPage() {
                   <Landmark className="w-4.5 h-4.5 text-[#087f70]" />
                   <div>
                     <h2 className="text-sm font-bold text-[#10231d]">
-                      Enter Bank &amp; Account Details
+                      Enter Business &amp; Bank Details
                     </h2>
                     <p className="text-[11px] text-[#68726d]">
-                      Account must be verified by Villeto before you can submit.
+                      Confirm your business identity and verify your corporate settlement account before submitting.
                     </p>
                   </div>
                 </div>
@@ -549,6 +632,46 @@ export default function ExternalSupplierOnboardingPage() {
                     className="h-10 rounded-xl text-xs"
                   />
                 </div>
+
+                {!isBankChange && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-[#10231d]">
+                        Business Registration / RC Number
+                      </label>
+                      <Input
+                        value={businessRegNumber}
+                        onChange={(e) => setBusinessRegNumber(e.target.value)}
+                        placeholder="e.g. RC-1849201"
+                        className="h-10 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-[#10231d]">
+                        Federal Tax ID (TIN)
+                      </label>
+                      <Input
+                        value={businessTaxId}
+                        onChange={(e) => setBusinessTaxId(e.target.value)}
+                        placeholder="e.g. 44291082-0001"
+                        className="h-10 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label className="font-semibold text-[#10231d]">
+                        Registered Business Address
+                      </label>
+                      <Input
+                        value={businessAddress}
+                        onChange={(e) => setBusinessAddress(e.target.value)}
+                        placeholder="e.g. 14 Adeola Odeku Street, Victoria Island, Lagos"
+                        className="h-10 rounded-xl text-xs"
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="font-semibold text-[#10231d]">Settlement Bank *</label>
