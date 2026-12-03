@@ -41,6 +41,7 @@ import {
 } from "./demo-data";
 import { formatNgn } from "./demo-utils";
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
+import { DemoAddExternalSupplierModal } from "./DemoAddExternalSupplierModal";
 
 interface DemoAddBillWizardModalProps {
   open: boolean;
@@ -68,6 +69,7 @@ export function DemoAddBillWizardModal({
   const [vendorId, setVendorId] = useState<string>(vendors[0]?.id || "");
   const [vendorQuery, setVendorQuery] = useState<string>(vendors[0]?.name || "");
   const [vendorDropdownOpen, setVendorDropdownOpen] = useState(false);
+  const [showAddExternalModal, setShowAddExternalModal] = useState(false);
   const [newVendorName, setNewVendorName] = useState("");
   const [newVendorCategory, setNewVendorCategory] = useState("External Services");
   const [newVendorEmail, setNewVendorEmail] = useState("");
@@ -431,57 +433,96 @@ export function DemoAddBillWizardModal({
                 />
 
                 {vendorDropdownOpen && (
-                  <div className="absolute z-40 left-0 right-0 top-[62px] bg-white border border-black/[0.08] rounded-xl shadow-lg max-h-56 overflow-y-auto py-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
-                    {filteredVendors.map((v) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setVendorMode("existing");
-                          setVendorId(v.id);
-                          setVendorQuery(v.name);
-                          setPaymentTermCode(v.paymentTermCode || "NET30");
-                          setSupportType("non_po");
-                          setPoNumber("");
-                          setIpaId("");
-                          setLines([]);
-                          setVendorDropdownOpen(false);
-                        }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-[#f0faf8] flex items-center justify-between gap-2"
-                      >
-                        <div>
-                          <p className="font-semibold text-[#10231d]">{v.name}</p>
-                          <p className="text-[10px] text-[#68726d]">
-                            {v.verifiedBankName} {maskAccountNumber(v.verifiedAccountNumber)} · {v.category}
-                          </p>
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            v.portalStatus === "portal_registered"
-                              ? "bg-[#e7f6f2] text-[#087f70]"
-                              : "bg-gray-100 text-gray-700"
+                  <div className="absolute z-40 left-0 right-0 top-[62px] bg-white border border-black/[0.08] rounded-xl shadow-lg max-h-60 overflow-y-auto py-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
+                    {filteredVendors.map((v) => {
+                      const isPendingExternal =
+                        v.externalOnboardingStatus === "pending_payment_details" ||
+                        v.externalOnboardingStatus === "pending_org_approval" ||
+                        v.externalOnboardingStatus === "correction_requested";
+                      const isDisabled = isPendingExternal || v.status === "inactive";
+
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          disabled={isDisabled}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            if (isDisabled) return;
+                            setVendorMode("existing");
+                            setVendorId(v.id);
+                            setVendorQuery(v.name);
+                            setPaymentTermCode(v.paymentTermCode || "NET30");
+                            setSupportType("non_po");
+                            setPoNumber("");
+                            setIpaId("");
+                            setLines([]);
+                            setVendorDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-2 ${
+                            isDisabled
+                              ? "opacity-60 cursor-not-allowed bg-gray-50/70"
+                              : "hover:bg-[#f0faf8]"
                           }`}
                         >
-                          {v.portalStatus === "portal_registered" ? "Villeto Network" : "External"}
-                        </span>
-                      </button>
-                    ))}
-                    {vendorQuery.trim().length > 1 &&
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#10231d] truncate">{v.name}</p>
+                            <p className="text-[10px] text-[#68726d] truncate">
+                              {isPendingExternal
+                                ? "Not yet active — complete verification & org approval in My Vendors"
+                                : `${v.verifiedBankName} ${maskAccountNumber(v.verifiedAccountNumber)} · ${v.category}`}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                              v.externalOnboardingStatus === "pending_org_approval"
+                                ? "bg-amber-100 text-amber-900"
+                                : v.externalOnboardingStatus === "pending_payment_details"
+                                ? "bg-indigo-100 text-indigo-900"
+                                : v.externalOnboardingStatus === "correction_requested"
+                                ? "bg-rose-100 text-rose-800"
+                                : v.portalStatus === "portal_registered"
+                                ? "bg-[#e7f6f2] text-[#087f70]"
+                                : "bg-gray-100 text-gray-700"
+                            }`}
+                          >
+                            {v.externalOnboardingStatus === "pending_org_approval"
+                              ? "Pending Org Approval"
+                              : v.externalOnboardingStatus === "pending_payment_details"
+                              ? "Pending Payment Details"
+                              : v.externalOnboardingStatus === "correction_requested"
+                              ? "Correction Requested"
+                              : v.portalStatus === "portal_registered"
+                              ? "Villeto Network"
+                              : "External · Verified"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {filteredVendors.length === 0 && vendorQuery.trim().length > 0 && (
+                      <div className="px-3.5 py-2.5 text-[11px] text-[#68726d]">
+                        No existing supplier found matching{" "}
+                        <strong className="text-[#10231d]">&quot;{vendorQuery.trim()}&quot;</strong>.
+                      </div>
+                    )}
+                    {vendorQuery.trim().length > 0 &&
                       !vendors.some((v) => v.name.toLowerCase() === vendorQuery.trim().toLowerCase()) && (
                         <button
                           type="button"
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            setVendorMode("new_external");
-                            setNewVendorName(vendorQuery.trim());
-                            setVendorId("");
                             setVendorDropdownOpen(false);
+                            setShowAddExternalModal(true);
                           }}
-                          className="w-full text-left px-3.5 py-2.5 border-t border-gray-100 bg-[#f7faf9] hover:bg-[#e7f6f2] text-[#087f70] font-bold flex items-center gap-1.5"
+                          className="w-full text-left px-3.5 py-2.5 border-t border-gray-100 bg-[#f0faf8] hover:bg-[#e0f4f0] text-[#087f70] font-bold flex items-center justify-between gap-2"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          Use &quot;{vendorQuery.trim()}&quot; as New External Vendor
+                          <span className="inline-flex items-center gap-1.5">
+                            <Plus className="w-3.5 h-3.5" />
+                            Add &quot;{vendorQuery.trim()}&quot; as External Supplier
+                          </span>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#087f70] border border-[#c8ece4]">
+                            Verify Bank / Send Link
+                          </span>
                         </button>
                       )}
                   </div>
@@ -1260,6 +1301,21 @@ export function DemoAddBillWizardModal({
           </div>
         </DialogContent>
       </Dialog>
+      {/* Add External Supplier Modal launched directly from Create a Bill */}
+      <DemoAddExternalSupplierModal
+        open={showAddExternalModal}
+        onOpenChange={setShowAddExternalModal}
+        initialSupplierName={vendorQuery.trim()}
+        entryContext="create_bill"
+        onSupplierActivated={(activatedId, activatedName) => {
+          setVendorMode("existing");
+          setVendorId(activatedId);
+          setVendorQuery(activatedName);
+          setSupportType("non_po");
+          setPoNumber("");
+          setIpaId("");
+        }}
+      />
     </>
   );
 }

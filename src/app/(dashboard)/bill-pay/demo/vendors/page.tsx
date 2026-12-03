@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { DemoWorkspaceShell } from "@/features/bill-pay/demo/DemoWorkspaceShell";
 import { DemoVendorDirectoryTab } from "@/features/bill-pay/demo/DemoVendorDirectoryTab";
@@ -10,7 +11,9 @@ function BillPayDemoVendorsPage() {
 
   return (
     <DemoWorkspaceShell activePage="vendors" isDetailView={isDetailView}>
-      <DemoVendorDirectoryTab />
+      <Suspense fallback={null}>
+        <DemoVendorDirectoryTab />
+      </Suspense>
     </DemoWorkspaceShell>
   );
 }

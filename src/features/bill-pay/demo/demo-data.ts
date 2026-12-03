@@ -286,6 +286,45 @@ export interface DemoPaymentAttempt {
   responseMessage?: string;
 }
 
+export type ExternalSupplierOnboardingStatus =
+  | "active"
+  | "pending_payment_details"
+  | "pending_org_approval"
+  | "correction_requested";
+
+export interface DemoSubmittedBankDetails {
+  bankName: string;
+  bankCode: string;
+  accountNumber: string;
+  resolvedAccountName: string;
+  nibssReference: string;
+  nameMatchScore: number;
+  verifiedAt: string;
+  submittedByName?: string;
+  submittedByEmail?: string;
+  submittedAt: string;
+}
+
+export interface DemoExternalRejection {
+  id: string;
+  rejectedAt: string;
+  rejectedBy: string;
+  reason: string;
+  previousBankName: string;
+  previousAccountMasked: string;
+}
+
+export interface DemoOrgNotification {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  title: string;
+  message: string;
+  createdAt: string;
+  read: boolean;
+  kind: "supplier_submitted" | "supplier_activated" | "correction_requested";
+}
+
 export interface DemoVendor {
   id: string;
   name: string;
@@ -294,6 +333,8 @@ export interface DemoVendor {
   status: "approved" | "active" | "invited" | "inactive";
   verifiedBankName: string;
   verifiedAccountNumber: string;
+  verifiedAccountName?: string;
+  nibssReference?: string;
   pendingBankChange: {
     newBankName: string;
     newAccountNumber: string;
@@ -308,6 +349,23 @@ export interface DemoVendor {
   paymentTermCode?: string;
   bankVerificationStatus?: "verified" | "pending" | "cooling_off";
   coolingOffUntil?: string | null;
+  // External Supplier Onboarding Lifecycle
+  externalOnboardingStatus?: ExternalSupplierOnboardingStatus;
+  collectionMethod?: "manual" | "secure_link";
+  secureLinkToken?: string;
+  secureLinkSentAt?: string;
+  secureLinkExpiresAt?: string;
+  secureLinkExpiresAtMs?: number;
+  secureLinkPurpose?: "initial_onboarding" | "bank_account_change";
+  bankChangeReason?: string;
+  submittedBankDetails?: DemoSubmittedBankDetails | null;
+  rejectionHistory?: DemoExternalRejection[];
+  manualApprovalRuleApplied?: {
+    ruleName: string;
+    outcome: "auto_activated" | "pending_org_approval";
+    appliedAt: string;
+    appliedBy: string;
+  };
   sites?: Array<{
     id: string;
     code: string;
@@ -701,6 +759,7 @@ export interface BillPayDemoState {
   paymentAuthRules: DemoPaymentAuthRule[];
   fundingAccounts: DemoFundingAccount[];
   companyApCards: DemoCompanyApCard[];
+  orgNotifications: DemoOrgNotification[];
 }
 
 export function generateApprovalStepsForBill(params: {
@@ -838,10 +897,74 @@ export function createInitialDemoState(): BillPayDemoState {
         status: "approved",
         verifiedBankName: "First Bank of Nigeria",
         verifiedAccountNumber: "2019481102",
+        verifiedAccountName: "LAGOS STATE WASTE MANAGEMENT AUTHORITY",
+        nibssReference: "NIBSS-NE-01111024819",
+        bankVerificationStatus: "verified",
+        externalOnboardingStatus: "active",
+        collectionMethod: "manual",
         pendingBankChange: null,
         taxId: "01928471-0001",
         contactEmail: "commercial@lawma.gov.ng",
         complianceRating: "A",
+      },
+      {
+        id: "vnd_ext_apex",
+        name: "Apex Logistics Nigeria Ltd",
+        category: "Logistics & Fleet",
+        portalStatus: "directory_only",
+        onboardingMode: "buyer_managed",
+        status: "invited",
+        verifiedBankName: "",
+        verifiedAccountNumber: "",
+        bankVerificationStatus: "pending",
+        externalOnboardingStatus: "pending_org_approval",
+        collectionMethod: "secure_link",
+        secureLinkToken: "ext-apex-logistics-2026",
+        secureLinkSentAt: "Today, 09:15",
+        secureLinkExpiresAt: "In 72 hours",
+        secureLinkExpiresAtMs: Date.now() + (70 * 60 + 15) * 60 * 1000,
+        secureLinkPurpose: "initial_onboarding",
+        submittedBankDetails: {
+          bankName: "Zenith Bank PLC",
+          bankCode: "057",
+          accountNumber: "1019482714",
+          resolvedAccountName: "APEX LOGISTICS NIGERIA LTD",
+          nibssReference: "NIBSS-NE-05727149012",
+          nameMatchScore: 99,
+          verifiedAt: "09:42",
+          submittedByName: "Kemi Adeola (Accounts Receivable)",
+          submittedByEmail: "treasury@apexlogistics.ng",
+          submittedAt: "Today, 09:43",
+        },
+        rejectionHistory: [],
+        pendingBankChange: null,
+        taxId: "31048291-0001",
+        contactEmail: "treasury@apexlogistics.ng",
+        complianceRating: "B",
+      },
+      {
+        id: "vnd_ext_kano_solar",
+        name: "Kano Solar Installations Ltd",
+        category: "Facilities & Energy",
+        portalStatus: "directory_only",
+        onboardingMode: "buyer_managed",
+        status: "invited",
+        verifiedBankName: "",
+        verifiedAccountNumber: "",
+        bankVerificationStatus: "pending",
+        externalOnboardingStatus: "pending_payment_details",
+        collectionMethod: "secure_link",
+        secureLinkToken: "ext-kano-solar-2026",
+        secureLinkSentAt: "Today, 10:05",
+        secureLinkExpiresAt: "In 72 hours",
+        secureLinkExpiresAtMs: Date.now() + (69 * 60 + 42) * 60 * 1000,
+        secureLinkPurpose: "initial_onboarding",
+        submittedBankDetails: null,
+        rejectionHistory: [],
+        pendingBankChange: null,
+        taxId: "44291082-0001",
+        contactEmail: "billing@kanosolar.ng",
+        complianceRating: "B",
       },
     ],
 
@@ -2060,6 +2183,19 @@ export function createInitialDemoState(): BillPayDemoState {
         monthlyLimit: 5000000,
         currency: "NGN",
         isActive: true,
+      },
+    ],
+    orgNotifications: [
+      {
+        id: "notif_apex_init",
+        vendorId: "vnd_ext_apex",
+        vendorName: "Apex Logistics Nigeria Ltd",
+        title: "External Supplier Submitted Bank Details",
+        message:
+          "Apex Logistics Nigeria Ltd verified Zenith Bank PLC (••••2714) via secure link and is awaiting organization approval.",
+        createdAt: "Today, 09:43",
+        read: false,
+        kind: "supplier_submitted",
       },
     ],
   };
