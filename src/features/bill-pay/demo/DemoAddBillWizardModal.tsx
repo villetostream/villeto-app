@@ -60,6 +60,7 @@ export function DemoAddBillWizardModal({
     companyApCards,
     companyCardCapabilityEnabled,
     createStandardBillWizard,
+    resendExternalSupplierLink,
   } = useBillPayDemoStore();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -113,6 +114,19 @@ export function DemoAddBillWizardModal({
   const [sortCode, setSortCode] = useState("");
 
   const selectedVendor = vendors.find((v) => v.id === vendorId);
+  const isSelectedVendorPending = Boolean(
+    selectedVendor &&
+      (selectedVendor.externalOnboardingStatus === "pending_payment_details" ||
+        selectedVendor.externalOnboardingStatus === "pending_org_approval" ||
+        selectedVendor.externalOnboardingStatus === "correction_requested") &&
+      !selectedVendor.verifiedAccountNumber,
+  );
+  const isSelectedVendorLinkExpired = Boolean(
+    selectedVendor &&
+      selectedVendor.externalOnboardingStatus === "pending_payment_details" &&
+      selectedVendor.secureLinkExpiresAtMs &&
+      selectedVendor.secureLinkExpiresAtMs <= Date.now(),
+  );
   const selectedIpa = ipas.find((i) => i.id === ipaId);
   const selectedPo = DEMO_PURCHASE_ORDERS.find((p) => p.poNumber === poNumber);
   const filteredVendors = useMemo(() => {
@@ -436,10 +450,16 @@ export function DemoAddBillWizardModal({
                   <div className="absolute z-40 left-0 right-0 top-[62px] bg-white border border-black/[0.08] rounded-xl shadow-lg max-h-60 overflow-y-auto py-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
                     {filteredVendors.map((v) => {
                       const isPendingExternal =
-                        v.externalOnboardingStatus === "pending_payment_details" ||
-                        v.externalOnboardingStatus === "pending_org_approval" ||
-                        v.externalOnboardingStatus === "correction_requested";
-                      const isDisabled = isPendingExternal || v.status === "inactive";
+                        (v.externalOnboardingStatus === "pending_payment_details" ||
+                          v.externalOnboardingStatus === "pending_org_approval" ||
+                          v.externalOnboardingStatus === "correction_requested") &&
+                        !v.verifiedAccountNumber;
+                      const isLinkExpired = Boolean(
+                        v.externalOnboardingStatus === "pending_payment_details" &&
+                          v.secureLinkExpiresAtMs &&
+                          v.secureLinkExpiresAtMs <= Date.now(),
+                      );
+                      const isDisabled = v.status === "inactive";
 
                       return (
                         <button
@@ -461,21 +481,27 @@ export function DemoAddBillWizardModal({
                           }}
                           className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-2 ${
                             isDisabled
-                              ? "opacity-60 cursor-not-allowed bg-gray-50/70"
+                              ? "opacity-50 cursor-not-allowed bg-gray-50/70"
+                              : isPendingExternal
+                              ? "hover:bg-amber-50/70 bg-amber-50/20"
                               : "hover:bg-[#f0faf8]"
                           }`}
                         >
                           <div className="min-w-0">
                             <p className="font-semibold text-[#10231d] truncate">{v.name}</p>
                             <p className="text-[10px] text-[#68726d] truncate">
-                              {isPendingExternal
-                                ? "Not yet active — complete verification & org approval in My Vendors"
+                              {isDisabled
+                                ? "Inactive supplier — reactivate in My Vendors"
+                                : isPendingExternal
+                                ? "Draft only · Bill cannot be processed until supplier is verified & approved"
                                 : `${v.verifiedBankName} ${maskAccountNumber(v.verifiedAccountNumber)} · ${v.category}`}
                             </p>
                           </div>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                              v.externalOnboardingStatus === "pending_org_approval"
+                              isLinkExpired
+                                ? "bg-rose-100 text-rose-800"
+                                : v.externalOnboardingStatus === "pending_org_approval"
                                 ? "bg-amber-100 text-amber-900"
                                 : v.externalOnboardingStatus === "pending_payment_details"
                                 ? "bg-indigo-100 text-indigo-900"
@@ -486,7 +512,9 @@ export function DemoAddBillWizardModal({
                                 : "bg-gray-100 text-gray-700"
                             }`}
                           >
-                            {v.externalOnboardingStatus === "pending_org_approval"
+                            {isLinkExpired
+                              ? "Link Expired · Draft Only"
+                              : v.externalOnboardingStatus === "pending_org_approval"
                               ? "Pending Org Approval"
                               : v.externalOnboardingStatus === "pending_payment_details"
                               ? "Pending Payment Details"
@@ -525,6 +553,58 @@ export function DemoAddBillWizardModal({
                           </span>
                         </button>
                       )}
+                  </div>
+                )}
+
+                {vendorMode === "existing" && selectedVendor && isSelectedVendorPending && (
+                  <div
+                    className={`mt-2 p-3.5 rounded-xl border space-y-2 text-[11px] ${
+                      isSelectedVendorLinkExpired
+                        ? "bg-rose-50/70 border-rose-200 text-rose-950"
+                        : "bg-amber-50/70 border-amber-200 text-amber-950"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold inline-flex items-center gap-1.5">
+                        <ShieldAlert className="w-4 h-4 shrink-0" />
+                        {isSelectedVendorLinkExpired
+                          ? "Supplier Onboarding Link Expired — Bill Processing Blocked"
+                          : selectedVendor.externalOnboardingStatus === "pending_org_approval"
+                          ? "Supplier Details Submitted — Pending Finance Approval (Bill Processing Blocked)"
+                          : "Awaiting Supplier Details — Draft Only (Bill Processing Blocked)"}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {isSelectedVendorLinkExpired && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = resendExternalSupplierLink(selectedVendor.id);
+                              if (res.ok) toast.success(res.message);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#087f70] hover:bg-[#076a5e] text-white text-[10px] font-semibold"
+                          >
+                            Resend Fresh 72h Link
+                          </button>
+                        )}
+                        {selectedVendor.secureLinkToken &&
+                          selectedVendor.externalOnboardingStatus !== "pending_org_approval" && (
+                            <a
+                              href={`/supplier-onboarding/${selectedVendor.secureLinkToken}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 rounded-lg bg-white border border-black/[0.1] hover:bg-gray-50 text-[#10231d] text-[10px] font-semibold"
+                            >
+                              {isSelectedVendorLinkExpired ? "Preview Expired Link" : "Open Supplier Link"}
+                            </a>
+                          )}
+                      </div>
+                    </div>
+                    <p className="leading-relaxed">
+                      <strong>Bill Processing Blocked:</strong> You can save this invoice as a{" "}
+                      <strong>Draft</strong> so details are not lost, but the bill{" "}
+                      <strong>cannot be submitted or processed</strong> until{" "}
+                      {selectedVendor.name}&apos;s business &amp; bank details are verified and approved by Finance.
+                    </p>
                   </div>
                 )}
 
@@ -923,32 +1003,62 @@ export function DemoAddBillWizardModal({
 
               {paymentMethod === "bank_transfer" ? (
                 vendorMode === "existing" && selectedVendor ? (
-                  <div className="p-4 rounded-xl bg-[#f0faf8] border border-[#c8ece4] space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#087f70] flex items-center gap-1.5">
-                        <Landmark className="w-4 h-4" /> Verified Vendor Payment Account (Prefilled)
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                        {selectedVendor.pendingBankChange ? "Bank Change Pending Hold" : "Verified"}
-                      </span>
+                  isSelectedVendorPending ? (
+                    <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5 text-amber-950">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-amber-900 flex items-center gap-1.5">
+                          <ShieldAlert className="w-4 h-4 text-amber-600" />
+                          Bill Cannot Be Processed — Awaiting Verified &amp; Approved Supplier
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isSelectedVendorLinkExpired
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-amber-200/80 text-amber-950"
+                          }`}
+                        >
+                          {isSelectedVendorLinkExpired
+                            ? "Secure Link Expired"
+                            : selectedVendor.externalOnboardingStatus === "pending_org_approval"
+                            ? "Pending Finance Approval"
+                            : "Pending Payment Details"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-amber-900 leading-relaxed">
+                        <strong>{selectedVendor.name}</strong> is not yet an active, verified
+                        supplier. This bill can only be saved as a <strong>Draft</strong> — submission
+                        and processing are completely blocked until Finance verifies and approves the
+                        supplier in <em>My Vendors &rarr; External Suppliers</em>.
+                      </p>
                     </div>
-                    <div className="grid grid-cols-3 gap-3 text-xs pt-1">
-                      <div>
-                        <p className="text-[10px] text-[#68726d]">Beneficiary Name</p>
-                        <p className="font-bold text-[#10231d]">{selectedVendor.name}</p>
+                  ) : (
+                    <div className="p-4 rounded-xl bg-[#f0faf8] border border-[#c8ece4] space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-[#087f70] flex items-center gap-1.5">
+                          <Landmark className="w-4 h-4" /> Verified Vendor Payment Account (Prefilled)
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          {selectedVendor.pendingBankChange ? "Bank Change Pending Hold" : "Verified"}
+                        </span>
                       </div>
-                      <div>
-                        <p className="text-[10px] text-[#68726d]">Settlement Bank</p>
-                        <p className="font-bold text-[#10231d]">{selectedVendor.verifiedBankName}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-[#68726d]">Account Number (Masked)</p>
-                        <p className="font-mono font-bold text-[#087f70]">
-                          {maskAccountNumber(selectedVendor.verifiedAccountNumber)}
-                        </p>
+                      <div className="grid grid-cols-3 gap-3 text-xs pt-1">
+                        <div>
+                          <p className="text-[10px] text-[#68726d]">Beneficiary Name</p>
+                          <p className="font-bold text-[#10231d]">{selectedVendor.name}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[#68726d]">Settlement Bank</p>
+                          <p className="font-bold text-[#10231d]">{selectedVendor.verifiedBankName}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[#68726d]">Account Number (Masked)</p>
+                          <p className="font-mono font-bold text-[#087f70]">
+                            {maskAccountNumber(selectedVendor.verifiedAccountNumber)}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )
                 ) : (
                   <div className="space-y-3 p-4 rounded-xl border border-amber-200 bg-amber-50/40">
                     <div className="flex items-start gap-2 text-[11px] text-amber-900">
@@ -1097,10 +1207,18 @@ export function DemoAddBillWizardModal({
               ) : (
                 <Button
                   type="button"
+                  disabled={isSelectedVendorPending}
                   onClick={() => handleSave(true)}
-                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-5"
+                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-5 disabled:opacity-50"
+                  title={
+                    isSelectedVendorPending
+                      ? "Bill cannot be processed until the supplier is verified and approved by Finance (Save as Draft only)"
+                      : undefined
+                  }
                 >
-                  Submit for Approval
+                  {isSelectedVendorPending
+                    ? "Bill Blocked (Save Draft Only)"
+                    : "Submit for Approval"}
                 </Button>
               )}
             </div>
@@ -1314,6 +1432,19 @@ export function DemoAddBillWizardModal({
           setSupportType("non_po");
           setPoNumber("");
           setIpaId("");
+        }}
+        onSecureLinkCreated={(pendingId) => {
+          const created = useBillPayDemoStore
+            .getState()
+            .vendors.find((v) => v.id === pendingId);
+          if (created) {
+            setVendorMode("existing");
+            setVendorId(created.id);
+            setVendorQuery(created.name);
+            setSupportType("non_po");
+            setPoNumber("");
+            setIpaId("");
+          }
         }}
       />
     </>

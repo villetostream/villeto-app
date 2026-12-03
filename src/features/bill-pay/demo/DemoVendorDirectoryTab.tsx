@@ -1145,72 +1145,108 @@ export function DemoVendorDirectoryTab() {
                 </div>
               ))}
 
-              {pendingDetailsExternal.map((ext) => (
-                <div
-                  key={ext.id}
-                  className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-                    ext.externalOnboardingStatus === "correction_requested"
-                      ? "bg-rose-50/60 border-rose-200"
-                      : "bg-indigo-50/50 border-indigo-200"
-                  }`}
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-bold text-[#10231d] truncate">{ext.name}</p>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          ext.externalOnboardingStatus === "correction_requested"
-                            ? "bg-rose-200/80 text-rose-900"
-                            : "bg-indigo-100 text-indigo-900"
-                        }`}
-                      >
-                        {ext.externalOnboardingStatus === "correction_requested"
-                          ? "Correction Requested"
-                          : "Pending Payment Details"}
-                      </span>
+              {pendingDetailsExternal.map((ext) => {
+                const isExpired = Boolean(
+                  ext.secureLinkExpiresAtMs && ext.secureLinkExpiresAtMs <= Date.now(),
+                );
+                return (
+                  <div
+                    key={ext.id}
+                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                      isExpired || ext.externalOnboardingStatus === "correction_requested"
+                        ? "bg-rose-50/60 border-rose-200"
+                        : "bg-indigo-50/50 border-indigo-200"
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-bold text-[#10231d] truncate">{ext.name}</p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isExpired || ext.externalOnboardingStatus === "correction_requested"
+                              ? "bg-rose-200/80 text-rose-900"
+                              : "bg-indigo-100 text-indigo-900"
+                          }`}
+                        >
+                          {isExpired
+                            ? "Link Expired"
+                            : ext.externalOnboardingStatus === "correction_requested"
+                            ? "Correction Requested"
+                            : "Pending Payment Details"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#68726d] truncate">
+                        {isExpired ? "Expired link sent to " : "Secure link emailed to "}
+                        <strong>{ext.contactEmail}</strong> ({ext.secureLinkSentAt})
+                      </p>
                     </div>
-                    <p className="text-[11px] text-[#68726d] truncate">
-                      Secure link emailed to <strong>{ext.contactEmail}</strong> ({ext.secureLinkSentAt})
-                    </p>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isExpired ? (
+                        <>
+                          {ext.secureLinkToken && (
+                            <a
+                              href={`/supplier-onboarding/${ext.secureLinkToken}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-800 text-[11px] font-semibold"
+                            >
+                              <ExternalLink className="w-3 h-3" /> Preview Expired
+                            </a>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              const res = resendExternalSupplierLink(ext.id);
+                              if (res.ok) toast.success(res.message);
+                            }}
+                            className="rounded-xl h-8 px-3 text-[11px] bg-[#087f70] hover:bg-[#076a5e] text-white font-semibold gap-1"
+                          >
+                            <Send className="w-3 h-3" /> Resend 72h Link
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          {ext.secureLinkToken && (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleCopySecureLink(ext.secureLinkToken!)}
+                                className="rounded-xl h-8 px-2.5 text-[11px] bg-white gap-1"
+                              >
+                                <Copy className="w-3 h-3" /> Copy
+                              </Button>
+                              <a
+                                href={`/supplier-onboarding/${ext.secureLinkToken}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-3 h-8 rounded-xl bg-[#10231d] hover:bg-[#1a382f] text-white text-[11px] font-semibold"
+                              >
+                                <ExternalLink className="w-3 h-3" /> Open Supplier Link
+                              </a>
+                            </>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              const res = resendExternalSupplierLink(ext.id);
+                              if (res.ok) toast.info(res.message);
+                            }}
+                            className="rounded-xl h-8 px-2 text-[11px] text-[#087f70] hover:bg-[#087f70]/10"
+                            title="Resend Secure Link"
+                          >
+                            <Send className="w-3 h-3" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {ext.secureLinkToken && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleCopySecureLink(ext.secureLinkToken!)}
-                          className="rounded-xl h-8 px-2.5 text-[11px] bg-white gap-1"
-                        >
-                          <Copy className="w-3 h-3" /> Copy
-                        </Button>
-                        <a
-                          href={`/supplier-onboarding/${ext.secureLinkToken}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-3 h-8 rounded-xl bg-[#10231d] hover:bg-[#1a382f] text-white text-[11px] font-semibold"
-                        >
-                          <ExternalLink className="w-3 h-3" /> Open Supplier Link
-                        </a>
-                      </>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const res = resendExternalSupplierLink(ext.id);
-                        if (res.ok) toast.info(res.message);
-                      }}
-                      className="rounded-xl h-8 px-2 text-[11px] text-[#087f70] hover:bg-[#087f70]/10"
-                      title="Resend Secure Link"
-                    >
-                      <Send className="w-3 h-3" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1407,6 +1443,12 @@ export function DemoVendorDirectoryTab() {
                         {vendor.externalOnboardingStatus === "pending_org_approval" ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
                             <Clock className="w-3 h-3 text-amber-700" /> Pending Org Approval
+                          </span>
+                        ) : vendor.externalOnboardingStatus === "pending_payment_details" &&
+                          vendor.secureLinkExpiresAtMs &&
+                          vendor.secureLinkExpiresAtMs <= Date.now() ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                            <Clock className="w-3 h-3 text-rose-600" /> Link Expired
                           </span>
                         ) : vendor.externalOnboardingStatus === "pending_payment_details" ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">

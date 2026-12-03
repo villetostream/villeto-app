@@ -302,6 +302,9 @@ export interface DemoSubmittedBankDetails {
   verifiedAt: string;
   submittedByName?: string;
   submittedByEmail?: string;
+  businessRegNumber?: string;
+  businessTaxId?: string;
+  businessAddress?: string;
   submittedAt: string;
 }
 
@@ -964,6 +967,30 @@ export function createInitialDemoState(): BillPayDemoState {
         pendingBankChange: null,
         taxId: "44291082-0001",
         contactEmail: "billing@kanosolar.ng",
+        complianceRating: "B",
+      },
+      {
+        id: "vnd_ext_abuja_print",
+        name: "Abuja Print & Packaging Ltd",
+        category: "Marketing & Creative",
+        portalStatus: "directory_only",
+        onboardingMode: "buyer_managed",
+        status: "invited",
+        verifiedBankName: "",
+        verifiedAccountNumber: "",
+        bankVerificationStatus: "pending",
+        externalOnboardingStatus: "pending_payment_details",
+        collectionMethod: "secure_link",
+        secureLinkToken: "ext-abuja-print-expired",
+        secureLinkSentAt: "3 days ago, 11:10",
+        secureLinkExpiresAt: "Expired",
+        secureLinkExpiresAtMs: Date.now() - 4 * 60 * 60 * 1000,
+        secureLinkPurpose: "initial_onboarding",
+        submittedBankDetails: null,
+        rejectionHistory: [],
+        pendingBankChange: null,
+        taxId: "51820419-0001",
+        contactEmail: "accounts@abujaprint.ng",
         complianceRating: "B",
       },
     ],

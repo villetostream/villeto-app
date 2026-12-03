@@ -33,7 +33,7 @@ import {
   type DemoVendorCredit,
 } from "./demo-data";
 
-export const EXTERNAL_SUPPLIERS_STORAGE_KEY = "villeto_billpay_demo_ext_suppliers_v2";
+export const EXTERNAL_SUPPLIERS_STORAGE_KEY = "villeto_billpay_demo_ext_suppliers_v3";
 
 interface ExternalSupplierStoragePayload {
   vendors: DemoVendor[];
@@ -430,8 +430,12 @@ interface DemoActions {
       verifiedAt: string;
       submittedByName: string;
       submittedByEmail: string;
+      businessRegNumber?: string;
+      businessTaxId?: string;
+      businessAddress?: string;
     },
   ) => { ok: boolean; vendorId?: string; message: string };
+  requestNewExpiredLink: (token: string) => { ok: boolean; message: string };
   approveExternalSupplierDetails: (vendorId: string) => { ok: boolean; message: string };
   rejectExternalSupplierDetails: (
     vendorId: string,
@@ -703,6 +707,21 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     if (!bill) return { ok: false, message: "Bill not found." };
     if (bill.approvalStatus === "PENDING_APPROVAL" || bill.approvalStatus === "APPROVED") {
       return { ok: false, message: "Bill is already submitted or approved." };
+    }
+
+    const vendor = state.vendors.find((v) => v.id === bill.vendorId);
+    const isVendorUnapproved = Boolean(
+      vendor &&
+        !vendor.verifiedAccountNumber &&
+        (vendor.externalOnboardingStatus === "pending_payment_details" ||
+          vendor.externalOnboardingStatus === "pending_org_approval" ||
+          vendor.externalOnboardingStatus === "correction_requested"),
+    );
+    if (isVendorUnapproved) {
+      return {
+        ok: false,
+        message: `Bill ${bill.billNumber} cannot be processed until ${bill.vendorName}'s business & bank details are verified and approved by Finance.`,
+      };
     }
 
     const steps = generateApprovalStepsForBill({
@@ -3752,6 +3771,9 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       verifiedAt: details.verifiedAt,
       submittedByName: details.submittedByName.trim() || vendor.name,
       submittedByEmail: details.submittedByEmail.trim() || vendor.contactEmail || "",
+      businessRegNumber: details.businessRegNumber?.trim() || undefined,
+      businessTaxId: details.businessTaxId?.trim() || vendor.taxId,
+      businessAddress: details.businessAddress?.trim() || undefined,
       submittedAt: `Today, ${nowLabel}`,
     };
 
@@ -3759,6 +3781,7 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       v.id === vendor.id
         ? {
             ...v,
+            taxId: details.businessTaxId?.trim() || v.taxId,
             externalOnboardingStatus: "pending_org_approval" as const,
             bankVerificationStatus: "pending" as const,
             submittedBankDetails,
@@ -3795,6 +3818,34 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       ok: true,
       vendorId: vendor.id,
       message: "Payment details verified and submitted for organization approval.",
+    };
+  },
+
+  requestNewExpiredLink: (token) => {
+    get().syncExternalSuppliersFromStorage();
+    const state = get();
+    const vendor = state.vendors.find((v) => v.secureLinkToken === token);
+    if (!vendor) {
+      return { ok: false, message: "Supplier record not found for this link." };
+    }
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const newNotification: DemoOrgNotification = {
+      id: `notif_exp_${Date.now()}`,
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      title: "Supplier Requested Fresh Onboarding Link",
+      message: `${vendor.name} clicked an expired secure link and requested a new 72-hour invitation.`,
+      createdAt: `Today, ${nowLabel}`,
+      read: false,
+      kind: "correction_requested",
+    };
+    const nextNotifications = [newNotification, ...state.orgNotifications];
+    set({ orgNotifications: nextNotifications });
+    persistExternalSupplierState(state.vendors, nextNotifications);
+
+    return {
+      ok: true,
+      message: `Notification sent to Villeto Nigeria Ltd to issue a fresh 72-hour secure link to ${vendor.contactEmail || "your email"}.`,
     };
   },
 
