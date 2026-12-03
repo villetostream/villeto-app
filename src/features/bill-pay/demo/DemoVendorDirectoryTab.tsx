@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   Building2,
@@ -14,6 +15,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Copy,
+  Eye,
+  EyeOff,
   ArrowUpRight,
   ExternalLink,
   Ban,
@@ -25,6 +29,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Send,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -47,6 +52,9 @@ import {
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import { DemoBankVerificationModal } from "./DemoBankVerificationModal";
+import { DemoAddExternalSupplierModal } from "./DemoAddExternalSupplierModal";
+import { DemoExternalSupplierReviewModal } from "./DemoExternalSupplierReviewModal";
+import { DemoUpdateExternalBankModal } from "./DemoUpdateExternalBankModal";
 import { maskAccountNumber, type DemoVendor, type DemoVendorCredit } from "./demo-data";
 
 function getDisplayTin(vendor: DemoVendor): string {
@@ -70,6 +78,7 @@ function getDisplayTin(vendor: DemoVendor): string {
 }
 
 export function DemoVendorDirectoryTab() {
+  const searchParams = useSearchParams();
   const {
     activeLegalEntityId,
     vendors = [],
@@ -79,38 +88,58 @@ export function DemoVendorDirectoryTab() {
     vendorCredits = [],
     createVendorCredit,
     updateVendorStatus,
-    approveVendorBankChange,
-    onboardVendor,
+    resendExternalSupplierLink,
+    cancelExternalSupplierOnboarding,
   } = useBillPayDemoStore();
 
+  const [supplierTab, setSupplierTab] = useState<"registered" | "external">("registered");
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 6;
 
   // Modals state
   const [verifyingVendor, setVerifyingVendor] = useState<DemoVendor | null>(null);
+  const [reviewingExternalVendor, setReviewingExternalVendor] = useState<DemoVendor | null>(null);
+  const [updatingBankVendor, setUpdatingBankVendor] = useState<DemoVendor | null>(null);
+  const [revealDetailAccount, setRevealDetailAccount] = useState(false);
+  const [showAddExternalModal, setShowAddExternalModal] = useState(false);
   const [showCreditModal, setShowCreditModal] = useState(false);
   const [creditAmount, setCreditAmount] = useState("");
   const [creditNumber, setCreditNumber] = useState(`CRN-${Date.now().toString().slice(-5)}`);
   const [creditReason, setCreditReason] = useState("");
 
-  // Onboard Supplier Modal State
-  const [showOnboardModal, setShowOnboardModal] = useState(false);
-  const [onboardName, setOnboardName] = useState("");
-  const [onboardCategory, setOnboardCategory] = useState("Industrial Supplies");
-  const [onboardBank, setOnboardBank] = useState("Access Bank PLC");
-  const [onboardAccount, setOnboardAccount] = useState("");
-  const [onboardTaxId, setOnboardTaxId] = useState("");
-  const [onboardEmail, setOnboardEmail] = useState("");
+  // Sync URL query params (?tab=external&review=vnd_id)
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam === "external") {
+      setSupplierTab("external");
+    } else if (tabParam === "registered" || tabParam === "network") {
+      setSupplierTab("registered");
+    }
+    const reviewId = searchParams.get("review");
+    if (reviewId) {
+      const target = vendors.find((v) => v.id === reviewId);
+      if (target && target.externalOnboardingStatus === "pending_org_approval") {
+        setSupplierTab("external");
+        setReviewingExternalVendor(target);
+      }
+    }
+  }, [searchParams, vendors]);
 
   const selectedVendor = useMemo(() => {
     return vendors.find((v) => v.id === selectedVendorId) || null;
   }, [vendors, selectedVendorId]);
 
-  // Reset pagination when search or filters change
+  // Reset pagination & sub-status filter when tab changes
+  useEffect(() => {
+    setStatusFilter("ALL");
+    setCategoryFilter("ALL");
+    setCurrentPage(1);
+  }, [supplierTab]);
+
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, statusFilter, categoryFilter]);
@@ -129,18 +158,54 @@ export function DemoVendorDirectoryTab() {
     }
   }, [selectedVendor]);
 
-  // Vendor statistics - mathematically consistent
-  const totalVendors = vendors.length;
-  const pausedVendors = vendors.filter((v) => v.pendingBankChange !== null).length;
-  const inactiveVendors = vendors.filter((v) => v.status === "inactive").length;
-  const activeVendors = vendors.filter(
-    (v) => (v.status === "approved" || v.status === "active") && v.pendingBankChange === null
+  // Vendor statistics — scoped cleanly to Registered Vendors vs External Suppliers
+  const registeredVendors = useMemo(
+    () => vendors.filter((v) => v.portalStatus === "portal_registered"),
+    [vendors],
+  );
+  const externalSuppliers = useMemo(
+    () => vendors.filter((v) => v.portalStatus === "directory_only"),
+    [vendors],
+  );
+  const pendingApprovalExternal = useMemo(
+    () => externalSuppliers.filter((v) => v.externalOnboardingStatus === "pending_org_approval"),
+    [externalSuppliers],
+  );
+  const pendingDetailsOnlyExternal = useMemo(
+    () =>
+      externalSuppliers.filter((v) => v.externalOnboardingStatus === "pending_payment_details"),
+    [externalSuppliers],
+  );
+  const correctionRequestedExternal = useMemo(
+    () =>
+      externalSuppliers.filter((v) => v.externalOnboardingStatus === "correction_requested"),
+    [externalSuppliers],
+  );
+  const pendingDetailsExternal = useMemo(
+    () => [...pendingDetailsOnlyExternal, ...correctionRequestedExternal],
+    [pendingDetailsOnlyExternal, correctionRequestedExternal],
+  );
+  const activeExternalCount = useMemo(
+    () =>
+      externalSuppliers.filter(
+        (v) =>
+          v.status !== "inactive" &&
+          (!v.externalOnboardingStatus || v.externalOnboardingStatus === "active"),
+      ).length,
+    [externalSuppliers],
+  );
+  const externalActionCount = pendingApprovalExternal.length + pendingDetailsExternal.length;
+
+  const registeredPausedCount = registeredVendors.filter((v) => v.pendingBankChange !== null).length;
+  const registeredActiveCount = registeredVendors.filter(
+    (v) => (v.status === "approved" || v.status === "active") && v.pendingBankChange === null,
   ).length;
   const totalCreditBalance = vendorCredits.reduce((sum, c) => sum + c.remainingBalance, 0);
 
   // Filtered vendors list
   const filteredVendors = useMemo(() => {
-    return vendors.filter((v) => {
+    const baseList = supplierTab === "registered" ? registeredVendors : externalSuppliers;
+    return baseList.filter((v) => {
       const q = searchQuery.toLowerCase().trim();
       const tin = getDisplayTin(v).toLowerCase();
       const matchesSearch =
@@ -148,19 +213,43 @@ export function DemoVendorDirectoryTab() {
         v.name.toLowerCase().includes(q) ||
         v.category.toLowerCase().includes(q) ||
         tin.includes(q) ||
+        (v.contactEmail && v.contactEmail.toLowerCase().includes(q)) ||
         (v.verifiedAccountNumber && v.verifiedAccountNumber.includes(q));
+
+      const isExtActive =
+        v.status !== "inactive" &&
+        (!v.externalOnboardingStatus || v.externalOnboardingStatus === "active");
 
       const matchesStatus =
         statusFilter === "ALL" ||
-        (statusFilter === "PAUSED" && v.pendingBankChange !== null) ||
-        (statusFilter === "ACTIVE" && (v.status === "approved" || v.status === "active") && !v.pendingBankChange) ||
-        (statusFilter === "INACTIVE" && v.status === "inactive");
+        (supplierTab === "registered" &&
+          ((statusFilter === "PAUSED" && v.pendingBankChange !== null) ||
+            (statusFilter === "ACTIVE" &&
+              (v.status === "approved" || v.status === "active") &&
+              !v.pendingBankChange) ||
+            (statusFilter === "INACTIVE" && v.status === "inactive"))) ||
+        (supplierTab === "external" &&
+          ((statusFilter === "ACTIVE" && isExtActive) ||
+            (statusFilter === "PENDING_PAYMENT_DETAILS" &&
+              v.externalOnboardingStatus === "pending_payment_details") ||
+            (statusFilter === "PENDING_ORG_APPROVAL" &&
+              v.externalOnboardingStatus === "pending_org_approval") ||
+            (statusFilter === "CORRECTION_REQUESTED" &&
+              v.externalOnboardingStatus === "correction_requested") ||
+            (statusFilter === "INACTIVE" && v.status === "inactive")));
 
       const matchesCat = categoryFilter === "ALL" || v.category === categoryFilter;
 
       return matchesSearch && matchesStatus && matchesCat;
     });
-  }, [vendors, searchQuery, statusFilter, categoryFilter]);
+  }, [
+    registeredVendors,
+    externalSuppliers,
+    supplierTab,
+    searchQuery,
+    statusFilter,
+    categoryFilter,
+  ]);
 
   // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(filteredVendors.length / PAGE_SIZE));
@@ -171,42 +260,13 @@ export function DemoVendorDirectoryTab() {
   const startRecord = filteredVendors.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
   const endRecord = Math.min(currentPage * PAGE_SIZE, filteredVendors.length);
 
-  function handleQuickFillSupplier() {
-    setOnboardName("Dangote Cement PLC");
-    setOnboardCategory("Industrial Supplies");
-    setOnboardBank("Access Bank PLC");
-    setOnboardAccount("0128491029");
-    setOnboardTaxId("24194012-0001");
-    setOnboardEmail("treasury@dangotecement.com");
-  }
-
-  function handleSaveNewSupplier() {
-    if (!onboardName.trim()) {
-      toast.error("Please enter the supplier company name.");
-      return;
-    }
-    if (!onboardAccount.trim() || onboardAccount.trim().length !== 10) {
-      toast.error("Please enter a valid 10-digit NUBAN account number.");
-      return;
-    }
-
-    const res = onboardVendor({
-      name: onboardName.trim(),
-      category: onboardCategory,
-      verifiedBankName: onboardBank,
-      verifiedAccountNumber: onboardAccount.trim(),
-      taxId: onboardTaxId.trim() || `TIN-${Math.floor(10000000 + Math.random() * 89999999)}-0001`,
-      contactEmail: onboardEmail.trim() || `billing@${onboardName.toLowerCase().replace(/[^a-z]/g, "")}.ng`,
-    });
-
-    if (res.ok) {
-      toast.success(`Supplier ${onboardName} onboarded and verified with ${onboardBank}!`);
-      setShowOnboardModal(false);
-      setOnboardName("");
-      setOnboardAccount("");
-      setOnboardTaxId("");
-      setOnboardEmail("");
-    }
+  function handleCopySecureLink(token: string) {
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/supplier-onboarding/${token}`
+        : `/supplier-onboarding/${token}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    toast.success("Secure supplier onboarding link copied to clipboard.");
   }
 
   // Data related to the selected vendor
@@ -290,7 +350,19 @@ export function DemoVendorDirectoryTab() {
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h1 className="text-xl font-bold text-[#10231d]">{selectedVendor.name}</h1>
-                  {isPaused ? (
+                  {selectedVendor.externalOnboardingStatus === "pending_org_approval" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                      <Clock className="w-3.5 h-3.5" /> Pending Organization Approval
+                    </span>
+                  ) : selectedVendor.externalOnboardingStatus === "pending_payment_details" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
+                      <Send className="w-3.5 h-3.5" /> Pending Payment Details
+                    </span>
+                  ) : selectedVendor.externalOnboardingStatus === "correction_requested" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                      <AlertTriangle className="w-3.5 h-3.5" /> Correction Requested
+                    </span>
+                  ) : isPaused ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
                       <ShieldAlert className="w-3.5 h-3.5" /> Payouts Paused (Bank Change)
                     </span>
@@ -318,43 +390,135 @@ export function DemoVendorDirectoryTab() {
             </div>
 
             {/* Header Actions */}
-            <div className="flex flex-wrap items-center gap-2">
-              {isPaused && (
-                <Button
-                  type="button"
-                  onClick={() => setVerifyingVendor(selectedVendor)}
-                  className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold h-9 px-3.5 gap-1.5 shadow-sm"
-                >
-                  <ShieldCheck className="w-4 h-4" /> Verify &amp; Unfreeze Bank
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowCreditModal(true)}
-                className="rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 border-black/[0.08]"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#087f70]" /> + Issue Credit Note
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleToggleVendorActive}
-                className={`rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 border-black/[0.08] ${
-                  isInactive ? "text-emerald-700 hover:bg-emerald-50" : "text-rose-700 hover:bg-rose-50"
-                }`}
-              >
-                {isInactive ? (
-                  <>
-                    <RotateCw className="w-3.5 h-3.5" /> Reactivate Vendor
-                  </>
-                ) : (
-                  <>
-                    <Ban className="w-3.5 h-3.5" /> Deactivate Vendor
-                  </>
-                )}
-              </Button>
-            </div>
+            {(() => {
+              const isPendingInitialOnboarding =
+                selectedVendor.portalStatus === "directory_only" &&
+                !selectedVendor.verifiedAccountNumber &&
+                (selectedVendor.externalOnboardingStatus === "pending_payment_details" ||
+                  selectedVendor.externalOnboardingStatus === "pending_org_approval" ||
+                  selectedVendor.externalOnboardingStatus === "correction_requested");
+              const isActiveExternal =
+                selectedVendor.portalStatus === "directory_only" &&
+                !isInactive &&
+                !isPendingInitialOnboarding &&
+                (!selectedVendor.externalOnboardingStatus ||
+                  selectedVendor.externalOnboardingStatus === "active");
+
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedVendor.externalOnboardingStatus === "pending_org_approval" && (
+                    <Button
+                      type="button"
+                      onClick={() => setReviewingExternalVendor(selectedVendor)}
+                      className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold h-9 px-3.5 gap-1.5 shadow-sm"
+                    >
+                      <ShieldCheck className="w-4 h-4" /> Review &amp; Approve Payment Details
+                    </Button>
+                  )}
+                  {(selectedVendor.externalOnboardingStatus === "pending_payment_details" ||
+                    selectedVendor.externalOnboardingStatus === "correction_requested") &&
+                    selectedVendor.secureLinkToken && (
+                      <>
+                        <a
+                          href={`/supplier-onboarding/${selectedVendor.secureLinkToken}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-3.5 shadow-sm"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Open Supplier Link
+                        </a>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleCopySecureLink(selectedVendor.secureLinkToken!)}
+                          className="rounded-xl text-xs font-semibold h-9 px-3 gap-1.5 border-black/[0.08]"
+                        >
+                          <Copy className="w-3.5 h-3.5" /> Copy Link
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            const res = resendExternalSupplierLink(selectedVendor.id);
+                            if (res.ok) toast.info(res.message);
+                          }}
+                          className="rounded-xl text-xs font-semibold h-9 px-3 gap-1.5 border-black/[0.08]"
+                        >
+                          <Send className="w-3.5 h-3.5 text-[#087f70]" /> Resend Link
+                        </Button>
+                      </>
+                    )}
+                  {isActiveExternal && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setUpdatingBankVendor(selectedVendor)}
+                      className="rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 border-[#087f70]/40 text-[#087f70] hover:bg-[#f0faf8]"
+                    >
+                      <Landmark className="w-3.5 h-3.5" /> Update Payment Details
+                    </Button>
+                  )}
+                  {isPaused && (
+                    <Button
+                      type="button"
+                      onClick={() => setVerifyingVendor(selectedVendor)}
+                      className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold h-9 px-3.5 gap-1.5 shadow-sm"
+                    >
+                      <ShieldCheck className="w-4 h-4" /> Verify &amp; Unfreeze Bank
+                    </Button>
+                  )}
+                  {!isPendingInitialOnboarding && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setShowCreditModal(true)}
+                      className="rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 border-black/[0.08]"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#087f70]" /> Issue Credit Note
+                    </Button>
+                  )}
+                  {isPendingInitialOnboarding ? (
+                    selectedVendor.externalOnboardingStatus !== "pending_org_approval" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          const res = cancelExternalSupplierOnboarding(selectedVendor.id);
+                          if (res.ok) {
+                            toast.warning(res.message);
+                            setSelectedVendorId(null);
+                          }
+                        }}
+                        className="rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 border-rose-200 text-rose-700 hover:bg-rose-50"
+                      >
+                        <Ban className="w-3.5 h-3.5" /> Revoke Link &amp; Cancel
+                      </Button>
+                    ) : null
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleToggleVendorActive}
+                      className={`rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 border-black/[0.08] ${
+                        isInactive ? "text-emerald-700 hover:bg-emerald-50" : "text-rose-700 hover:bg-rose-50"
+                      }`}
+                    >
+                      {isInactive ? (
+                        <>
+                          <RotateCw className="w-3.5 h-3.5" /> Reactivate{" "}
+                          {selectedVendor.portalStatus === "directory_only" ? "Supplier" : "Vendor"}
+                        </>
+                      ) : (
+                        <>
+                          <Ban className="w-3.5 h-3.5" /> Deactivate{" "}
+                          {selectedVendor.portalStatus === "directory_only" ? "Supplier" : "Vendor"}
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -423,39 +587,143 @@ export function DemoVendorDirectoryTab() {
         </div>
 
         {/* Financial & Bank Details Card */}
-        <div className="bg-white rounded-2xl border border-black/[0.06] p-6 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-black/[0.06] pb-3">
-            <div className="flex items-center gap-2">
-              <Landmark className="w-4 h-4 text-[#087f70]" />
-              <h3 className="font-bold text-sm text-[#10231d]">
-                Settlement Banking &amp; Identity Controls
-              </h3>
-            </div>
-            <span className="text-[11px] text-[#68726d] flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> CBN / NIBSS Validated
-            </span>
-          </div>
+        {(() => {
+          const hasVerifiedBank = Boolean(
+            selectedVendor.verifiedBankName && selectedVendor.verifiedAccountNumber,
+          );
+          const hasSubmittedBank = Boolean(selectedVendor.submittedBankDetails);
+          const resolvedBeneficiaryName = (() => {
+            if (selectedVendor.verifiedAccountName) return selectedVendor.verifiedAccountName;
+            const upper = selectedVendor.name.toUpperCase().trim();
+            return upper.endsWith("LTD") || upper.endsWith("LIMITED") || upper.endsWith("PLC")
+              ? upper
+              : `${upper} LTD`;
+          })();
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
-            <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-1">
-              <p className="text-[11px] text-[#68726d]">Verified Settlement Bank</p>
-              <p className="font-bold text-[#10231d] text-sm">{selectedVendor.verifiedBankName}</p>
-              <p className="font-mono text-gray-600">{selectedVendor.verifiedAccountNumber}</p>
-            </div>
+          return (
+            <div className="bg-white rounded-2xl border border-black/[0.06] p-6 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-black/[0.06] pb-3">
+                <div className="flex items-center gap-2">
+                  <Landmark className="w-4 h-4 text-[#087f70]" />
+                  <h3 className="font-bold text-sm text-[#10231d]">
+                    Settlement Banking &amp; Identity Controls
+                  </h3>
+                </div>
+                {hasVerifiedBank ? (
+                  <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> CBN / NIBSS Validated
+                  </span>
+                ) : hasSubmittedBank ? (
+                  <span className="text-[11px] text-amber-800 font-semibold flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-600" /> Verified · Pending Org Approval
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-indigo-700 font-semibold flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-indigo-600" /> Awaiting Supplier Bank Details
+                  </span>
+                )}
+              </div>
 
-            <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-1">
-              <p className="text-[11px] text-[#68726d]">Beneficiary Account Name</p>
-              <p className="font-bold text-[#10231d] text-sm">{selectedVendor.name.toUpperCase()} LTD</p>
-              <p className="text-emerald-700 text-[10px] font-semibold">100% NUBAN Match (Verified)</p>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
+                <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-1">
+                  <p className="text-[11px] text-[#68726d]">
+                    {hasVerifiedBank
+                      ? "Verified Settlement Bank"
+                      : hasSubmittedBank
+                      ? "Submitted Settlement Bank (Pending Approval)"
+                      : "Settlement Bank"}
+                  </p>
+                  {hasVerifiedBank ? (
+                    <>
+                      <p className="font-bold text-[#10231d] text-sm">
+                        {selectedVendor.verifiedBankName}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-gray-700 font-semibold">
+                          {revealDetailAccount
+                            ? selectedVendor.verifiedAccountNumber
+                            : maskAccountNumber(selectedVendor.verifiedAccountNumber)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRevealDetailAccount((v) => !v)}
+                          className="text-[10px] text-[#087f70] hover:underline inline-flex items-center gap-1"
+                        >
+                          {revealDetailAccount ? (
+                            <>
+                              <EyeOff className="w-3 h-3" /> Mask
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3 h-3" /> Reveal
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </>
+                  ) : hasSubmittedBank && selectedVendor.submittedBankDetails ? (
+                    <>
+                      <p className="font-bold text-amber-900 text-sm">
+                        {selectedVendor.submittedBankDetails.bankName}
+                      </p>
+                      <p className="font-mono text-amber-800">
+                        {maskAccountNumber(selectedVendor.submittedBankDetails.accountNumber)}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-semibold text-gray-400 italic text-sm">
+                        Not submitted yet
+                      </p>
+                      <p className="text-[11px] text-indigo-700">
+                        Secure link emailed to supplier
+                      </p>
+                    </>
+                  )}
+                </div>
 
-            <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-1">
-              <p className="text-[11px] text-[#68726d]">Primary Contact &amp; Invoicing</p>
-              <p className="font-bold text-[#10231d]">{selectedVendor.contactEmail || `billing@${selectedVendor.name.toLowerCase().replace(/[^a-z]/g, "")}.com`}</p>
-              <p className="text-gray-500 text-[11px]">+234 (0) 1 234 5678</p>
+                <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-1">
+                  <p className="text-[11px] text-[#68726d]">Beneficiary Account Name</p>
+                  {hasVerifiedBank ? (
+                    <>
+                      <p className="font-bold text-[#10231d] text-sm">{resolvedBeneficiaryName}</p>
+                      <p className="text-emerald-700 text-[10px] font-semibold">
+                        NIBSS Name Match Verified
+                      </p>
+                    </>
+                  ) : hasSubmittedBank && selectedVendor.submittedBankDetails ? (
+                    <>
+                      <p className="font-bold text-amber-950 text-sm">
+                        {selectedVendor.submittedBankDetails.resolvedAccountName}
+                      </p>
+                      <p className="text-amber-700 text-[10px] font-semibold">
+                        {selectedVendor.submittedBankDetails.nameMatchScore}% Match · Awaiting Org Approval
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-semibold text-gray-400 italic text-sm">
+                        Pending verification
+                      </p>
+                      <p className="text-[11px] text-[#68726d]">
+                        Will be resolved via NIBSS Name Enquiry
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-1">
+                  <p className="text-[11px] text-[#68726d]">Primary Contact &amp; Invoicing</p>
+                  <p className="font-bold text-[#10231d]">
+                    {selectedVendor.contactEmail ||
+                      `billing@${selectedVendor.name.toLowerCase().replace(/[^a-z]/g, "")}.com`}
+                  </p>
+                  <p className="text-gray-500 text-[11px]">+234 (0) 1 234 5678</p>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Associated Bills Section */}
         <div className="bg-white rounded-2xl border border-black/[0.06] p-6 shadow-2xs space-y-4">
@@ -659,6 +927,22 @@ export function DemoVendorDirectoryTab() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <DemoExternalSupplierReviewModal
+          open={Boolean(reviewingExternalVendor)}
+          onOpenChange={(open) => {
+            if (!open) setReviewingExternalVendor(null);
+          }}
+          vendor={reviewingExternalVendor}
+        />
+
+        <DemoUpdateExternalBankModal
+          open={Boolean(updatingBankVendor)}
+          onOpenChange={(open) => {
+            if (!open) setUpdatingBankVendor(null);
+          }}
+          vendor={updatingBankVendor}
+        />
       </div>
     );
   }
@@ -668,78 +952,335 @@ export function DemoVendorDirectoryTab() {
   // ─────────────────────────────────────────────────────────
   return (
     <div className="w-full space-y-5">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
-          <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">Total Suppliers</p>
-          <p className="text-2xl font-bold text-[#10231d]">{totalVendors}</p>
-          <p className="text-[11px] text-[#68726d]">
-            {activeVendors} active · {pausedVendors} paused
-          </p>
+      {/* KPI Cards — Scoped to Registered Vendors vs External Suppliers */}
+      {supplierTab === "registered" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Registered Vendors
+            </p>
+            <p className="text-2xl font-bold text-[#10231d]">{registeredVendors.length}</p>
+            <p className="text-[11px] text-[#68726d]">Connected on Villeto Network</p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Verified &amp; Active
+            </p>
+            <p className="text-2xl font-bold text-[#087f70]">{registeredActiveCount}</p>
+            <p className="text-[11px] text-emerald-700 font-medium">Ready for automated payout</p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Bank Change Paused
+            </p>
+            <p className="text-2xl font-bold text-amber-600">{registeredPausedCount}</p>
+            <p className="text-[11px] text-amber-700 font-medium">Dual-control callback pending</p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Available Vendor Credits
+            </p>
+            <p className="text-2xl font-bold text-purple-700">₦{totalCreditBalance.toLocaleString()}</p>
+            <p className="text-[11px] text-purple-700 font-medium">
+              {vendorCredits.length} {vendorCredits.length === 1 ? "credit note" : "credit notes"} ready to offset
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Total External Suppliers
+            </p>
+            <p className="text-2xl font-bold text-[#10231d]">{externalSuppliers.length}</p>
+            <p className="text-[11px] text-[#68726d]">Off-platform bill pay suppliers</p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Active &amp; Verified
+            </p>
+            <p className="text-2xl font-bold text-[#087f70]">{activeExternalCount}</p>
+            <p className="text-[11px] text-emerald-700 font-medium">Available for bill selection</p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Pending Payment Details
+            </p>
+            <p className="text-2xl font-bold text-indigo-700">
+              {pendingDetailsOnlyExternal.length + correctionRequestedExternal.length}
+            </p>
+            <p className="text-[11px] text-indigo-700 font-medium">
+              Awaiting supplier secure link submission
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
+            <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">
+              Pending Org Approval
+            </p>
+            <p className="text-2xl font-bold text-amber-600">{pendingApprovalExternal.length}</p>
+            <p className="text-[11px] text-amber-700 font-medium">
+              NIBSS verified · awaiting sign-off
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* 2-Tab Segmented Switcher (Registered Vendors | External Suppliers) + Context-Aware CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center p-1 rounded-2xl bg-[#eef1f0] border border-black/[0.05]">
+          <button
+            type="button"
+            onClick={() => setSupplierTab("registered")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              supplierTab === "registered"
+                ? "bg-white text-[#10231d] shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]"
+            }`}
+          >
+            <span>Registered Vendors</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                supplierTab === "registered"
+                  ? "bg-[#f0faf8] text-[#087f70]"
+                  : "bg-black/[0.06] text-[#68726d]"
+              }`}
+            >
+              {registeredVendors.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSupplierTab("external")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              supplierTab === "external"
+                ? "bg-white text-[#10231d] shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]"
+            }`}
+          >
+            <span>External Suppliers</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                supplierTab === "external"
+                  ? "bg-[#f0faf8] text-[#087f70]"
+                  : "bg-black/[0.06] text-[#68726d]"
+              }`}
+            >
+              {externalSuppliers.length}
+            </span>
+            {externalActionCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
+                {externalActionCount} pending
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
-          <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">Active &amp; Approved</p>
-          <p className="text-2xl font-bold text-[#087f70]">{activeVendors}</p>
-          <p className="text-[11px] text-emerald-700 font-medium">Ready for automated payout</p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
-          <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">Bank Change Paused</p>
-          <p className="text-2xl font-bold text-amber-600">{pausedVendors}</p>
-          <p className="text-[11px] text-amber-700 font-medium">Dual-control callback pending</p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white border border-black/[0.06] shadow-2xs space-y-1">
-          <p className="text-[11px] font-semibold text-[#68726d] uppercase tracking-wider">Available Vendor Credits</p>
-          <p className="text-2xl font-bold text-purple-700">₦{totalCreditBalance.toLocaleString()}</p>
-          <p className="text-[11px] text-purple-700 font-medium">
-            {vendorCredits.length} {vendorCredits.length === 1 ? "credit note" : "credit notes"} ready to offset
-          </p>
-        </div>
+        {activeLegalEntityId !== "all" && (
+          <Button
+            type="button"
+            onClick={() => {
+              setSupplierTab("external");
+              setShowAddExternalModal(true);
+            }}
+            className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9.5 px-4 gap-1.5 shadow-sm shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {supplierTab === "external" ? "Add External Supplier" : "Add External Supplier"}
+          </Button>
+        )}
       </div>
 
-      {/* Production Module Boundary Note */}
-      <div className="p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] text-xs text-[#065f55]">
-        <strong>Production Integration Note:</strong> Do <strong>not</strong> duplicate Villeto&apos;s existing{" "}
-        <span className="font-mono">/vendors</span> module inside Bill Pay. This demo view showcases the{" "}
-        <strong>3 extensions</strong> to add directly to <span className="font-mono">/vendors</span>:{" "}
-        (1) <strong>External (Off-Platform) Suppliers</strong>, (2){" "}
-        <strong>Dual-Control Bank Account Change Verification</strong>, and (3){" "}
-        <strong>Vendor Credit Notes</strong> (click any supplier row below &rarr; <em>Credit Notes</em> tab).
-      </div>
+      {/* External Supplier Onboarding Action Queue (Shown on External Suppliers tab) */}
+      {supplierTab === "external" &&
+        (pendingApprovalExternal.length > 0 || pendingDetailsExternal.length > 0) && (
+          <div className="bg-white rounded-2xl border border-black/[0.06] p-4 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#087f70]" />
+                <h3 className="text-xs font-bold text-[#10231d]">
+                  External Supplier Onboarding &amp; Account Validation Queue
+                </h3>
+              </div>
+              <span className="text-[11px] text-[#68726d]">
+                Suppliers become available for bill selection once verified &amp; approved
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              {pendingApprovalExternal.map((ext) => (
+                <div
+                  key={ext.id}
+                  className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-bold text-[#10231d] truncate">{ext.name}</p>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200/80 text-amber-950">
+                        Pending Organization Approval
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-900">
+                      NIBSS Verified: <strong>{ext.submittedBankDetails?.bankName}</strong>{" "}
+                      <span className="font-mono">
+                        {maskAccountNumber(ext.submittedBankDetails?.accountNumber)}
+                      </span>{" "}
+                      ({ext.submittedBankDetails?.nameMatchScore}% match)
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setReviewingExternalVendor(ext)}
+                    className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8 px-3 gap-1.5 shrink-0"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" /> Review &amp; Approve
+                  </Button>
+                </div>
+              ))}
+
+              {pendingDetailsExternal.map((ext) => (
+                <div
+                  key={ext.id}
+                  className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    ext.externalOnboardingStatus === "correction_requested"
+                      ? "bg-rose-50/60 border-rose-200"
+                      : "bg-indigo-50/50 border-indigo-200"
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-bold text-[#10231d] truncate">{ext.name}</p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          ext.externalOnboardingStatus === "correction_requested"
+                            ? "bg-rose-200/80 text-rose-900"
+                            : "bg-indigo-100 text-indigo-900"
+                        }`}
+                      >
+                        {ext.externalOnboardingStatus === "correction_requested"
+                          ? "Correction Requested"
+                          : "Pending Payment Details"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#68726d] truncate">
+                      Secure link emailed to <strong>{ext.contactEmail}</strong> ({ext.secureLinkSentAt})
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {ext.secureLinkToken && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopySecureLink(ext.secureLinkToken!)}
+                          className="rounded-xl h-8 px-2.5 text-[11px] bg-white gap-1"
+                        >
+                          <Copy className="w-3 h-3" /> Copy
+                        </Button>
+                        <a
+                          href={`/supplier-onboarding/${ext.secureLinkToken}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 h-8 rounded-xl bg-[#10231d] hover:bg-[#1a382f] text-white text-[11px] font-semibold"
+                        >
+                          <ExternalLink className="w-3 h-3" /> Open Supplier Link
+                        </a>
+                      </>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const res = resendExternalSupplierLink(ext.id);
+                        if (res.ok) toast.info(res.message);
+                      }}
+                      className="rounded-xl h-8 px-2 text-[11px] text-[#087f70] hover:bg-[#087f70]/10"
+                      title="Resend Secure Link"
+                    >
+                      <Send className="w-3 h-3" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
       {/* Filter and Search Bar */}
       <div className="bg-white rounded-2xl border border-black/[0.06] p-4 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Status pills */}
-            {(
-              [
-                { key: "ALL", label: "All Suppliers" },
-                { key: "ACTIVE", label: "Active & Verified" },
-                { key: "PAUSED", label: "Payouts Paused" },
-                { key: "INACTIVE", label: "Inactive" },
-              ] as const
-            ).map((filter) => (
-              <button
-                key={filter.key}
-                type="button"
-                onClick={() => setStatusFilter(filter.key)}
-                className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all ${
-                  statusFilter === filter.key
-                    ? "bg-[#087f70] text-white font-semibold shadow-2xs"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                }`}
-              >
-                {filter.label}
-                {filter.key === "PAUSED" && pausedVendors > 0 && (
-                  <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">
-                    {pausedVendors}
-                  </span>
-                )}
-              </button>
-            ))}
+          {/* Sub-status segmented bar tailored to active tab */}
+          <div className="inline-flex flex-wrap items-center p-1 rounded-xl bg-[#f5f7f6] border border-black/[0.04] gap-0.5">
+            {(supplierTab === "registered"
+              ? ([
+                  { key: "ALL", label: "All", badge: 0 },
+                  { key: "ACTIVE", label: "Active & Verified", badge: 0 },
+                  { key: "PAUSED", label: "Payouts Paused", badge: registeredPausedCount },
+                  { key: "INACTIVE", label: "Inactive", badge: 0 },
+                ] as const)
+              : ([
+                  { key: "ALL", label: "All", badge: 0 },
+                  { key: "ACTIVE", label: "Active", badge: 0 },
+                  {
+                    key: "PENDING_PAYMENT_DETAILS",
+                    label: "Pending Payment Details",
+                    badge: pendingDetailsOnlyExternal.length,
+                  },
+                  {
+                    key: "PENDING_ORG_APPROVAL",
+                    label: "Pending Org Approval",
+                    badge: pendingApprovalExternal.length,
+                  },
+                  {
+                    key: "CORRECTION_REQUESTED",
+                    label: "Correction Requested",
+                    badge: correctionRequestedExternal.length,
+                  },
+                  {
+                    key: "INACTIVE",
+                    label: "Inactive",
+                    badge: externalSuppliers.filter((v) => v.status === "inactive").length,
+                  },
+                ] as const)
+            ).map((filter) => {
+              const active = statusFilter === filter.key;
+              return (
+                <button
+                  key={filter.key}
+                  type="button"
+                  onClick={() => setStatusFilter(filter.key)}
+                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all inline-flex items-center gap-1.5 ${
+                    active
+                      ? "bg-white text-[#10231d] font-semibold shadow-2xs"
+                      : "text-[#68726d] hover:text-[#10231d]"
+                  }`}
+                >
+                  <span>{filter.label}</span>
+                  {filter.badge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                        filter.key === "PENDING_ORG_APPROVAL" || filter.key === "PAUSED"
+                          ? "bg-amber-100 text-amber-900"
+                          : filter.key === "CORRECTION_REQUESTED"
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-indigo-100 text-indigo-900"
+                      }`}
+                    >
+                      {filter.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
@@ -772,17 +1313,6 @@ export function DemoVendorDirectoryTab() {
                 className="pl-8 h-8.5 text-xs rounded-xl border-black/[0.08]"
               />
             </div>
-
-            {/* Onboard Supplier Button */}
-            {activeLegalEntityId !== "all" && (
-              <Button
-                type="button"
-                onClick={() => setShowOnboardModal(true)}
-                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-8.5 px-3.5 gap-1.5 shadow-sm shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" /> Onboard Supplier
-              </Button>
-            )}
           </div>
         </div>
 
@@ -791,12 +1321,18 @@ export function DemoVendorDirectoryTab() {
           <table className="w-full text-left text-xs table-fixed min-w-[780px]">
             <thead className="bg-gray-50/80 text-[11px] font-semibold text-gray-500 uppercase tracking-wider border-b border-black/[0.06]">
               <tr>
-                <th className="py-3 px-4 w-[28%]">Supplier Entity</th>
-                <th className="py-3 px-4 w-[16%]">Category</th>
-                <th className="py-3 px-4 w-[18%]">Settlement Bank</th>
-                <th className="py-3 px-4 w-[14%]">NUBAN Account #</th>
-                <th className="py-3 px-4 w-[14%]">Compliance Status</th>
-                <th className="py-3 px-4 w-[10%] text-right pr-6">Available Credits</th>
+                <th className="py-3 px-4 w-[26%]">
+                  {supplierTab === "external" ? "External Supplier" : "Registered Vendor"}
+                </th>
+                <th className="py-3 px-4 w-[18%]">
+                  {supplierTab === "external" ? "Email" : "Category"}
+                </th>
+                <th className="py-3 px-4 w-[17%]">Settlement Bank</th>
+                <th className="py-3 px-4 w-[13%]">NUBAN Account #</th>
+                <th className="py-3 px-4 w-[15%]">Status</th>
+                <th className="py-3 px-4 w-[11%] text-right pr-5">
+                  {supplierTab === "external" ? "Action" : "Available Credits"}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04]">
@@ -829,28 +1365,58 @@ export function DemoVendorDirectoryTab() {
                             <p className="font-semibold text-gray-900 group-hover:text-[#087f70] transition-colors truncate">
                               {vendor.name}
                             </p>
-                            <p className="text-[11px] text-[#68726d] font-mono">
-                              TIN: {displayTin} ·{" "}
-                              <span className="font-sans font-semibold text-[#087f70]">
-                                {vendor.portalStatus === "portal_registered"
-                                  ? "Villeto Network"
-                                  : "External (Buyer-Managed)"}
+                            <p className="text-[11px] text-[#68726d] truncate">
+                              <span className="font-mono">TIN: {displayTin}</span> ·{" "}
+                              <span className="font-medium text-[#087f70]">
+                                {supplierTab === "external"
+                                  ? vendor.category
+                                  : "Villeto Network"}
                               </span>
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-[#68726d]">{vendor.category}</td>
+                      <td className="py-3 px-4 text-[#68726d] truncate">
+                        {supplierTab === "external"
+                          ? vendor.contactEmail || "—"
+                          : vendor.category}
+                      </td>
                       <td className="py-3 px-4 font-medium text-[#10231d]">
-                        {vendor.verifiedBankName}
+                        {vendor.verifiedBankName ? (
+                          vendor.verifiedBankName
+                        ) : vendor.submittedBankDetails ? (
+                          <span className="text-amber-800">{vendor.submittedBankDetails.bankName}</span>
+                        ) : (
+                          <span className="text-gray-400 italic">Awaiting supplier</span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-mono text-xs text-gray-700 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 inline-block">
-                          {maskAccountNumber(vendor.verifiedAccountNumber)}
-                        </span>
+                        {vendor.verifiedAccountNumber ? (
+                          <span className="font-mono text-xs text-gray-700 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 inline-block">
+                            {maskAccountNumber(vendor.verifiedAccountNumber)}
+                          </span>
+                        ) : vendor.submittedBankDetails ? (
+                          <span className="font-mono text-xs text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
+                            {maskAccountNumber(vendor.submittedBankDetails.accountNumber)}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400 font-mono text-xs">—</span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
-                        {isPaused ? (
+                        {vendor.externalOnboardingStatus === "pending_org_approval" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                            <Clock className="w-3 h-3 text-amber-700" /> Pending Org Approval
+                          </span>
+                        ) : vendor.externalOnboardingStatus === "pending_payment_details" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
+                            <Send className="w-3 h-3 text-indigo-700" /> Pending Payment Details
+                          </span>
+                        ) : vendor.externalOnboardingStatus === "correction_requested" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                            <AlertTriangle className="w-3 h-3 text-rose-600" /> Correction Requested
+                          </span>
+                        ) : isPaused ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
                             <ShieldAlert className="w-3 h-3 text-amber-700" /> Payouts Paused (Bank Change)
                           </span>
@@ -860,13 +1426,52 @@ export function DemoVendorDirectoryTab() {
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Grade {vendor.complianceRating || "A"} · Verified
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                            {supplierTab === "external"
+                              ? "Active · Verified"
+                              : `Grade ${vendor.complianceRating || "A"} · Verified`}
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right pr-6">
-                        {creditSum > 0 ? (
-                          <span className="font-bold text-purple-700 font-mono tabular-nums text-xs">₦{creditSum.toLocaleString()}</span>
+                      <td className="py-3 px-4 text-right pr-5">
+                        {supplierTab === "external" ? (
+                          <div
+                            className="inline-flex items-center justify-end gap-1.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {vendor.externalOnboardingStatus === "pending_org_approval" ? (
+                              <button
+                                type="button"
+                                onClick={() => setReviewingExternalVendor(vendor)}
+                                className="px-2.5 py-1 rounded-lg bg-[#087f70] hover:bg-[#076a5e] text-white text-[11px] font-semibold"
+                              >
+                                Review
+                              </button>
+                            ) : (vendor.externalOnboardingStatus === "pending_payment_details" ||
+                                vendor.externalOnboardingStatus === "correction_requested") &&
+                              vendor.secureLinkToken ? (
+                              <a
+                                href={`/supplier-onboarding/${vendor.secureLinkToken}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#10231d] hover:bg-[#1a382f] text-white text-[11px] font-semibold"
+                              >
+                                <ExternalLink className="w-3 h-3" /> Link
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedVendorId(vendor.id)}
+                                className="px-2.5 py-1 rounded-lg border border-black/[0.08] hover:bg-gray-100 text-[#10231d] text-[11px] font-semibold"
+                              >
+                                View
+                              </button>
+                            )}
+                          </div>
+                        ) : creditSum > 0 ? (
+                          <span className="font-bold text-purple-700 font-mono tabular-nums text-xs">
+                            ₦{creditSum.toLocaleString()}
+                          </span>
                         ) : (
                           <span className="text-gray-300 font-mono pr-2">&mdash;</span>
                         )}
@@ -932,139 +1537,21 @@ export function DemoVendorDirectoryTab() {
         )}
       </div>
 
-      {/* Onboard Supplier Modal */}
-      <Dialog open={showOnboardModal} onOpenChange={setShowOnboardModal}>
-        <DialogContent className="sm:max-w-lg rounded-2xl p-6">
-          <DialogHeader className="space-y-1">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-[#087f70]/10 flex items-center justify-center text-[#087f70]">
-                  <Building2 className="w-4 h-4" />
-                </div>
-                <DialogTitle className="text-base font-bold text-[#10231d]">
-                  Onboard Verified Supplier
-                </DialogTitle>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleQuickFillSupplier}
-                className="text-[11px] text-[#087f70] hover:text-[#076a5e] hover:bg-[#087f70]/10 h-7 px-2 gap-1"
-              >
-                <Sparkles className="w-3 h-3" /> Auto-fill Dangote
-              </Button>
-            </div>
-            <DialogDescription className="text-xs text-[#68726d]">
-              Register an authorized corporate vendor with verified CBN / NIBSS NUBAN settlement banking.
-            </DialogDescription>
-          </DialogHeader>
+      {/* Add External Supplier Modal (Manual Verify + Secure Link) */}
+      <DemoAddExternalSupplierModal
+        open={showAddExternalModal}
+        onOpenChange={setShowAddExternalModal}
+        entryContext="vendors"
+      />
 
-          <div className="space-y-3.5 py-2 text-xs">
-            <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-[#68726d]">Supplier Legal Entity Name *</label>
-              <Input
-                type="text"
-                placeholder="e.g. Dangote Cement PLC"
-                value={onboardName}
-                onChange={(e) => setOnboardName(e.target.value)}
-                className="rounded-xl h-9 text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#68726d]">Category</label>
-                <Select value={onboardCategory} onValueChange={setOnboardCategory}>
-                  <SelectTrigger className="rounded-xl h-9 text-xs border-gray-200">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-xl text-xs">
-                    <SelectItem value="Industrial Supplies">Industrial Supplies</SelectItem>
-                    <SelectItem value="IT Hardware">IT Hardware</SelectItem>
-                    <SelectItem value="Utilities">Utilities</SelectItem>
-                    <SelectItem value="Internet & Telecom">Internet &amp; Telecom</SelectItem>
-                    <SelectItem value="Facilities & Rent">Facilities &amp; Rent</SelectItem>
-                    <SelectItem value="Legal & Professional">Legal &amp; Professional</SelectItem>
-                    <SelectItem value="Logistics & Fleet">Logistics &amp; Fleet</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#68726d]">Settlement Bank *</label>
-                <Select value={onboardBank} onValueChange={setOnboardBank}>
-                  <SelectTrigger className="rounded-xl h-9 text-xs border-gray-200">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-xl text-xs">
-                    <SelectItem value="Access Bank PLC">Access Bank PLC</SelectItem>
-                    <SelectItem value="Zenith Bank PLC">Zenith Bank PLC</SelectItem>
-                    <SelectItem value="Guaranty Trust Bank">Guaranty Trust Bank</SelectItem>
-                    <SelectItem value="Providus Bank">Providus Bank</SelectItem>
-                    <SelectItem value="Stanbic IBTC Bank">Stanbic IBTC Bank</SelectItem>
-                    <SelectItem value="First Bank of Nigeria">First Bank of Nigeria</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#68726d]">10-Digit NUBAN Account # *</label>
-                <Input
-                  type="text"
-                  maxLength={10}
-                  placeholder="e.g. 0128491029"
-                  value={onboardAccount}
-                  onChange={(e) => setOnboardAccount(e.target.value.replace(/[^0-9]/g, ""))}
-                  className="rounded-xl h-9 text-xs font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#68726d]">Federal Tax ID (TIN)</label>
-                <Input
-                  type="text"
-                  placeholder="e.g. 24194012-0001"
-                  value={onboardTaxId}
-                  onChange={(e) => setOnboardTaxId(e.target.value)}
-                  className="rounded-xl h-9 text-xs font-mono"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-[#68726d]">Official Remittance Email</label>
-              <Input
-                type="email"
-                placeholder="e.g. billing@dangotecement.com"
-                value={onboardEmail}
-                onChange={(e) => setOnboardEmail(e.target.value)}
-                className="rounded-xl h-9 text-xs"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowOnboardModal(false)}
-              className="rounded-xl text-xs h-9"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSaveNewSupplier}
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 gap-1.5"
-            >
-              <Check className="w-3.5 h-3.5" /> Save &amp; Verify Supplier
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Organization Review & Approval Modal for External Suppliers */}
+      <DemoExternalSupplierReviewModal
+        open={Boolean(reviewingExternalVendor)}
+        onOpenChange={(open) => {
+          if (!open) setReviewingExternalVendor(null);
+        }}
+        vendor={reviewingExternalVendor}
+      />
     </div>
   );
 }

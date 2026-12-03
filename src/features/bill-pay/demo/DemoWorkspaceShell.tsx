@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  Bell,
   BookOpen,
   ChevronDown,
   Plus,
@@ -30,7 +31,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useBillPayDemoStore } from "./useBillPayDemoStore";
+import {
+  EXTERNAL_SUPPLIERS_STORAGE_KEY,
+  useBillPayDemoStore,
+} from "./useBillPayDemoStore";
 import { DemoAddBillWizardModal } from "./DemoAddBillWizardModal";
 import { DemoCentralAuditLogModal } from "./DemoCentralAuditLogModal";
 import { DEMO_LEGAL_ENTITIES, DEMO_ROLES } from "./demo-data";
@@ -67,17 +71,48 @@ export function DemoWorkspaceShell({
   const [showAddBillModal, setShowAddBillModal] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [showDemoToolsMenu, setShowDemoToolsMenu] = useState(false);
+  const [showNotificationsMenu, setShowNotificationsMenu] = useState(false);
 
   const {
     isEmptyMode,
     resetDemo,
     clearToZero,
     auditLogs = [],
+    orgNotifications = [],
+    markOrgNotificationRead,
+    markAllOrgNotificationsRead,
+    syncExternalSuppliersFromStorage,
     currentDemoRole = "FINANCE_CONTROLLER",
     setCurrentDemoRole,
     activeLegalEntityId = "le_ng",
     setActiveLegalEntityId,
   } = useBillPayDemoStore();
+
+  const unreadNotifications = orgNotifications.filter((n) => !n.read);
+
+  useEffect(() => {
+    syncExternalSuppliersFromStorage();
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key === EXTERNAL_SUPPLIERS_STORAGE_KEY) {
+        const prevUnread = useBillPayDemoStore
+          .getState()
+          .orgNotifications.filter((n) => !n.read).length;
+        syncExternalSuppliersFromStorage();
+        const nextUnreadList = useBillPayDemoStore
+          .getState()
+          .orgNotifications.filter((n) => !n.read);
+        if (nextUnreadList.length > prevUnread && nextUnreadList[0]) {
+          toast.info(nextUnreadList[0].title, {
+            description: nextUnreadList[0].message,
+          });
+        }
+      }
+    }
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [syncExternalSuppliersFromStorage]);
 
   const PAGE_LABELS: Record<DemoPageKey, string> = {
     bills: "Standard Bills (AP)",
@@ -208,8 +243,86 @@ export function DemoWorkspaceShell({
             </div>
           </div>
 
-          {/* Right: Configuration + Compact Demo Tools Dropdown + Primary CTA */}
+          {/* Right: Notifications + Configuration + Compact Demo Tools Dropdown */}
           <div className="flex items-center gap-2">
+            {/* Organization Notifications Bell (External Supplier Submissions) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDemoToolsMenu(false);
+                  setShowNotificationsMenu((v) => !v);
+                }}
+                className="relative inline-flex items-center justify-center w-8.5 h-8.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f0faf8] text-[#10231d] transition-all"
+                title="Organization Notifications"
+              >
+                <Bell className="w-3.5 h-3.5 text-[#087f70]" />
+                {unreadNotifications.length > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
+                    {unreadNotifications.length}
+                  </span>
+                )}
+              </button>
+
+              {showNotificationsMenu && (
+                <div className="absolute right-0 mt-1.5 w-80 rounded-xl border border-black/[0.08] bg-white shadow-lg p-2 z-50 text-xs space-y-2">
+                  <div className="flex items-center justify-between px-2 py-1 border-b border-gray-100">
+                    <span className="font-bold text-[#10231d]">Organization Notifications</span>
+                    {unreadNotifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markAllOrgNotificationsRead()}
+                        className="text-[10px] font-semibold text-[#087f70] hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  {orgNotifications.length === 0 ? (
+                    <p className="px-2 py-6 text-center text-[#68726d]">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto space-y-1.5">
+                      {orgNotifications.map((notif) => (
+                        <div
+                          key={notif.id}
+                          className={`p-2.5 rounded-lg border space-y-1.5 ${
+                            notif.read
+                              ? "bg-white border-gray-100"
+                              : "bg-amber-50/70 border-amber-200/80"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-[#10231d] leading-snug">{notif.title}</p>
+                            <span className="text-[10px] text-[#68726d] shrink-0">
+                              {notif.createdAt}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#68726d] leading-relaxed">
+                            {notif.message}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markOrgNotificationRead(notif.id);
+                              setShowNotificationsMenu(false);
+                              router.push(
+                                `/bill-pay/demo/vendors?tab=external&review=${notif.vendorId}`,
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#087f70] hover:underline"
+                          >
+                            Review &amp; Approve Payment Details &rarr;
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => handleNavigate("configuration")}

@@ -19,6 +19,7 @@ import {
   type DemoCompanyApCard,
   type DemoIpa,
   type DemoJournalEntry,
+  type DemoOrgNotification,
   type DemoPayment,
   type DemoPaymentAttempt,
   type DemoPaymentAuthRule,
@@ -26,10 +27,49 @@ import {
   type DemoPolicyCheck,
   type DemoRecurringOccurrence,
   type DemoRecurringSchedule,
+  type DemoSubmittedBankDetails,
   type DemoSubscriptionCard,
   type DemoVendor,
   type DemoVendorCredit,
 } from "./demo-data";
+
+export const EXTERNAL_SUPPLIERS_STORAGE_KEY = "villeto_billpay_demo_ext_suppliers_v2";
+
+interface ExternalSupplierStoragePayload {
+  vendors: DemoVendor[];
+  orgNotifications: DemoOrgNotification[];
+  updatedAt: number;
+}
+
+function persistExternalSupplierState(
+  vendors: DemoVendor[],
+  orgNotifications: DemoOrgNotification[],
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const payload: ExternalSupplierStoragePayload = {
+      vendors,
+      orgNotifications,
+      updatedAt: Date.now(),
+    };
+    window.localStorage.setItem(EXTERNAL_SUPPLIERS_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or SSR errors
+  }
+}
+
+function readExternalSupplierState(): ExternalSupplierStoragePayload | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(EXTERNAL_SUPPLIERS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ExternalSupplierStoragePayload;
+    if (!Array.isArray(parsed?.vendors)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export function getSourceChannelLabel(source: DemoBill["source"]): string {
   switch (source) {
@@ -344,6 +384,82 @@ interface DemoActions {
     channel: "NIP Bank Transfer" | "Card Settlement Feed";
   }) => { ok: boolean; message: string };
   reverseBankReconciliation: (bankLineId: string, reason: string) => { ok: boolean; message: string };
+
+  // Phase 5: External Supplier Onboarding & Account Validation (Manual + Secure Link)
+  createExternalSupplierManual: (input: {
+    name: string;
+    contactEmail: string;
+    category: string;
+    taxId?: string;
+    bankName: string;
+    bankCode: string;
+    accountNumber: string;
+    resolvedAccountName: string;
+    nibssReference: string;
+    nameMatchScore: number;
+    verifiedAt: string;
+    requireOrgApproval?: boolean;
+  }) => {
+    ok: boolean;
+    vendorId: string;
+    activated: boolean;
+    ruleName: string;
+    message: string;
+  };
+  createExternalSupplierWithSecureLink: (input: {
+    name: string;
+    contactEmail: string;
+    category: string;
+    taxId?: string;
+  }) => {
+    ok: boolean;
+    vendorId: string;
+    token: string;
+    linkPath: string;
+    message: string;
+  };
+  submitExternalSupplierLinkDetails: (
+    token: string,
+    details: {
+      bankName: string;
+      bankCode: string;
+      accountNumber: string;
+      resolvedAccountName: string;
+      nibssReference: string;
+      nameMatchScore: number;
+      verifiedAt: string;
+      submittedByName: string;
+      submittedByEmail: string;
+    },
+  ) => { ok: boolean; vendorId?: string; message: string };
+  approveExternalSupplierDetails: (vendorId: string) => { ok: boolean; message: string };
+  rejectExternalSupplierDetails: (
+    vendorId: string,
+    reason: string,
+  ) => { ok: boolean; token?: string; message: string };
+  resendExternalSupplierLink: (vendorId: string) => { ok: boolean; linkPath?: string; message: string };
+  initiateExternalBankChangeWithLink: (
+    vendorId: string,
+    reason: string,
+  ) => { ok: boolean; token?: string; linkPath?: string; message: string };
+  initiateExternalBankChangeManual: (
+    vendorId: string,
+    details: {
+      bankName: string;
+      bankCode: string;
+      accountNumber: string;
+      resolvedAccountName: string;
+      nibssReference: string;
+      nameMatchScore: number;
+      verifiedAt: string;
+      reason: string;
+    },
+  ) => { ok: boolean; message: string };
+  cancelExternalBankChange: (vendorId: string) => { ok: boolean; message: string };
+  cancelExternalSupplierOnboarding: (vendorId: string) => { ok: boolean; message: string };
+  markOrgNotificationRead: (notificationId: string) => void;
+  markAllOrgNotificationsRead: () => void;
+  syncExternalSuppliersFromStorage: () => void;
 }
 
 function evaluateCardPolicies(params: {
@@ -448,7 +564,11 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
   ...createInitialDemoState(),
   isEmptyMode: false,
 
-  resetDemo: () => set({ ...createInitialDemoState(), isEmptyMode: false }),
+  resetDemo: () => {
+    const fresh = createInitialDemoState();
+    persistExternalSupplierState(fresh.vendors, fresh.orgNotifications);
+    set({ ...fresh, isEmptyMode: false });
+  },
 
   clearToZero: () =>
     set((state) => ({
@@ -3449,5 +3569,592 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       status: "WARNING",
     });
     return { ok: true, message: `Reconciliation reversed for ${line.reference}. Line returned to Unmatched.` };
+  },
+
+  createExternalSupplierManual: (input) => {
+    const state = get();
+    const actorProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actorName = actorProfile?.name || "Chidi Okafor";
+    const canAutoActivate =
+      !input.requireOrgApproval &&
+      (state.currentDemoRole === "CFO" || state.currentDemoRole === "FINANCE_CONTROLLER") &&
+      input.nameMatchScore >= 90;
+
+    const ruleName = canAutoActivate
+      ? `Manual-Entry Approval Rule (${actorProfile?.title || "Finance"} + NIBSS ${input.nameMatchScore}% Match → Auto-Activate)`
+      : "Manual-Entry Maker-Checker Rule (Requires Organization Approval)";
+
+    const vendorId = `vnd_ext_${Date.now()}`;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    const submittedDetails: DemoSubmittedBankDetails = {
+      bankName: input.bankName,
+      bankCode: input.bankCode,
+      accountNumber: input.accountNumber,
+      resolvedAccountName: input.resolvedAccountName,
+      nibssReference: input.nibssReference,
+      nameMatchScore: input.nameMatchScore,
+      verifiedAt: input.verifiedAt,
+      submittedByName: actorName,
+      submittedByEmail: input.contactEmail.trim(),
+      submittedAt: `Today, ${nowLabel}`,
+    };
+
+    const newVendor: DemoVendor = {
+      id: vendorId,
+      name: input.name.trim(),
+      category: input.category || "External Services",
+      portalStatus: "directory_only",
+      onboardingMode: "buyer_managed",
+      status: canAutoActivate ? "active" : "invited",
+      verifiedBankName: canAutoActivate ? input.bankName : "",
+      verifiedAccountNumber: canAutoActivate ? input.accountNumber : "",
+      verifiedAccountName: canAutoActivate ? input.resolvedAccountName : undefined,
+      nibssReference: canAutoActivate ? input.nibssReference : undefined,
+      bankVerificationStatus: canAutoActivate ? "verified" : "pending",
+      externalOnboardingStatus: canAutoActivate ? "active" : "pending_org_approval",
+      collectionMethod: "manual",
+      submittedBankDetails: canAutoActivate ? null : submittedDetails,
+      rejectionHistory: [],
+      manualApprovalRuleApplied: {
+        ruleName,
+        outcome: canAutoActivate ? "auto_activated" : "pending_org_approval",
+        appliedAt: `Today, ${nowLabel}`,
+        appliedBy: actorName,
+      },
+      pendingBankChange: null,
+      taxId: input.taxId?.trim() || undefined,
+      contactEmail: input.contactEmail.trim(),
+      complianceRating: canAutoActivate ? "A" : "B",
+    };
+
+    const nextNotifications: DemoOrgNotification[] = canAutoActivate
+      ? state.orgNotifications
+      : [
+          {
+            id: `notif_${Date.now()}`,
+            vendorId,
+            vendorName: newVendor.name,
+            title: "Manual External Supplier Pending Approval",
+            message: `${actorName} verified ${input.bankName} (${maskAccountNumber(input.accountNumber)}) for ${newVendor.name}. Awaiting organization approval.`,
+            createdAt: `Today, ${nowLabel}`,
+            read: false,
+            kind: "supplier_submitted",
+          },
+          ...state.orgNotifications,
+        ];
+
+    const nextVendors = [newVendor, ...state.vendors];
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    get().addAuditLogEntry({
+      actor: actorName,
+      actorRole: state.currentDemoRole,
+      action: canAutoActivate ? "EXTERNAL_SUPPLIER_ACTIVATED" : "EXTERNAL_SUPPLIER_PENDING_APPROVAL",
+      entityType: "VENDOR",
+      entityReference: newVendor.name,
+      details: `${ruleName}. Verified ${input.bankName} ${maskAccountNumber(input.accountNumber)} (${input.resolvedAccountName}, Ref: ${input.nibssReference}).`,
+      status: "SUCCESS",
+    });
+
+    return {
+      ok: true,
+      vendorId,
+      activated: canAutoActivate,
+      ruleName,
+      message: canAutoActivate
+        ? `${newVendor.name} verified & activated — now available for bill selection.`
+        : `${newVendor.name} verified and queued for Organization Approval.`,
+    };
+  },
+
+  createExternalSupplierWithSecureLink: (input) => {
+    const state = get();
+    const actorProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actorName = actorProfile?.name || "Chidi Okafor";
+    const slug = input.name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 24);
+    const token = `ext-${slug || "supplier"}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const linkPath = `/supplier-onboarding/${token}`;
+    const vendorId = `vnd_ext_${Date.now()}`;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    const newVendor: DemoVendor = {
+      id: vendorId,
+      name: input.name.trim(),
+      category: input.category || "External Services",
+      portalStatus: "directory_only",
+      onboardingMode: "buyer_managed",
+      status: "invited",
+      verifiedBankName: "",
+      verifiedAccountNumber: "",
+      bankVerificationStatus: "pending",
+      externalOnboardingStatus: "pending_payment_details",
+      collectionMethod: "secure_link",
+      secureLinkToken: token,
+      secureLinkSentAt: `Today, ${nowLabel}`,
+      secureLinkExpiresAt: "In 72 hours",
+      secureLinkExpiresAtMs: Date.now() + 72 * 60 * 60 * 1000,
+      secureLinkPurpose: "initial_onboarding",
+      submittedBankDetails: null,
+      rejectionHistory: [],
+      pendingBankChange: null,
+      taxId: input.taxId?.trim() || undefined,
+      contactEmail: input.contactEmail.trim(),
+      complianceRating: "B",
+    };
+
+    const nextVendors = [newVendor, ...state.vendors];
+    set({ vendors: nextVendors });
+    persistExternalSupplierState(nextVendors, state.orgNotifications);
+
+    get().addAuditLogEntry({
+      actor: actorName,
+      actorRole: state.currentDemoRole,
+      action: "EXTERNAL_SUPPLIER_SECURE_LINK_SENT",
+      entityType: "VENDOR",
+      entityReference: newVendor.name,
+      details: `Created external supplier record (Pending Payment Details) and emailed one-time secure link to ${input.contactEmail.trim()}.`,
+      status: "SUCCESS",
+    });
+
+    return {
+      ok: true,
+      vendorId,
+      token,
+      linkPath,
+      message: `Secure link emailed to ${input.contactEmail.trim()}. ${newVendor.name} is now Pending Payment Details.`,
+    };
+  },
+
+  submitExternalSupplierLinkDetails: (token, details) => {
+    // Hydrate latest storage first in case we are in a separate browser tab
+    get().syncExternalSuppliersFromStorage();
+    const state = get();
+    const vendor = state.vendors.find((v) => v.secureLinkToken === token);
+    if (!vendor) {
+      return { ok: false, message: "This secure onboarding link is invalid or has expired." };
+    }
+
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const submittedBankDetails: DemoSubmittedBankDetails = {
+      bankName: details.bankName,
+      bankCode: details.bankCode,
+      accountNumber: details.accountNumber,
+      resolvedAccountName: details.resolvedAccountName,
+      nibssReference: details.nibssReference,
+      nameMatchScore: details.nameMatchScore,
+      verifiedAt: details.verifiedAt,
+      submittedByName: details.submittedByName.trim() || vendor.name,
+      submittedByEmail: details.submittedByEmail.trim() || vendor.contactEmail || "",
+      submittedAt: `Today, ${nowLabel}`,
+    };
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendor.id
+        ? {
+            ...v,
+            externalOnboardingStatus: "pending_org_approval" as const,
+            bankVerificationStatus: "pending" as const,
+            submittedBankDetails,
+          }
+        : v,
+    );
+
+    const newNotification: DemoOrgNotification = {
+      id: `notif_${Date.now()}`,
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      title: "External Supplier Submitted Bank Details",
+      message: `${vendor.name} verified ${details.bankName} (${maskAccountNumber(details.accountNumber)}) via secure link and is pending organization approval.`,
+      createdAt: `Today, ${nowLabel}`,
+      read: false,
+      kind: "supplier_submitted",
+    };
+
+    const nextNotifications = [newNotification, ...state.orgNotifications];
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    get().addAuditLogEntry({
+      actor: details.submittedByName.trim() || vendor.name,
+      actorRole: "EXTERNAL_SUPPLIER",
+      action: "EXTERNAL_SUPPLIER_DETAILS_SUBMITTED",
+      entityType: "VENDOR",
+      entityReference: vendor.name,
+      details: `Supplier verified & submitted ${details.bankName} ${maskAccountNumber(details.accountNumber)} (${details.resolvedAccountName}, Ref: ${details.nibssReference}). Organization notified.`,
+      status: "SUCCESS",
+    });
+
+    return {
+      ok: true,
+      vendorId: vendor.id,
+      message: "Payment details verified and submitted for organization approval.",
+    };
+  },
+
+  approveExternalSupplierDetails: (vendorId) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor || !vendor.submittedBankDetails) {
+      return { ok: false, message: "No pending bank details found to approve for this supplier." };
+    }
+
+    const actorProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actorName = actorProfile?.name || "Adebayo Okonjo";
+    const sub = vendor.submittedBankDetails;
+    const isBankChange =
+      vendor.secureLinkPurpose === "bank_account_change" ||
+      Boolean(vendor.verifiedBankName && vendor.verifiedAccountNumber);
+    const previousSummary = isBankChange
+      ? ` (replaced ${vendor.verifiedBankName} ${maskAccountNumber(vendor.verifiedAccountNumber)})`
+      : "";
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendorId
+        ? {
+            ...v,
+            status: "active" as const,
+            externalOnboardingStatus: "active" as const,
+            bankVerificationStatus: "verified" as const,
+            verifiedBankName: sub.bankName,
+            verifiedAccountNumber: sub.accountNumber,
+            verifiedAccountName: sub.resolvedAccountName,
+            nibssReference: sub.nibssReference,
+            complianceRating: "A" as const,
+            submittedBankDetails: null,
+            pendingBankChange: null,
+            secureLinkPurpose: undefined,
+            bankChangeReason: undefined,
+          }
+        : v,
+    );
+
+    const nextNotifications = state.orgNotifications.map((n) =>
+      n.vendorId === vendorId ? { ...n, read: true } : n,
+    );
+
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    get().addAuditLogEntry({
+      actor: actorName,
+      actorRole: state.currentDemoRole,
+      action: isBankChange ? "EXTERNAL_SUPPLIER_BANK_CHANGED" : "EXTERNAL_SUPPLIER_ACTIVATED",
+      entityType: "VENDOR",
+      entityReference: vendor.name,
+      details: `Approved payment details (${sub.bankName} ${maskAccountNumber(sub.accountNumber)} · ${sub.resolvedAccountName})${previousSummary}. Supplier active and ready for payouts.`,
+      status: "SUCCESS",
+    });
+
+    return {
+      ok: true,
+      message: isBankChange
+        ? `${vendor.name}'s settlement bank account updated to ${sub.bankName}. Payouts unpaused!`
+        : `${vendor.name} approved and activated! Now available for bill selection.`,
+    };
+  },
+
+  rejectExternalSupplierDetails: (vendorId, reason) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor || !vendor.submittedBankDetails) {
+      return { ok: false, message: "No submitted bank details found to reject." };
+    }
+
+    const actorProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actorName = actorProfile?.name || "Chidi Okafor";
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const sub = vendor.submittedBankDetails;
+    const token =
+      vendor.secureLinkToken ||
+      `ext-${vendor.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 20)}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const rejectionEntry = {
+      id: `rej_${Date.now()}`,
+      rejectedAt: `Today, ${nowLabel}`,
+      rejectedBy: actorName,
+      reason: reason.trim(),
+      previousBankName: sub.bankName,
+      previousAccountMasked: maskAccountNumber(sub.accountNumber),
+    };
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendorId
+        ? {
+            ...v,
+            externalOnboardingStatus: "correction_requested" as const,
+            collectionMethod: "secure_link" as const,
+            secureLinkToken: token,
+            secureLinkSentAt: `Today, ${nowLabel} (Correction Link)`,
+            secureLinkExpiresAt: "In 72 hours",
+            secureLinkExpiresAtMs: Date.now() + 72 * 60 * 60 * 1000,
+            submittedBankDetails: null,
+            rejectionHistory: [rejectionEntry, ...(v.rejectionHistory || [])],
+          }
+        : v,
+    );
+
+    const nextNotifications = state.orgNotifications.map((n) =>
+      n.vendorId === vendorId ? { ...n, read: true } : n,
+    );
+
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    get().addAuditLogEntry({
+      actor: actorName,
+      actorRole: state.currentDemoRole,
+      action: "EXTERNAL_SUPPLIER_CORRECTION_REQUESTED",
+      entityType: "VENDOR",
+      entityReference: vendor.name,
+      details: `Rejected submitted bank details (${sub.bankName} ${maskAccountNumber(sub.accountNumber)}). Reason: "${reason.trim()}". Re-emailed secure link to ${vendor.contactEmail || "supplier"}.`,
+      status: "WARNING",
+    });
+
+    return {
+      ok: true,
+      token,
+      message: `Correction requested for ${vendor.name}. A fresh secure link has been emailed to ${vendor.contactEmail || "the supplier"}.`,
+    };
+  },
+
+  resendExternalSupplierLink: (vendorId) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor) return { ok: false, message: "Supplier not found." };
+
+    const token =
+      vendor.secureLinkToken ||
+      `ext-${vendor.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 20)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendorId
+        ? {
+            ...v,
+            secureLinkToken: token,
+            secureLinkSentAt: `Today, ${nowLabel}`,
+            secureLinkExpiresAt: "In 72 hours",
+            secureLinkExpiresAtMs: Date.now() + 72 * 60 * 60 * 1000,
+          }
+        : v,
+    );
+
+    set({ vendors: nextVendors });
+    persistExternalSupplierState(nextVendors, state.orgNotifications);
+
+    return {
+      ok: true,
+      linkPath: `/supplier-onboarding/${token}`,
+      message: `Fresh 72-hour secure link emailed to ${vendor.contactEmail || vendor.name}.`,
+    };
+  },
+
+  initiateExternalBankChangeWithLink: (vendorId, reason) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor) return { ok: false, message: "Supplier not found." };
+
+    const actorProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actorName = actorProfile?.name || "Chidi Okafor";
+    const slug = vendor.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 20);
+    const token = `ext-upd-${slug}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const linkPath = `/supplier-onboarding/${token}`;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendorId
+        ? {
+            ...v,
+            externalOnboardingStatus: "pending_payment_details" as const,
+            collectionMethod: "secure_link" as const,
+            secureLinkToken: token,
+            secureLinkSentAt: `Today, ${nowLabel}`,
+            secureLinkExpiresAt: "In 72 hours",
+            secureLinkExpiresAtMs: Date.now() + 72 * 60 * 60 * 1000,
+            secureLinkPurpose: "bank_account_change" as const,
+            bankChangeReason: reason.trim() || "Supplier requested settlement bank update",
+            submittedBankDetails: null,
+          }
+        : v,
+    );
+
+    set({ vendors: nextVendors });
+    persistExternalSupplierState(nextVendors, state.orgNotifications);
+
+    get().addAuditLogEntry({
+      actor: actorName,
+      actorRole: state.currentDemoRole,
+      action: "EXTERNAL_BANK_CHANGE_LINK_SENT",
+      entityType: "VENDOR",
+      entityReference: vendor.name,
+      details: `Initiated bank account change via secure link to ${vendor.contactEmail || "supplier on file"}. Existing verified account preserved; payouts paused until verified & approved.`,
+      status: "WARNING",
+    });
+
+    return {
+      ok: true,
+      token,
+      linkPath,
+      message: `Secure bank-update link emailed to ${vendor.contactEmail || vendor.name}. Existing account preserved while payouts are paused.`,
+    };
+  },
+
+  initiateExternalBankChangeManual: (vendorId, details) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor) return { ok: false, message: "Supplier not found." };
+
+    const actorProfile = DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole);
+    const actorName = actorProfile?.name || "Chidi Okafor";
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    const submittedBankDetails: DemoSubmittedBankDetails = {
+      bankName: details.bankName,
+      bankCode: details.bankCode,
+      accountNumber: details.accountNumber,
+      resolvedAccountName: details.resolvedAccountName,
+      nibssReference: details.nibssReference,
+      nameMatchScore: details.nameMatchScore,
+      verifiedAt: details.verifiedAt,
+      submittedByName: `${actorName} (Manual Bank Update)`,
+      submittedByEmail: vendor.contactEmail || "",
+      submittedAt: `Today, ${nowLabel}`,
+    };
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendorId
+        ? {
+            ...v,
+            externalOnboardingStatus: "pending_org_approval" as const,
+            collectionMethod: "manual" as const,
+            secureLinkPurpose: "bank_account_change" as const,
+            bankChangeReason: details.reason.trim() || "Manual settlement bank update",
+            submittedBankDetails,
+          }
+        : v,
+    );
+
+    const newNotification: DemoOrgNotification = {
+      id: `notif_${Date.now()}`,
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      title: "External Supplier Bank Change Pending Approval",
+      message: `${actorName} submitted a verified bank change for ${vendor.name} (${details.bankName} ${maskAccountNumber(details.accountNumber)}). Dual-control approval required.`,
+      createdAt: `Today, ${nowLabel}`,
+      read: false,
+      kind: "supplier_submitted",
+    };
+
+    const nextNotifications = [newNotification, ...state.orgNotifications];
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    get().addAuditLogEntry({
+      actor: actorName,
+      actorRole: state.currentDemoRole,
+      action: "EXTERNAL_BANK_CHANGE_SUBMITTED",
+      entityType: "VENDOR",
+      entityReference: vendor.name,
+      details: `Submitted NIBSS-verified bank change to ${details.bankName} ${maskAccountNumber(details.accountNumber)}. Existing verified account preserved; routed for 2nd-person organization approval.`,
+      status: "WARNING",
+    });
+
+    return {
+      ok: true,
+      message: `Verified bank change queued for 2nd-person Organization Approval. Existing verified account remains protected.`,
+    };
+  },
+
+  cancelExternalBankChange: (vendorId) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor) return { ok: false, message: "Supplier not found." };
+
+    const nextVendors = state.vendors.map((v) =>
+      v.id === vendorId
+        ? {
+            ...v,
+            externalOnboardingStatus: "active" as const,
+            submittedBankDetails: null,
+            secureLinkPurpose: undefined,
+            bankChangeReason: undefined,
+            pendingBankChange: null,
+          }
+        : v,
+    );
+
+    const nextNotifications = state.orgNotifications.map((n) =>
+      n.vendorId === vendorId ? { ...n, read: true } : n,
+    );
+
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    return {
+      ok: true,
+      message: `Bank change cancelled for ${vendor.name}. Existing verified account (${vendor.verifiedBankName}) remains active.`,
+    };
+  },
+
+  cancelExternalSupplierOnboarding: (vendorId) => {
+    const state = get();
+    const vendor = state.vendors.find((v) => v.id === vendorId);
+    if (!vendor) return { ok: false, message: "Supplier not found." };
+
+    const nextVendors = state.vendors.filter((v) => v.id !== vendorId);
+    const nextNotifications = state.orgNotifications.filter((n) => n.vendorId !== vendorId);
+    set({ vendors: nextVendors, orgNotifications: nextNotifications });
+    persistExternalSupplierState(nextVendors, nextNotifications);
+
+    get().addAuditLogEntry({
+      actor: DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole)?.name || "Finance Officer",
+      actorRole: state.currentDemoRole,
+      action: "EXTERNAL_ONBOARDING_CANCELLED",
+      entityType: "VENDOR",
+      entityReference: vendor.name,
+      details: "Revoked pending secure onboarding link and cancelled external supplier onboarding.",
+      status: "WARNING",
+    });
+
+    return {
+      ok: true,
+      message: `Secure link revoked and pending onboarding cancelled for ${vendor.name}.`,
+    };
+  },
+
+  markOrgNotificationRead: (notificationId) => {
+    const state = get();
+    const nextNotifications = state.orgNotifications.map((n) =>
+      n.id === notificationId ? { ...n, read: true } : n,
+    );
+    set({ orgNotifications: nextNotifications });
+    persistExternalSupplierState(state.vendors, nextNotifications);
+  },
+
+  markAllOrgNotificationsRead: () => {
+    const state = get();
+    const nextNotifications = state.orgNotifications.map((n) => ({ ...n, read: true }));
+    set({ orgNotifications: nextNotifications });
+    persistExternalSupplierState(state.vendors, nextNotifications);
+  },
+
+  syncExternalSuppliersFromStorage: () => {
+    const stored = readExternalSupplierState();
+    if (!stored) return;
+    set((state) => ({
+      vendors: stored.vendors,
+      orgNotifications: stored.orgNotifications ?? state.orgNotifications,
+    }));
   },
 }));
