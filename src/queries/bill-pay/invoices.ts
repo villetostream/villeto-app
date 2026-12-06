@@ -4,6 +4,15 @@ import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
 import type { PaginatedResult } from "@/features/bill-pay/shared/types";
 
+export interface ExternalPayeeBillSummary {
+  externalPayeeId: string;
+  name: string;
+  status: string;
+  canSubmitBill: boolean;
+  submissionBlockerCode?: string;
+  paymentDetailsRequestsEnabled: boolean;
+}
+
 export interface BillPayInvoice {
   vendorInvoiceId: string;
   invoiceNumber: string;
@@ -13,6 +22,7 @@ export interface BillPayInvoice {
     legalName: string;
     displayName: string | null;
   } | null;
+  externalPayee?: ExternalPayeeBillSummary | null;
   invoiceDate: string;
   dueDate: string;
   status: string;
@@ -109,6 +119,7 @@ export interface BillPayInvoiceDetail extends BillPayInvoice {
   } | null;
   vendorSiteId?: string | null;
   supportType?: string | null;
+  nonPoReason?: string | null;
   notes?: string | null;
   shippingAmount?: string;
   discountAmount?: string;

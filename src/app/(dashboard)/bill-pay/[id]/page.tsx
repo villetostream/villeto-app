@@ -38,6 +38,10 @@ function RegularBillDetailsPage() {
   const submitIntake = useSubmitBillPayIntake();
   const invoiceData = invoiceResponse?.data;
   const isDraft = invoiceData?.status === "draft";
+  const externalPayee = invoiceData?.externalPayee;
+  const supplierBlocksSubmission = externalPayee?.canSubmitBill === false;
+  const vendorName =
+    externalPayee?.name || invoiceData?.vendor?.displayName || invoiceData?.vendor?.legalName || "N/A";
   const isManualDraft = isDraft && invoiceData?.intake?.source === "manual_entry";
   const hasInvoiceDocument = invoiceData?.intake?.documents?.some(
     (document) =>
@@ -47,7 +51,7 @@ function RegularBillDetailsPage() {
 
   const submitForReview = async () => {
     const intakeId = invoiceData?.intake?.invoiceIntakeId;
-    if (!intakeId || !isDraft) return;
+    if (!intakeId || !isDraft || supplierBlocksSubmission) return;
     try {
       const result = await submitIntake.mutateAsync(intakeId);
       if (!result.submitted) {
@@ -140,7 +144,7 @@ function RegularBillDetailsPage() {
                 </Button>
              )}
              {isDraft && invoiceData?.intake?.invoiceIntakeId && policies.billPay.canEditInvoice && (
-                <Button onClick={() => void submitForReview()} disabled={submitIntake.isPending || (isManualDraft && !hasInvoiceDocument)} className="bg-[#087f70] hover:bg-[#076b5e] text-white h-10 rounded-[8px] font-semibold text-[13px] px-6">
+                <Button onClick={() => void submitForReview()} disabled={submitIntake.isPending || supplierBlocksSubmission || (isManualDraft && !hasInvoiceDocument)} className="bg-[#087f70] hover:bg-[#076b5e] text-white h-10 rounded-[8px] font-semibold text-[13px] px-6">
                    {submitIntake.isPending ? "Submitting..." : "Submit for review"}
                 </Button>
              )}
@@ -153,6 +157,11 @@ function RegularBillDetailsPage() {
       </div>
 
       <div className="px-6 lg:px-8 max-w-[1440px] mx-auto w-full">
+        {isDraft && supplierBlocksSubmission && (
+          <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            Draft only. This bill can be submitted after the external supplier is verified and approved.
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(380px,0.9fr)] xl:items-start">
            
            {/* Main Content (Left) */}
@@ -168,8 +177,8 @@ function RegularBillDetailsPage() {
                        {/* Row 1: Vendor, Related PO, Payment Terms, Payment Status */}
                        <div className="min-w-0">
                           <p className="text-[12px] font-medium text-[#68726d] mb-1.5">Vendor</p>
-                          <p className="text-[13px] font-bold text-[#10231d] truncate" title={invoiceData?.vendor?.displayName || invoiceData?.vendor?.legalName || "N/A"}>
-                            {invoiceData?.vendor?.displayName || invoiceData?.vendor?.legalName || "N/A"}
+                          <p className="text-[13px] font-bold text-[#10231d] truncate" title={vendorName}>
+                            {vendorName}
                           </p>
                           {invoiceData?.vendor?.displayName && invoiceData?.vendor?.legalName && (
                             <p className="text-[11px] text-[#84908a] mt-0.5 truncate" title={invoiceData.vendor.legalName}>

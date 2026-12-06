@@ -1,6 +1,8 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
+import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
+import type { PaginatedResult } from "../../shared/types";
 import { invalidateInvoiceLists, unwrap } from "../../shared/query-utils";
 
 export interface EligibleInvoiceVendor {
@@ -34,9 +36,60 @@ export function useEligibleInvoiceVendors(legalEntityId: string) {
   });
 }
 
+export interface ExternalPayeeOption extends ExternalPayeeBillSummary {
+  contactEmail: string;
+}
+
+export function useExternalPayees(
+  legalEntityId: string,
+  search: string,
+  enabled: boolean,
+) {
+  const axios = useAxios();
+  return useQuery({
+    queryKey: workspaceQueryKey([
+      "bill-pay",
+      "external-payees",
+      legalEntityId,
+      search,
+    ]),
+    queryFn: async ({ signal }) =>
+      unwrap<PaginatedResult<ExternalPayeeOption>>(
+        (
+          await axios.get("/bill-pay/external-payees", {
+            params: { legalEntityId, search: search || undefined, limit: 25 },
+            signal,
+          })
+        ).data,
+      ),
+    enabled: enabled && Boolean(legalEntityId) && legalEntityId !== "all",
+  });
+}
+
+export function useCreateExternalPayee() {
+  const axios = useAxios();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      legalEntityId: string;
+      name: string;
+      contactEmail: string;
+    }) =>
+      unwrap<ExternalPayeeOption>(
+        (await axios.post("/bill-pay/external-payees", input)).data,
+      ),
+    onSuccess: () =>
+      client.invalidateQueries({
+        queryKey: workspaceQueryKey(["bill-pay", "external-payees"]),
+      }),
+  });
+}
+
 export interface ManualBillDraftInput {
   legalEntityId: string;
-  vendorId: string;
+  vendorId?: string;
+  externalPayeeId?: string;
+  nonPoReason?: string;
   vendorSiteId?: string;
   invoiceNumber: string;
   invoiceDate: string;
@@ -121,7 +174,6 @@ export function useSaveManualBillDraft() {
       client.invalidateQueries({ queryKey: workspaceQueryKey(["bill-pay"]) }),
   });
 }
-
 
 export function useAttachManualInvoiceDocument() {
   const axios = useAxios();

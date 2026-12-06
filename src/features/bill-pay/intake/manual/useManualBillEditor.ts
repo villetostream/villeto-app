@@ -15,14 +15,14 @@ import {
   useSaveManualBillDraft,
   useUpdateManualBillDraft,
 } from "./queries";
-import type { BillPayInvoiceDetail } from "@/queries/bill-pay/invoices";
+import type {
+  BillPayInvoiceDetail,
+  ExternalPayeeBillSummary,
+} from "@/queries/bill-pay/invoices";
 import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { prepareManualBillSave } from "./save";
-import {
-  loadedLineItems,
-  type EditableBillLineItem,
-} from "./types";
+import { loadedLineItems, type EditableBillLineItem } from "./types";
 
 export function useManualBillEditor(
   invoiceId?: string,
@@ -32,14 +32,21 @@ export function useManualBillEditor(
   const [selectedEntityId, setSelectedEntityId] = useState(
     draft?.legalEntity?.legalEntityId || "",
   );
-  const [vendorSelection, setVendorSelection] = useState({
+  const [vendorSelection, setVendorSelection] = useState<{
+    entityId: string;
+    vendorId: string;
+    vendorSiteId: string;
+    externalPayee: ExternalPayeeBillSummary | null;
+  }>({
     entityId: draft?.legalEntity?.legalEntityId || "",
     vendorId: draft?.vendor?.vendorId || "",
     vendorSiteId: draft?.vendorSiteId || "",
+    externalPayee: draft?.externalPayee ?? null,
   });
   const [invoiceNumber, setInvoiceNumber] = useState(
     draft?.invoiceNumber || "",
   );
+  const [nonPoReason, setNonPoReason] = useState(draft?.nonPoReason || "");
   const [description, setDescription] = useState(draft?.notes || "");
   const [invoiceDate, setInvoiceDate] = useState<Date | undefined>(
     draft?.invoiceDate ? parseISO(draft.invoiceDate.slice(0, 10)) : undefined,
@@ -86,6 +93,10 @@ export function useManualBillEditor(
     vendorSelection.entityId === legalEntityId
       ? vendorSelection.vendorSiteId
       : "";
+  const externalPayee =
+    vendorSelection.entityId === legalEntityId
+      ? vendorSelection.externalPayee
+      : null;
   const currency = legalEntity?.baseCurrency || "NGN";
   const {
     data: eligibleVendors,
@@ -103,6 +114,8 @@ export function useManualBillEditor(
           legalEntityId: draft.legalEntity?.legalEntityId || "",
           vendorId: draft.vendor?.vendorId || "",
           vendorSiteId: draft.vendorSiteId || "",
+          externalPayeeId: draft.externalPayee?.externalPayeeId || "",
+          nonPoReason: draft.nonPoReason || "",
           invoiceNumber: draft.invoiceNumber,
           description: draft.notes || "",
           invoiceDate: draft.invoiceDate?.slice(0, 10) || null,
@@ -115,6 +128,8 @@ export function useManualBillEditor(
     legalEntityId,
     vendorId,
     vendorSiteId,
+    externalPayeeId: externalPayee?.externalPayeeId || "",
+    nonPoReason,
     invoiceNumber,
     description,
     invoiceDate: invoiceDate ? format(invoiceDate, "yyyy-MM-dd") : null,
@@ -128,6 +143,8 @@ export function useManualBillEditor(
           currentSignature !== initialSignature
         : !!(
             vendorId ||
+            externalPayee ||
+            nonPoReason ||
             invoiceNumber ||
             description ||
             invoiceDate ||
@@ -142,6 +159,8 @@ export function useManualBillEditor(
       legalEntityId,
       vendorId,
       vendorSelected: Boolean(selectedVendor),
+      externalPayeeId: externalPayee?.externalPayeeId,
+      nonPoReason,
       vendorSiteId,
       siteRequired: Boolean(eligibleVendors?.siteRequired),
       invoiceNumber,
@@ -223,6 +242,9 @@ export function useManualBillEditor(
     selectedEntityId,
     setSelectedEntityId,
     setVendorSelection,
+    externalPayee,
+    nonPoReason,
+    setNonPoReason,
     invoiceNumber,
     setInvoiceNumber,
     description,

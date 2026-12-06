@@ -25,12 +25,40 @@ describe("manual bill draft preparation", () => {
     }
   });
 
+  it("prepares a pending external supplier draft without a network vendor or site", () => {
+    const result = prepareManualBillSave({
+      ...validBill,
+      vendorId: "",
+      vendorSelected: false,
+      siteRequired: true,
+      externalPayeeId: "payee-1",
+      nonPoReason: "  No purchase order was issued  ",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.payload.externalPayeeId).toBe("payee-1");
+      expect(result.payload.nonPoReason).toBe("No purchase order was issued");
+      expect(result.payload).not.toHaveProperty("vendorId");
+      expect(result.payload).not.toHaveProperty("vendorSiteId");
+    }
+  });
+
+  it("rejects a network vendor and an external supplier on the same draft", () => {
+    expect(
+      prepareManualBillSave({ ...validBill, externalPayeeId: "payee-1" }),
+    ).toEqual({
+      ok: false,
+      message: "Select one vendor or external supplier.",
+    });
+  });
+
   it("rejects a selected entity without finance eligibility", () => {
     expect(
       prepareManualBillSave({ ...validBill, financeEntityEligible: false }),
     ).toEqual({
       ok: false,
-      message: "Select a legal entity with finance access before saving this bill.",
+      message:
+        "Select a legal entity with finance access before saving this bill.",
     });
   });
 });
