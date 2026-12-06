@@ -12,6 +12,10 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
 import {
+  DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
+  EXTERNAL_SUPPLIER_CATEGORIES,
+} from "../../shared/external-supplier-categories";
+import {
   useCreateExternalPayee,
   useExternalPayees,
   type EligibleInvoiceVendor,
@@ -41,6 +45,10 @@ export function BillSupplierPicker({
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [category, setCategory] = useState<string>(
+    DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
+  );
+  const [taxId, setTaxId] = useState("");
   const term = search.trim();
   const debouncedSearch = useDebouncedValue(term);
   const payees = useExternalPayees(
@@ -62,6 +70,8 @@ export function BillSupplierPicker({
       setCreating(false);
       setName("");
       setEmail("");
+      setCategory(DEFAULT_EXTERNAL_SUPPLIER_CATEGORY);
+      setTaxId("");
       create.reset();
     }
   }
@@ -96,6 +106,8 @@ export function BillSupplierPicker({
                   legalEntityId,
                   name: name.trim(),
                   contactEmail: email.trim(),
+                  category,
+                  taxId: taxId.trim() || undefined,
                 },
                 {
                   onSuccess: (payee) => {
@@ -136,6 +148,42 @@ export function BillSupplierPicker({
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
               />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1">
+                <label
+                  htmlFor="external-supplier-category"
+                  className="text-xs font-medium"
+                >
+                  Category
+                </label>
+                <select
+                  className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full min-w-0 rounded-md border px-2 text-sm outline-none focus-visible:ring-[3px]"
+                  id="external-supplier-category"
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                >
+                  {EXTERNAL_SUPPLIER_CATEGORIES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <label
+                  htmlFor="external-supplier-tax-id"
+                  className="text-xs font-medium"
+                >
+                  Tax ID / TIN (optional)
+                </label>
+                <Input
+                  id="external-supplier-tax-id"
+                  maxLength={64}
+                  value={taxId}
+                  onChange={(event) => setTaxId(event.target.value)}
+                />
+              </div>
             </div>
             <p className="text-xs text-muted-foreground">
               New external suppliers are available for drafts only.
@@ -232,7 +280,9 @@ export function BillSupplierPicker({
                   <span className="min-w-0">
                     <span className="block truncate">{payee.name}</span>
                     <span className="block truncate text-xs font-normal text-muted-foreground">
-                      {payee.contactEmail}
+                      {[payee.category, payee.contactEmail]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">

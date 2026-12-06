@@ -38,6 +38,7 @@ export function useEligibleInvoiceVendors(legalEntityId: string) {
 
 export interface ExternalPayeeOption extends ExternalPayeeBillSummary {
   contactEmail: string;
+  category: string;
 }
 
 export function useExternalPayees(
@@ -74,6 +75,8 @@ export function useCreateExternalPayee() {
       legalEntityId: string;
       name: string;
       contactEmail: string;
+      category: string;
+      taxId?: string;
     }) =>
       unwrap<ExternalPayeeOption>(
         (await axios.post("/bill-pay/external-payees", input)).data,
