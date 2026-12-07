@@ -11,6 +11,11 @@ export interface EditableBillLineItem {
   purchaseOrderLineItemId?: string;
   remainingQuantity?: number;
   taxPerUnit?: number;
+  /** UI-only display metadata matching the demo; never sent in backend payloads. */
+  uiUnitOfMeasure?: string;
+  uiGlAccount?: string;
+  uiVatRate?: number;
+  uiWhtRate?: number;
 }
 
 export function loadedLineItems(

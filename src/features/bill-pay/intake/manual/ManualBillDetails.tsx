@@ -1,6 +1,7 @@
 "use client";
 
 import { BillCaptureFields } from "./BillCaptureFields";
+import { ShieldAlert } from "lucide-react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
@@ -52,19 +53,34 @@ export function ManualBillDetails({
     setDescription,
   } = editor;
 
+  const selectedBadge = externalPayee
+    ? externalPayee.canSubmitBill
+      ? "External · Confirmed"
+      : "External · Draft Only"
+    : selectedVendor
+      ? "Villeto Network"
+      : undefined;
+
   return (
-    <section aria-labelledby="bill-details-heading">
-      <h2
-        id="bill-details-heading"
-        className="mb-5 text-[18px] font-bold text-[#10231d]"
-      >
-        Bill details
-      </h2>
+    <section aria-labelledby="bill-details-heading" className="space-y-5">
+      <div>
+        <h2
+          id="bill-details-heading"
+          className="text-[16px] font-bold text-[#10231d]"
+        >
+          Billing Information
+        </h2>
+        <p className="mt-0.5 text-[12px] text-[#68726d]">
+          Select a Villeto vendor or external supplier and enter the standard
+          bill header details.
+        </p>
+      </div>
+
       <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
         {!workspaceEnabled && legalEntities.length > 1 && (
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-medium text-[#10231d]">
-              Legal Entity
+          <div className="space-y-1.5 sm:col-span-2">
+            <label className="text-[12px] font-semibold text-[#10231d]">
+              Legal Entity <span className="text-[#d33d44]">*</span>
             </label>
             <Select
               value={selectedEntityId}
@@ -79,10 +95,10 @@ export function ManualBillDetails({
                 });
               }}
             >
-              <SelectTrigger className="h-10 rounded-[8px] border-black/[0.08] text-[13px]">
+              <SelectTrigger className="h-10 rounded-[10px] border-black/[0.08] bg-white text-[13px]">
                 <SelectValue placeholder="Select a legal entity" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="rounded-[10px]">
                 {legalEntities.map((entity) => (
                   <SelectItem
                     key={entity.legalEntityId}
@@ -96,17 +112,29 @@ export function ManualBillDetails({
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <label
-            htmlFor="bill-vendor"
-            className="text-[13px] font-medium text-[#10231d]"
-          >
-            Vendor
-          </label>
+        {/* Vendor / External Supplier Picker */}
+        <div className="space-y-1.5 sm:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="bill-vendor"
+              className="text-[12px] font-semibold text-[#10231d]"
+            >
+              Vendor / External Supplier{" "}
+              <span className="text-[#d33d44]">*</span>
+            </label>
+            <span className="text-[11px] text-[#68726d]">
+              {externalPayee
+                ? "External Directory Supplier"
+                : selectedVendor
+                  ? "Villeto Vendor Network"
+                  : "Search approved vendors or add an external supplier"}
+            </span>
+          </div>
           <BillSupplierPicker
             key={legalEntityId}
             legalEntityId={legalEntityId}
             selectedName={externalPayee?.name ?? selectedVendor?.name}
+            selectedBadge={selectedBadge}
             vendors={eligibleVendors?.vendors ?? []}
             vendorsLoading={vendorsLoading}
             vendorError={
@@ -136,7 +164,7 @@ export function ManualBillDetails({
             }
           />
           {!legalEntityId && !entitiesLoading && (
-            <p className="text-xs text-[#68726d]">
+            <p className="text-[12px] text-[#68726d]">
               {entitiesError
                 ? "Could not load eligible legal entities. Try refreshing this page."
                 : "Select a legal entity with finance access to add a bill."}
@@ -146,31 +174,26 @@ export function ManualBillDetails({
 
         <BillCaptureFields editor={editor} />
 
-        {externalPayee && (
-          <div className="space-y-1.5">
-            <label
-              htmlFor="external-bill-no-po"
-              className="text-[13px] font-medium text-[#10231d]"
-            >
-              Reason for no purchase order
-            </label>
-            <Input
-              id="external-bill-no-po"
-              value={nonPoReason}
-              maxLength={1000}
-              onChange={(event) => setNonPoReason(event.target.value)}
-            />
-          </div>
-        )}
-
+        {/* Draft-only notice & inline external supplier link/review controls */}
         {externalPayee?.canSubmitBill === false && (
-          <p
+          <div
             role="status"
-            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 sm:col-span-2"
+            className="flex items-start gap-2.5 rounded-[12px] border border-amber-200 bg-amber-50/70 px-4 py-3 text-[12px] text-amber-950 sm:col-span-2"
           >
-            Draft only. This bill can be submitted after the external supplier
-            is manually confirmed by Finance.
-          </p>
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div className="space-y-0.5">
+              <p className="font-bold text-amber-950">
+                Draft Only — Bill Submission Blocked Pending Finance
+                Confirmation
+              </p>
+              <p className="leading-relaxed text-amber-900">
+                You can capture and save this bill as a <strong>Draft</strong>,
+                but it cannot be submitted for review until{" "}
+                <strong>{externalPayee.name}</strong> submits bank details and
+                Finance confirms them.
+              </p>
+            </div>
+          </div>
         )}
 
         {externalPayee?.canSubmitBill === false &&
@@ -181,6 +204,7 @@ export function ManualBillDetails({
               key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
               legalEntityId={legalEntityId}
               externalPayeeId={externalPayee.externalPayeeId}
+              supplierName={externalPayee.name}
               onConfirmed={() =>
                 setVendorSelection((current) => ({
                   ...current,
@@ -199,12 +223,13 @@ export function ManualBillDetails({
             />
           )}
 
+        {/* Vendor Site (when siteRequired for network vendor) */}
         {eligibleVendors?.siteRequired &&
           vendorId &&
           !editor.purchaseOrderId && (
             <div className="space-y-1.5">
-              <label className="text-[13px] font-medium text-[#10231d]">
-                Vendor Site
+              <label className="text-[12px] font-semibold text-[#10231d]">
+                Vendor Invoicing Site <span className="text-[#d33d44]">*</span>
               </label>
               <Select
                 value={vendorSiteId}
@@ -216,10 +241,10 @@ export function ManualBillDetails({
                   }))
                 }
               >
-                <SelectTrigger className="h-10 rounded-[8px] border-black/[0.08] text-[13px]">
+                <SelectTrigger className="h-10 rounded-[10px] border-black/[0.08] bg-white text-[13px]">
                   <SelectValue placeholder="Select an invoicing site" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="rounded-[10px]">
                   {selectedVendor?.sites.map((site) => (
                     <SelectItem
                       key={site.vendorSiteId}
@@ -233,40 +258,63 @@ export function ManualBillDetails({
             </div>
           )}
 
+        {/* Reason for No Purchase Order (External Suppliers) */}
+        {externalPayee && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="external-bill-no-po"
+              className="text-[12px] font-semibold text-[#10231d]"
+            >
+              Reason for No Purchase Order
+            </label>
+            <Input
+              id="external-bill-no-po"
+              value={nonPoReason}
+              maxLength={1000}
+              placeholder="e.g. One-off service engagement without PO"
+              onChange={(event) => setNonPoReason(event.target.value)}
+              className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
+            />
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <label
             htmlFor="bill-invoice-number"
-            className="text-[13px] font-medium text-[#10231d]"
+            className="text-[12px] font-semibold text-[#10231d]"
           >
-            Invoice Number
+            Invoice Number <span className="text-[#d33d44]">*</span>
           </label>
           <Input
             id="bill-invoice-number"
             value={invoiceNumber}
+            placeholder="e.g. INV-2026-1042"
             onChange={(event) => setInvoiceNumber(event.target.value)}
-            className="h-10 rounded-[8px] border-black/[0.08] text-[13px]"
+            className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-[13px] font-medium text-[#10231d]">
-            Invoice Date
+          <label className="text-[12px] font-semibold text-[#10231d]">
+            Invoice Date <span className="text-[#d33d44]">*</span>
           </label>
           <DatePicker
             date={invoiceDate}
             setDate={setInvoiceDate}
-            className="rounded-[8px] border-black/[0.08] text-[13px]"
+            placeholder="Select invoice date"
+            className="rounded-[10px] border-black/[0.08] text-[13px]"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-[13px] font-medium text-[#10231d]">
+          <label className="text-[12px] font-semibold text-[#10231d]">
             Due Date
           </label>
           <DatePicker
             date={dueDate}
             setDate={setDueDate}
-            className="rounded-[8px] border-black/[0.08] text-[13px]"
+            placeholder="Select due date"
+            className="rounded-[10px] border-black/[0.08] text-[13px]"
           />
           <p className="text-xs text-[#68726d]">
             {editor.dueDateOverridden
@@ -287,16 +335,17 @@ export function ManualBillDetails({
         <div className="space-y-1.5 sm:col-span-2">
           <label
             htmlFor="bill-description"
-            className="text-[13px] font-medium text-[#10231d]"
+            className="text-[12px] font-semibold text-[#10231d]"
           >
-            Description (Optional)
+            Description / Notes{" "}
+            <span className="font-normal text-[#84908a]">(Optional)</span>
           </label>
           <Input
             id="bill-description"
-            placeholder="e.g. Office supplies"
+            placeholder="e.g. Monthly office maintenance services"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            className="h-10 rounded-[8px] border-black/[0.08] text-[13px]"
+            className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
           />
         </div>
       </div>
