@@ -29,13 +29,15 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
             Line items
           </h2>
           <p className="mt-1 text-[12px] text-[#68726d]">
-            Add each item on this page. Quantity and unit price must be greater
-            than zero.
+            {editor.purchaseOrderId
+              ? "Bill selected PO items in full or reduce their quantities for partial billing."
+              : "Add each item on this page. Quantity and unit price must be greater than zero."}
           </p>
         </div>
         <Button
           type="button"
           variant="outline"
+          disabled={Boolean(editor.purchaseOrderId)}
           onClick={addLineItem}
           className="h-9 gap-1.5 rounded-[8px] border-[#087f70] text-[13px] font-semibold text-[#087f70]"
         >
@@ -48,10 +50,13 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
         {lineItems.length === 0 ? (
           <div className="bg-[#f9faf9] px-5 py-10 text-center">
             <p className="text-[13px] text-[#68726d]">
-              No line items yet. Add one to save the bill.
+              {editor.purchaseOrderId
+                ? "No billable PO items selected. Reload the PO lines or choose another PO."
+                : "No line items yet. Add one to save the bill."}
             </p>
             <Button
               type="button"
+              disabled={Boolean(editor.purchaseOrderId)}
               onClick={addLineItem}
               className="mt-4 h-9 rounded-[8px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e]"
             >
@@ -101,6 +106,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                     id={"bill-line-quantity-" + index}
                     type="number"
                     min="0"
+                    max={item.remainingQuantity}
                     step="any"
                     value={item.quantity || ""}
                     onChange={(event) =>
@@ -110,6 +116,11 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                     }
                     className="h-10 rounded-[8px] border-black/[0.08] text-[13px]"
                   />
+                  {item.remainingQuantity != null && (
+                    <p className="text-[11px] text-[#68726d]">
+                      Available: {item.remainingQuantity}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label

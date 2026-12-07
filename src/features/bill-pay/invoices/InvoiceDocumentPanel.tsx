@@ -57,11 +57,13 @@ export function InvoiceDocumentPanel({
   invoiceId,
   isDraft,
   canAttach,
+  documentRequired = true,
 }: {
   intake?: IntakeEvidence | null;
   invoiceId: string;
   isDraft: boolean;
   canAttach: boolean;
+  documentRequired?: boolean;
 }) {
   const axios = useAxios();
   const input = useRef<HTMLInputElement>(null);
@@ -160,7 +162,9 @@ export function InvoiceDocumentPanel({
           </div>
           <p className="mt-1 text-xs text-[#68726d]">
             {isDraft && !selected
-              ? "Attach an invoice to submit this draft."
+              ? documentRequired
+                ? "Attach an invoice to submit this draft."
+                : "Optional for PO-linked bills. You can submit this bill without an invoice document."
               : selected
                 ? "Preview the original document when you need it."
                 : "No clean invoice document is available to preview."}

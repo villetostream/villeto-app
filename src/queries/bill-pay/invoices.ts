@@ -120,6 +120,9 @@ export interface BillPayInvoiceDetail extends BillPayInvoice {
   vendorSiteId?: string | null;
   supportType?: string | null;
   nonPoReason?: string | null;
+  billType?: string | null;
+  departmentId?: string | null;
+  department?: { departmentId: string; name?: string | null } | null;
   notes?: string | null;
   shippingAmount?: string;
   discountAmount?: string;

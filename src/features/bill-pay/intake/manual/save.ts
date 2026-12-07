@@ -13,6 +13,11 @@ interface ManualBillSaveInput {
   legalEntityId: string;
   vendorId: string;
   vendorSelected: boolean;
+  purchaseOrderId?: string;
+  billType?: string;
+  departmentId?: string;
+  paymentTermsName?: string;
+  paymentTermsDays?: number;
   externalPayeeId?: string;
   nonPoReason?: string;
   vendorSiteId: string;
@@ -39,6 +44,11 @@ export function prepareManualBillSave(
     legalEntityId,
     vendorId,
     vendorSelected,
+    purchaseOrderId,
+    billType,
+    departmentId,
+    paymentTermsName,
+    paymentTermsDays,
     externalPayeeId,
     nonPoReason,
     vendorSiteId,
@@ -74,8 +84,42 @@ export function prepareManualBillSave(
   if (externalPayeeId && (vendorId || vendorSiteId)) {
     return { ok: false, message: "Select one vendor or external supplier." };
   }
-  if (!externalPayeeId && siteRequired && !vendorSiteId) {
+  if (!externalPayeeId && !purchaseOrderId && siteRequired && !vendorSiteId) {
     return { ok: false, message: "Select an invoicing site for this vendor." };
+  }
+  if (
+    !billType ||
+    !departmentId ||
+    paymentTermsDays == null ||
+    !Number.isInteger(paymentTermsDays) ||
+    paymentTermsDays < 0 ||
+    paymentTermsDays > 3650
+  ) {
+    return {
+      ok: false,
+      message:
+        "Select a bill type, department and payment terms before saving.",
+    };
+  }
+  if (externalPayeeId && purchaseOrderId)
+    return {
+      ok: false,
+      message: "External suppliers cannot be linked to a PO.",
+    };
+  if (
+    purchaseOrderId &&
+    lineItems.some(
+      (item) =>
+        !item.purchaseOrderLineItemId ||
+        (item.remainingQuantity != null &&
+          item.quantity > item.remainingQuantity),
+    )
+  ) {
+    return {
+      ok: false,
+      message:
+        "Use PO lines and quantities within the remaining billable quantities.",
+    };
   }
   if (
     !lineItems.length ||
@@ -116,9 +160,17 @@ export function prepareManualBillSave(
   return {
     ok: true,
     payload: {
+      purchaseOrderId: purchaseOrderId || null,
+      billType,
+      departmentId,
+      paymentTermsName,
+      paymentTermsDays,
       ...(externalPayeeId
         ? { externalPayeeId, nonPoReason: nonPoReason?.trim() || undefined }
         : { vendorId, vendorSiteId: vendorSiteId || undefined }),
+      nonPoReason: !purchaseOrderId
+        ? nonPoReason?.trim() || undefined
+        : undefined,
       invoiceNumber: invoiceNumber.trim(),
       invoiceDate: format(invoiceDate, "yyyy-MM-dd"),
       dueDate: dueDate ? format(dueDate, "yyyy-MM-dd") : undefined,
@@ -137,7 +189,10 @@ export function prepareManualBillSave(
         unitPrice: Number(item.unitPrice).toFixed(4),
         taxAmount: item.taxAmount,
         categoryId: item.categoryId,
-        departmentId: item.departmentId,
+        departmentId,
+        purchaseOrderLineItemId: purchaseOrderId
+          ? item.purchaseOrderLineItemId
+          : undefined,
       })),
     },
   };

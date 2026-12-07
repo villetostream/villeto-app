@@ -8,6 +8,9 @@ export interface EditableBillLineItem {
   taxAmount?: string;
   categoryId?: string;
   departmentId?: string;
+  purchaseOrderLineItemId?: string;
+  remainingQuantity?: number;
+  taxPerUnit?: number;
 }
 
 export function loadedLineItems(
@@ -21,5 +24,10 @@ export function loadedLineItems(
     taxAmount: line.taxAmount != null ? String(line.taxAmount) : undefined,
     categoryId: line.category?.categoryId,
     departmentId: line.department?.departmentId,
+    purchaseOrderLineItemId: line.purchaseOrderLineItemId || undefined,
+    taxPerUnit:
+      line.purchaseOrderLineItemId && Number(line.quantity)
+        ? Number(line.taxAmount || 0) / Number(line.quantity)
+        : undefined,
   }));
 }

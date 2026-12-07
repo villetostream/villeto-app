@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { prepareManualBillSave } from "./save";
 
 const validBill = {
+  billType: "services",
+  departmentId: "dept-1",
+  paymentTermsDays: 30,
+  paymentTermsName: "Net 30",
   financeEntityEligible: true,
   legalEntityId: "entity-1",
   vendorId: "vendor-1",
@@ -60,5 +64,82 @@ describe("manual bill draft preparation", () => {
       message:
         "Select a legal entity with finance access before saving this bill.",
     });
+  });
+  it("keeps the PO link, source line and one department for partial billing", () => {
+    const result = prepareManualBillSave({
+      ...validBill,
+      purchaseOrderId: "po-1",
+      siteRequired: true,
+      lineItems: [
+        {
+          description: "Item",
+          quantity: 2,
+          unitPrice: 10,
+          purchaseOrderLineItemId: "line-1",
+          remainingQuantity: 5,
+          departmentId: "old-line-department",
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok)
+      expect(result.payload).toMatchObject({
+        purchaseOrderId: "po-1",
+        billType: "services",
+        departmentId: "dept-1",
+        paymentTermsDays: 30,
+        lineItems: [
+          {
+            purchaseOrderLineItemId: "line-1",
+            quantity: "2.0000",
+            departmentId: "dept-1",
+          },
+        ],
+      });
+  });
+  it("rejects partial billing above the remaining quantity", () => {
+    const result = prepareManualBillSave({
+      ...validBill,
+      purchaseOrderId: "po-1",
+      lineItems: [
+        {
+          description: "Item",
+          quantity: 6,
+          unitPrice: 10,
+          purchaseOrderLineItemId: "line-1",
+          remainingQuantity: 5,
+        },
+      ],
+    });
+    expect(result.ok).toBe(false);
+  });
+  it("requires explicit terms for a non-PO bill", () => {
+    expect(
+      prepareManualBillSave({ ...validBill, paymentTermsDays: undefined }).ok,
+    ).toBe(false);
+  });
+  it("accepts zero-day terms", () => {
+    expect(
+      prepareManualBillSave({ ...validBill, paymentTermsDays: 0 }).ok,
+    ).toBe(true);
+  });
+  it("rejects a PO on an external-supplier bill", () => {
+    expect(
+      prepareManualBillSave({
+        ...validBill,
+        vendorId: "",
+        vendorSelected: false,
+        externalPayeeId: "external-1",
+        purchaseOrderId: "po-1",
+      }).ok,
+    ).toBe(false);
+  });
+  it("preserves the due-date override in the save contract", () => {
+    const result = prepareManualBillSave({
+      ...validBill,
+      dueDate: new Date(2027, 0, 15),
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.payload.dueDate).toBe("2027-01-15");
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { BillCaptureFields } from "./BillCaptureFields";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
@@ -143,6 +144,8 @@ export function ManualBillDetails({
           )}
         </div>
 
+        <BillCaptureFields editor={editor} />
+
         {externalPayee && (
           <div className="space-y-1.5">
             <label
@@ -170,49 +173,65 @@ export function ManualBillDetails({
           </p>
         )}
 
-        {externalPayee?.canSubmitBill === false && legalEntityId && billPay.canEditInvoice && (
-          <ExternalSupplierDetailsRequest
-            className="sm:col-span-2"
-            key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
-            legalEntityId={legalEntityId}
-            externalPayeeId={externalPayee.externalPayeeId}
-            onConfirmed={() => setVendorSelection((current) => ({
-              ...current,
-              externalPayee: current.externalPayee?.externalPayeeId === externalPayee.externalPayeeId
-                ? { ...current.externalPayee, status: "manually_confirmed", canSubmitBill: true, submissionBlockerCode: undefined }
-                : current.externalPayee,
-            }))}
-          />
-        )}
-
-        {eligibleVendors?.siteRequired && vendorId && (
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-medium text-[#10231d]">
-              Vendor Site
-            </label>
-            <Select
-              value={vendorSiteId}
-              onValueChange={(nextSiteId) =>
+        {externalPayee?.canSubmitBill === false &&
+          legalEntityId &&
+          billPay.canEditInvoice && (
+            <ExternalSupplierDetailsRequest
+              className="sm:col-span-2"
+              key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
+              legalEntityId={legalEntityId}
+              externalPayeeId={externalPayee.externalPayeeId}
+              onConfirmed={() =>
                 setVendorSelection((current) => ({
                   ...current,
-                  entityId: legalEntityId,
-                  vendorSiteId: nextSiteId,
+                  externalPayee:
+                    current.externalPayee?.externalPayeeId ===
+                    externalPayee.externalPayeeId
+                      ? {
+                          ...current.externalPayee,
+                          status: "manually_confirmed",
+                          canSubmitBill: true,
+                          submissionBlockerCode: undefined,
+                        }
+                      : current.externalPayee,
                 }))
               }
-            >
-              <SelectTrigger className="h-10 rounded-[8px] border-black/[0.08] text-[13px]">
-                <SelectValue placeholder="Select an invoicing site" />
-              </SelectTrigger>
-              <SelectContent>
-                {selectedVendor?.sites.map((site) => (
-                  <SelectItem key={site.vendorSiteId} value={site.vendorSiteId}>
-                    {site.name || site.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+            />
+          )}
+
+        {eligibleVendors?.siteRequired &&
+          vendorId &&
+          !editor.purchaseOrderId && (
+            <div className="space-y-1.5">
+              <label className="text-[13px] font-medium text-[#10231d]">
+                Vendor Site
+              </label>
+              <Select
+                value={vendorSiteId}
+                onValueChange={(nextSiteId) =>
+                  setVendorSelection((current) => ({
+                    ...current,
+                    entityId: legalEntityId,
+                    vendorSiteId: nextSiteId,
+                  }))
+                }
+              >
+                <SelectTrigger className="h-10 rounded-[8px] border-black/[0.08] text-[13px]">
+                  <SelectValue placeholder="Select an invoicing site" />
+                </SelectTrigger>
+                <SelectContent>
+                  {selectedVendor?.sites.map((site) => (
+                    <SelectItem
+                      key={site.vendorSiteId}
+                      value={site.vendorSiteId}
+                    >
+                      {site.name || site.code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
         <div className="space-y-1.5">
           <label
@@ -242,13 +261,27 @@ export function ManualBillDetails({
 
         <div className="space-y-1.5">
           <label className="text-[13px] font-medium text-[#10231d]">
-            Due Date (Optional)
+            Due Date
           </label>
           <DatePicker
             date={dueDate}
             setDate={setDueDate}
             className="rounded-[8px] border-black/[0.08] text-[13px]"
           />
+          <p className="text-xs text-[#68726d]">
+            {editor.dueDateOverridden
+              ? "Due date manually overridden."
+              : "Calculated from invoice date and payment terms. You can change it."}
+          </p>
+          {editor.dueDateOverridden && (
+            <button
+              type="button"
+              onClick={() => setDueDate(undefined)}
+              className="text-xs text-[#087f70] underline"
+            >
+              Use calculated due date
+            </button>
+          )}
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">

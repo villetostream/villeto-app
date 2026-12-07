@@ -23,9 +23,7 @@ export default function ManualBillForm({ invoiceId }: { invoiceId?: string }) {
     (draftQuery.isError ||
       !draft ||
       draft.status !== "draft" ||
-      draft.intake?.source !== "manual_entry" ||
-      draft.purchaseOrder ||
-      (draft.supportType && draft.supportType !== "non_po"))
+      draft.intake?.source !== "manual_entry")
   ) {
     return (
       <div className="p-8 text-sm text-[#68726d]">
