@@ -19,8 +19,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
+  const isSupplierDetailsPage = pathname === '/external-supplier-details';
+
   // 2. Auth cookie check for dashboard routes
   const isPublicPath =
+    isSupplierDetailsPage ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/onboarding') ||
     pathname.startsWith('/pre-onboarding') ||
@@ -48,6 +51,15 @@ export function proxy(request: NextRequest) {
   const securityHeaders = getSecurityHeaders({ isPublicPath });
   for (const [headerName, headerValue] of Object.entries(securityHeaders)) {
     response.headers.set(headerName, headerValue);
+  }
+
+  if (isSupplierDetailsPage) {
+    response.headers.set('Cache-Control', 'no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set(
+      'Content-Security-Policy',
+      securityHeaders['Content-Security-Policy'].replace(/connect-src [^;]+/, "connect-src 'self'"),
+    );
   }
 
   return response;

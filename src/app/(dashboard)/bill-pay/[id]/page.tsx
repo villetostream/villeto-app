@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
+import { ExternalSupplierDetailsRequest } from "@/features/bill-pay/intake/ExternalSupplierDetailsRequest";
 import { InvoiceDocumentPanel } from "@/features/bill-pay/invoices/InvoiceDocumentPanel";
 import { BillPayInvoiceReviewActions } from "@/features/bill-pay/invoices/BillPayInvoiceReviewActions";
 import {
@@ -39,6 +40,7 @@ function RegularBillDetailsPage() {
   const invoiceData = invoiceResponse?.data;
   const isDraft = invoiceData?.status === "draft";
   const externalPayee = invoiceData?.externalPayee;
+  const legalEntityId = invoiceData?.legalEntity?.legalEntityId;
   const supplierBlocksSubmission = externalPayee?.canSubmitBill === false;
   const vendorName =
     externalPayee?.name || invoiceData?.vendor?.displayName || invoiceData?.vendor?.legalName || "N/A";
@@ -159,8 +161,16 @@ function RegularBillDetailsPage() {
       <div className="px-6 lg:px-8 max-w-[1440px] mx-auto w-full">
         {isDraft && supplierBlocksSubmission && (
           <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-            Draft only. This bill can be submitted after the external supplier is verified and approved.
+            Draft only. This bill can be submitted after the external supplier is manually confirmed by Finance.
           </p>
+        )}
+        {isDraft && externalPayee && legalEntityId && supplierBlocksSubmission && policies.billPay.canEditInvoice && (
+          <ExternalSupplierDetailsRequest
+            className="mb-4"
+            key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
+            legalEntityId={legalEntityId}
+            externalPayeeId={externalPayee.externalPayeeId}
+          />
         )}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(380px,0.9fr)] xl:items-start">
            

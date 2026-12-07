@@ -9,6 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
+import { ExternalSupplierDetailsRequest } from "../ExternalSupplierDetailsRequest";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { BillSupplierPicker } from "./BillSupplierPicker";
 import type { ManualBillEditorState } from "./useManualBillEditor";
@@ -18,6 +20,7 @@ export function ManualBillDetails({
 }: {
   editor: ManualBillEditorState;
 }) {
+  const { billPay } = useAuthorizationPolicies();
   const {
     invoiceId,
     workspaceEnabled,
@@ -163,8 +166,23 @@ export function ManualBillDetails({
             className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 sm:col-span-2"
           >
             Draft only. This bill can be submitted after the external supplier
-            is verified and approved.
+            is manually confirmed by Finance.
           </p>
+        )}
+
+        {externalPayee?.canSubmitBill === false && legalEntityId && billPay.canEditInvoice && (
+          <ExternalSupplierDetailsRequest
+            className="sm:col-span-2"
+            key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
+            legalEntityId={legalEntityId}
+            externalPayeeId={externalPayee.externalPayeeId}
+            onConfirmed={() => setVendorSelection((current) => ({
+              ...current,
+              externalPayee: current.externalPayee?.externalPayeeId === externalPayee.externalPayeeId
+                ? { ...current.externalPayee, status: "manually_confirmed", canSubmitBill: true, submissionBlockerCode: undefined }
+                : current.externalPayee,
+            }))}
+          />
         )}
 
         {eligibleVendors?.siteRequired && vendorId && (
