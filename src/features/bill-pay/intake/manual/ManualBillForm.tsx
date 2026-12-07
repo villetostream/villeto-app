@@ -32,9 +32,7 @@ export default function ManualBillForm({ invoiceId }: { invoiceId?: string }) {
     (draftQuery.isError ||
       !draft ||
       draft.status !== "draft" ||
-      draft.intake?.source !== "manual_entry" ||
-      draft.purchaseOrder ||
-      (draft.supportType && draft.supportType !== "non_po"))
+      draft.intake?.source !== "manual_entry")
   ) {
     return (
       <div className="p-8 text-sm text-[#68726d]">
@@ -71,6 +69,11 @@ function ManualBillEditor({
     externalPayee,
     eligibleVendors,
     vendorSiteId,
+    purchaseOrderId,
+    billType,
+    departmentId,
+    paymentTermsDays,
+    poLoading,
     invoiceNumber,
     invoiceDate,
     dueDate,
@@ -103,7 +106,17 @@ function ManualBillEditor({
   const isStep1Complete = Boolean(
     legalEntityId &&
       (selectedVendor || externalPayee) &&
-      (externalPayee || !eligibleVendors?.siteRequired || vendorSiteId) &&
+      (externalPayee ||
+        purchaseOrderId ||
+        !eligibleVendors?.siteRequired ||
+        vendorSiteId) &&
+      billType &&
+      departmentId &&
+      paymentTermsDays != null &&
+      Number.isInteger(paymentTermsDays) &&
+      paymentTermsDays >= 0 &&
+      paymentTermsDays <= 3650 &&
+      !poLoading &&
       invoiceNumber.trim() &&
       invoiceDate &&
       (!dueDate || dueDate >= invoiceDate),
@@ -117,7 +130,11 @@ function ManualBillEditor({
         Number.isFinite(item.quantity) &&
         item.quantity > 0 &&
         Number.isFinite(item.unitPrice) &&
-        (item.unitPrice ?? 0) > 0,
+        (item.unitPrice ?? 0) > 0 &&
+        (!purchaseOrderId ||
+          (Boolean(item.purchaseOrderLineItemId) &&
+            (item.remainingQuantity == null ||
+              item.quantity <= item.remainingQuantity))),
     );
 
   function canAccessStep(target: 1 | 2 | 3): boolean {

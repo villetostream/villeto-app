@@ -1,5 +1,6 @@
 "use client";
 
+import { BillCaptureFields } from "./BillCaptureFields";
 import { ShieldAlert } from "lucide-react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -171,6 +172,8 @@ export function ManualBillDetails({
           )}
         </div>
 
+        <BillCaptureFields editor={editor} />
+
         {/* Draft-only notice & inline external supplier link/review controls */}
         {externalPayee?.canSubmitBill === false && (
           <div
@@ -180,7 +183,8 @@ export function ManualBillDetails({
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div className="space-y-0.5">
               <p className="font-bold text-amber-950">
-                Draft Only — Bill Submission Blocked Pending Finance Confirmation
+                Draft Only — Bill Submission Blocked Pending Finance
+                Confirmation
               </p>
               <p className="leading-relaxed text-amber-900">
                 You can capture and save this bill as a <strong>Draft</strong>,
@@ -219,70 +223,40 @@ export function ManualBillDetails({
             />
           )}
 
-        {/* Procurement Backing Type (UI-aligned with demo; non-PO active until backend backing types are enabled) */}
-        <div className="space-y-1.5">
-          <label className="text-[12px] font-semibold text-[#10231d]">
-            Procurement Backing
-          </label>
-          <Select value="non_po" onValueChange={() => undefined}>
-            <SelectTrigger className="h-10 w-full rounded-[10px] border-black/[0.08] bg-white text-[13px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="rounded-[10px]">
-              <SelectItem value="non_po" className="text-[13px]">
-                Standalone (Non-PO)
-              </SelectItem>
-              {!externalPayee && (
-                <SelectItem
-                  value="po_backed"
-                  disabled
-                  className="text-[13px]"
-                >
-                  Match Approved Purchase Order (Coming Soon)
-                </SelectItem>
-              )}
-              {externalPayee && (
-                <SelectItem
-                  value="internal_purchase_approval"
-                  disabled
-                  className="text-[13px]"
-                >
-                  Link Internal Purchase Approval (Coming Soon)
-                </SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </div>
-
         {/* Vendor Site (when siteRequired for network vendor) */}
-        {eligibleVendors?.siteRequired && vendorId && (
-          <div className="space-y-1.5">
-            <label className="text-[12px] font-semibold text-[#10231d]">
-              Vendor Invoicing Site <span className="text-[#d33d44]">*</span>
-            </label>
-            <Select
-              value={vendorSiteId}
-              onValueChange={(nextSiteId) =>
-                setVendorSelection((current) => ({
-                  ...current,
-                  entityId: legalEntityId,
-                  vendorSiteId: nextSiteId,
-                }))
-              }
-            >
-              <SelectTrigger className="h-10 rounded-[10px] border-black/[0.08] bg-white text-[13px]">
-                <SelectValue placeholder="Select an invoicing site" />
-              </SelectTrigger>
-              <SelectContent className="rounded-[10px]">
-                {selectedVendor?.sites.map((site) => (
-                  <SelectItem key={site.vendorSiteId} value={site.vendorSiteId}>
-                    {site.name || site.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+        {eligibleVendors?.siteRequired &&
+          vendorId &&
+          !editor.purchaseOrderId && (
+            <div className="space-y-1.5">
+              <label className="text-[12px] font-semibold text-[#10231d]">
+                Vendor Invoicing Site <span className="text-[#d33d44]">*</span>
+              </label>
+              <Select
+                value={vendorSiteId}
+                onValueChange={(nextSiteId) =>
+                  setVendorSelection((current) => ({
+                    ...current,
+                    entityId: legalEntityId,
+                    vendorSiteId: nextSiteId,
+                  }))
+                }
+              >
+                <SelectTrigger className="h-10 rounded-[10px] border-black/[0.08] bg-white text-[13px]">
+                  <SelectValue placeholder="Select an invoicing site" />
+                </SelectTrigger>
+                <SelectContent className="rounded-[10px]">
+                  {selectedVendor?.sites.map((site) => (
+                    <SelectItem
+                      key={site.vendorSiteId}
+                      value={site.vendorSiteId}
+                    >
+                      {site.name || site.code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
         {/* Reason for No Purchase Order (External Suppliers) */}
         {externalPayee && (
@@ -334,8 +308,7 @@ export function ManualBillDetails({
 
         <div className="space-y-1.5">
           <label className="text-[12px] font-semibold text-[#10231d]">
-            Due Date{" "}
-            <span className="font-normal text-[#84908a]">(Optional)</span>
+            Due Date
           </label>
           <DatePicker
             date={dueDate}
@@ -343,6 +316,20 @@ export function ManualBillDetails({
             placeholder="Select due date"
             className="rounded-[10px] border-black/[0.08] text-[13px]"
           />
+          <p className="text-xs text-[#68726d]">
+            {editor.dueDateOverridden
+              ? "Due date manually overridden."
+              : "Calculated from invoice date and payment terms. You can change it."}
+          </p>
+          {editor.dueDateOverridden && (
+            <button
+              type="button"
+              onClick={() => setDueDate(undefined)}
+              className="text-xs text-[#087f70] underline"
+            >
+              Use calculated due date
+            </button>
+          )}
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">

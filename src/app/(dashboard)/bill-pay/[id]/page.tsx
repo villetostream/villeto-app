@@ -1,5 +1,7 @@
 "use client";
 
+import { BILL_TYPES } from "@/features/bill-pay/intake/manual/bill-details";
+
 import { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -9,6 +11,7 @@ import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { ExternalSupplierDetailsRequest } from "@/features/bill-pay/intake/ExternalSupplierDetailsRequest";
+import { requiresInvoiceDocument } from "@/features/bill-pay/invoices/invoice-document-requirement";
 import { InvoiceDocumentPanel } from "@/features/bill-pay/invoices/InvoiceDocumentPanel";
 import { BillPayInvoiceReviewActions } from "@/features/bill-pay/invoices/BillPayInvoiceReviewActions";
 import {
@@ -45,6 +48,7 @@ function RegularBillDetailsPage() {
   const vendorName =
     externalPayee?.name || invoiceData?.vendor?.displayName || invoiceData?.vendor?.legalName || "N/A";
   const isManualDraft = isDraft && invoiceData?.intake?.source === "manual_entry";
+  const invoiceDocumentRequired = requiresInvoiceDocument(invoiceData);
   const hasInvoiceDocument = invoiceData?.intake?.documents?.some(
     (document) =>
       document.documentType === "invoice" &&
@@ -140,13 +144,13 @@ function RegularBillDetailsPage() {
           </div>
           
           <div className="flex items-center gap-3">
-             {isDraft && invoiceData?.intake?.source === "manual_entry" && !invoiceData.purchaseOrder && policies.billPay.canEditInvoice && (
+             {isDraft && invoiceData?.intake?.source === "manual_entry" && policies.billPay.canEditInvoice && (
                 <Button variant="outline" onClick={() => router.push(`/bill-pay/${id}/edit`)} className="h-10 rounded-[8px] font-semibold text-[13px] px-6">
                    Edit Draft
                 </Button>
              )}
              {isDraft && invoiceData?.intake?.invoiceIntakeId && policies.billPay.canEditInvoice && (
-                <Button onClick={() => void submitForReview()} disabled={submitIntake.isPending || supplierBlocksSubmission || (isManualDraft && !hasInvoiceDocument)} className="bg-[#087f70] hover:bg-[#076b5e] text-white h-10 rounded-[8px] font-semibold text-[13px] px-6">
+                <Button onClick={() => void submitForReview()} disabled={submitIntake.isPending || supplierBlocksSubmission || (invoiceDocumentRequired && !hasInvoiceDocument)} className="bg-[#087f70] hover:bg-[#076b5e] text-white h-10 rounded-[8px] font-semibold text-[13px] px-6">
                    {submitIntake.isPending ? "Submitting..." : "Submit for review"}
                 </Button>
              )}
@@ -238,6 +242,18 @@ function RegularBillDetailsPage() {
                           </div>
                        </div>
                        
+                       <div className="min-w-0">
+                          <p className="text-[12px] font-medium text-[#68726d] mb-1.5">Bill type</p>
+                          <p className="text-[13px] font-bold text-[#10231d]">{BILL_TYPES.find(([value]) => value === invoiceData.billType)?.[1] || "—"}</p>
+                       </div>
+                       <div className="min-w-0">
+                          <p className="text-[12px] font-medium text-[#68726d] mb-1.5">Department</p>
+                          <p className="text-[13px] font-bold text-[#10231d]">{invoiceData.department?.name || "—"}</p>
+                       </div>
+                       <div className="min-w-0">
+                          <p className="text-[12px] font-medium text-[#68726d] mb-1.5">Classification</p>
+                          <p className="text-[13px] font-bold text-[#10231d]">{relatedPoId ? "PO-backed" : "Non-PO"}</p>
+                       </div>
                        {/* Row 2: Dates and Legal Entity */}
                        <div className="min-w-0">
                           <p className="text-[12px] font-medium text-[#68726d] mb-1.5">Invoice Date</p>
@@ -342,6 +358,7 @@ function RegularBillDetailsPage() {
                 intake={invoiceData.intake}
                 invoiceId={id}
                 isDraft={isDraft}
+                documentRequired={invoiceDocumentRequired}
                 canAttach={!!isManualDraft && (policies.billPay.canCreateInvoice || policies.billPay.canEditInvoice)}
               />
               <Card className="rounded-[14px] shadow-sm border-black/[0.08] overflow-hidden">

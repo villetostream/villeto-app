@@ -1,12 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import {
-  Building2,
-  CheckCircle2,
-  Landmark,
-  ShieldAlert,
-} from "lucide-react";
+import { Building2, CheckCircle2, Landmark, ShieldAlert } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -253,7 +248,9 @@ export function ManualBillPaymentStep({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
           <span className="text-[12px] text-[#68726d]">
             {lineItems.length} line item{lineItems.length === 1 ? "" : "s"} ·
-            Standalone (Non-PO)
+            {editor.purchaseOrderId
+              ? `PO-backed · ${editor.selectedPo?.poNumber || "Linked PO"}`
+              : "Standalone (Non-PO)"}
           </span>
           <span className="text-[15px] font-bold text-[#087f70]">
             {currency}{" "}

@@ -22,6 +22,13 @@ import type {
 import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { prepareManualBillSave } from "./save";
+import { calculateBillDueDate, sameBillDate } from "./bill-details";
+import {
+  useBillDepartments,
+  useBillPurchaseOrders,
+  useLoadBillPurchaseOrder,
+  type BillPurchaseOrder,
+} from "./queries";
 import { loadedLineItems, type EditableBillLineItem } from "./types";
 
 export function useManualBillEditor(
@@ -32,7 +39,7 @@ export function useManualBillEditor(
   const [selectedEntityId, setSelectedEntityId] = useState(
     draft?.legalEntity?.legalEntityId || "",
   );
-  const [vendorSelection, setVendorSelection] = useState<{
+  const [vendorSelection, setRawVendorSelection] = useState<{
     entityId: string;
     vendorId: string;
     vendorSiteId: string;
@@ -51,12 +58,73 @@ export function useManualBillEditor(
   const [invoiceDate, setInvoiceDate] = useState<Date | undefined>(
     draft?.invoiceDate ? parseISO(draft.invoiceDate.slice(0, 10)) : undefined,
   );
-  const [dueDate, setDueDate] = useState<Date | undefined>(
-    draft?.dueDate ? parseISO(draft.dueDate.slice(0, 10)) : undefined,
+  const [dueDateOverride, setDueDateOverride] = useState<Date | undefined>(
+    draft?.dueDate &&
+      !sameBillDate(
+        parseISO(draft.dueDate.slice(0, 10)),
+        calculateBillDueDate(
+          draft.invoiceDate
+            ? parseISO(draft.invoiceDate.slice(0, 10))
+            : undefined,
+          draft.paymentTerms?.days,
+        ),
+      )
+      ? parseISO(draft.dueDate.slice(0, 10))
+      : undefined,
   );
   const [lineItems, setLineItems] = useState<EditableBillLineItem[]>(() =>
     loadedLineItems(draft),
   );
+  const [billType, setBillType] = useState(draft?.billType || "");
+  const [departmentId, setDepartmentId] = useState(
+    draft?.departmentId ||
+      draft?.lineItems?.[0]?.department?.departmentId ||
+      "",
+  );
+  const [manualTermsDays, setManualTermsDays] = useState<number | undefined>(
+    draft?.paymentTerms?.days ?? undefined,
+  );
+  const [poSelection, setPoSelection] = useState<{
+    entityId: string;
+    vendorId: string;
+    order: BillPurchaseOrder;
+  } | null>(() =>
+    draft?.purchaseOrder
+      ? {
+          entityId: draft.legalEntity?.legalEntityId || "",
+          vendorId: draft.vendor?.vendorId || "",
+          order: {
+            ...draft.purchaseOrder,
+            currency: draft.currency,
+            paymentTerms: draft.paymentTerms || {},
+            lineItems: [],
+          },
+        }
+      : null,
+  );
+  const [poSearch, setPoSearch] = useState("");
+  const [poPage, setPoPage] = useState(1);
+  const poRequest = useRef(0);
+  const loadPo = useLoadBillPurchaseOrder();
+  const setVendorSelection: typeof setRawVendorSelection = (action) => {
+    const next =
+      typeof action === "function" ? action(vendorSelection) : action;
+    if (
+      next.entityId !== vendorSelection.entityId ||
+      next.vendorId !== vendorSelection.vendorId ||
+      next.externalPayee?.externalPayeeId !==
+        vendorSelection.externalPayee?.externalPayeeId
+    ) {
+      poRequest.current += 1;
+      setPoSelection(null);
+      setLineItems([]);
+      setPoPage(1);
+      setPoSearch("");
+      setManualTermsDays(undefined);
+      setDueDateOverride(undefined);
+    }
+    setRawVendorSelection(next);
+  };
   const [saved, setSaved] = useState(false);
   const submissionKey = useRef<{ signature: string; key: string } | null>(null);
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
@@ -108,6 +176,73 @@ export function useManualBillEditor(
     (vendor) => vendor.vendorId === vendorId,
   );
 
+  const selectedPo =
+    poSelection?.entityId === legalEntityId &&
+    poSelection.vendorId === vendorId &&
+    !externalPayee
+      ? poSelection.order
+      : null;
+  const purchaseOrderId = selectedPo?.purchaseOrderId;
+  const purchaseOrders = useBillPurchaseOrders(
+    legalEntityId,
+    vendorId,
+    poSearch,
+    poPage,
+  );
+  const departments = useBillDepartments(legalEntityId);
+  const paymentTermsDays = selectedPo?.paymentTerms.days ?? manualTermsDays;
+  const paymentTermsName =
+    selectedPo?.paymentTerms.days != null
+      ? selectedPo.paymentTerms.name ||
+        selectedPo.paymentTerms.code ||
+        `Net ${paymentTermsDays}`
+      : paymentTermsDays === 0
+        ? "Due on receipt"
+        : paymentTermsDays != null
+          ? `Net ${paymentTermsDays}`
+          : "";
+  const calculatedDueDate = calculateBillDueDate(invoiceDate, paymentTermsDays);
+  const dueDate = dueDateOverride ?? calculatedDueDate;
+  const setDueDate = (date: Date | undefined) => setDueDateOverride(date);
+  const selectPurchaseOrder = async (id: string) => {
+    const request = ++poRequest.current;
+    if (!id || id === "non_po") {
+      setPoSelection(null);
+      setLineItems([]);
+      return;
+    }
+    try {
+      const order = await loadPo.mutateAsync({
+        legalEntityId,
+        vendorId,
+        purchaseOrderId: id,
+        vendorInvoiceId: invoiceId,
+      });
+      if (request !== poRequest.current) return;
+      setPoSelection({ entityId: legalEntityId, vendorId, order });
+      setLineItems(
+        order.lineItems.map((line) => ({
+          description: line.name,
+          detail: line.description || undefined,
+          quantity: Number(line.remainingQuantity),
+          remainingQuantity: Number(line.remainingQuantity),
+          unitPrice: Number(line.unitPrice),
+          taxPerUnit: line.taxRate * Number(line.unitPrice),
+          taxAmount: (
+            line.taxRate *
+            Number(line.unitPrice) *
+            Number(line.remainingQuantity)
+          ).toFixed(4),
+          categoryId: line.categoryId || undefined,
+          purchaseOrderLineItemId: line.purchaseOrderLineItemId,
+        })),
+      );
+    } catch (error) {
+      if (request === poRequest.current)
+        toast.error(getApiErrorMessage(error, "Could not load PO lines."));
+    }
+  };
+
   const [initialSignature] = useState(() =>
     draft
       ? JSON.stringify({
@@ -116,6 +251,13 @@ export function useManualBillEditor(
           vendorSiteId: draft.vendorSiteId || "",
           externalPayeeId: draft.externalPayee?.externalPayeeId || "",
           nonPoReason: draft.nonPoReason || "",
+          purchaseOrderId: draft.purchaseOrder?.purchaseOrderId || "",
+          billType: draft.billType || "",
+          departmentId:
+            draft.departmentId ||
+            draft.lineItems?.[0]?.department?.departmentId ||
+            "",
+          paymentTermsDays: draft.paymentTerms?.days ?? null,
           invoiceNumber: draft.invoiceNumber,
           description: draft.notes || "",
           invoiceDate: draft.invoiceDate?.slice(0, 10) || null,
@@ -130,6 +272,10 @@ export function useManualBillEditor(
     vendorSiteId,
     externalPayeeId: externalPayee?.externalPayeeId || "",
     nonPoReason,
+    purchaseOrderId: purchaseOrderId || "",
+    billType,
+    departmentId,
+    paymentTermsDays: paymentTermsDays ?? null,
     invoiceNumber,
     description,
     invoiceDate: invoiceDate ? format(invoiceDate, "yyyy-MM-dd") : null,
@@ -142,6 +288,9 @@ export function useManualBillEditor(
         ? draft?.legalEntity?.legalEntityId === legalEntityId &&
           currentSignature !== initialSignature
         : !!(
+            billType ||
+            departmentId ||
+            paymentTermsDays != null ||
             vendorId ||
             externalPayee ||
             nonPoReason ||
@@ -161,6 +310,11 @@ export function useManualBillEditor(
       vendorSelected: Boolean(selectedVendor),
       externalPayeeId: externalPayee?.externalPayeeId,
       nonPoReason,
+      purchaseOrderId,
+      billType,
+      departmentId,
+      paymentTermsName,
+      paymentTermsDays,
       vendorSiteId,
       siteRequired: Boolean(eligibleVendors?.siteRequired),
       invoiceNumber,
@@ -226,7 +380,15 @@ export function useManualBillEditor(
   ) => {
     setLineItems((items) =>
       items.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, ...changes } : item,
+        itemIndex === index
+          ? {
+              ...item,
+              ...changes,
+              ...(changes.quantity != null && item.taxPerUnit != null
+                ? { taxAmount: (changes.quantity * item.taxPerUnit).toFixed(4) }
+                : {}),
+            }
+          : item,
       ),
     );
   };
@@ -237,6 +399,25 @@ export function useManualBillEditor(
   );
 
   return {
+    purchaseOrderId,
+    selectedPo,
+    selectPurchaseOrder,
+    purchaseOrders,
+    poSearch,
+    setPoSearch,
+    poPage,
+    setPoPage,
+    poLoading: loadPo.isPending,
+    billType,
+    setBillType,
+    departmentId,
+    setDepartmentId,
+    departments,
+    paymentTermsDays,
+    paymentTermsName,
+    setManualTermsDays,
+    calculatedDueDate,
+    dueDateOverridden: Boolean(dueDateOverride),
     invoiceId,
     draft,
     selectedEntityId,
@@ -276,7 +457,7 @@ export function useManualBillEditor(
     addLineItem,
     updateLineItem,
     handleSubmit,
-    isSaving: saveDraft.isPending || updateDraft.isPending,
+    isSaving: saveDraft.isPending || updateDraft.isPending || loadPo.isPending,
     cancel: () =>
       router.push(invoiceId ? "/bill-pay/" + invoiceId : "/bill-pay"),
   };

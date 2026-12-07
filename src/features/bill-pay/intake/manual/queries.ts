@@ -1,3 +1,4 @@
+import type { PaginatedResult } from "../../shared/types";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
@@ -47,6 +48,11 @@ export interface ManualBillDraftInput {
   externalPayeeId?: string;
   nonPoReason?: string;
   vendorSiteId?: string;
+  purchaseOrderId?: string | null;
+  billType?: string;
+  departmentId?: string;
+  paymentTermsName?: string;
+  paymentTermsDays?: number;
   invoiceNumber: string;
   invoiceDate: string;
   dueDate?: string;
@@ -64,6 +70,7 @@ export interface ManualBillDraftInput {
     taxAmount?: string;
     categoryId?: string;
     departmentId?: string;
+    purchaseOrderLineItemId?: string;
   }>;
   idempotencyKey: string;
 }
@@ -192,5 +199,102 @@ export function useUpdateManualBillDraft() {
       });
       invalidateInvoiceLists(client);
     },
+  });
+}
+
+export interface BillPurchaseOrderSummary {
+  purchaseOrderId: string;
+  poNumber: string;
+  currency: string;
+  status?: string;
+}
+export interface BillPurchaseOrder extends BillPurchaseOrderSummary {
+  paymentTerms: {
+    code?: string | null;
+    name?: string | null;
+    days?: number | null;
+  };
+  lineItems: Array<{
+    purchaseOrderLineItemId: string;
+    name: string;
+    description?: string | null;
+    quantity: string;
+    remainingQuantity: string;
+    unitPrice: string;
+    taxAmount: string;
+    taxRate: number;
+    categoryId?: string | null;
+  }>;
+}
+export function useBillPurchaseOrders(
+  legalEntityId: string,
+  vendorId: string,
+  search: string,
+  page: number,
+) {
+  const axios = useAxios();
+  return useQuery({
+    queryKey: workspaceQueryKey([
+      "bill-pay",
+      "eligible-purchase-orders",
+      legalEntityId,
+      vendorId,
+      search,
+      page,
+    ]),
+    queryFn: async ({ signal }) =>
+      unwrap<PaginatedResult<BillPurchaseOrderSummary>>(
+        (
+          await axios.get("/bill-pay/eligible-invoice-purchase-orders", {
+            params: { legalEntityId, vendorId, search, page, limit: 20 },
+            signal,
+          })
+        ).data,
+      ),
+    enabled: Boolean(legalEntityId && legalEntityId !== "all" && vendorId),
+  });
+}
+export function useBillDepartments(legalEntityId: string) {
+  const axios = useAxios();
+  return useQuery({
+    queryKey: workspaceQueryKey([
+      "bill-pay",
+      "invoice-departments",
+      legalEntityId,
+    ]),
+    queryFn: async ({ signal }) =>
+      unwrap<Array<{ departmentId: string; name: string }>>(
+        (
+          await axios.get("/bill-pay/invoice-departments", {
+            params: { legalEntityId },
+            signal,
+          })
+        ).data,
+      ),
+    enabled: Boolean(legalEntityId && legalEntityId !== "all"),
+  });
+}
+export function useLoadBillPurchaseOrder() {
+  const axios = useAxios();
+  return useMutation({
+    mutationFn: async ({
+      legalEntityId,
+      vendorId,
+      purchaseOrderId,
+      vendorInvoiceId,
+    }: {
+      legalEntityId: string;
+      vendorId: string;
+      purchaseOrderId: string;
+      vendorInvoiceId?: string;
+    }) =>
+      unwrap<BillPurchaseOrder>(
+        (
+          await axios.get(
+            `/bill-pay/eligible-invoice-purchase-orders/${purchaseOrderId}`,
+            { params: { legalEntityId, vendorId, vendorInvoiceId } },
+          )
+        ).data,
+      ),
   });
 }

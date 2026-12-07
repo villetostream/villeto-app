@@ -52,7 +52,8 @@ function formatMoney(currency: string, amount: number): string {
 }
 
 export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
-  const { lineItems, setLineItems, currency, lineSubtotal } = editor;
+  const { lineItems, setLineItems, updateLineItem, currency, lineSubtotal } =
+    editor;
 
   const [showStageModal, setShowStageModal] = useState(false);
   const [stagedItems, setStagedItems] = useState<EditableBillLineItem[]>([]);
@@ -69,7 +70,10 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
   const totals = lineItems.reduce(
     (acc, item) => {
       const sub = item.quantity * (item.unitPrice || 0);
-      const vat = Math.round((sub * (item.uiVatRate || 0)) / 100);
+      const vat =
+        item.taxAmount != null
+          ? Number(item.taxAmount)
+          : Math.round((sub * (item.uiVatRate || 0)) / 100);
       const wht = Math.round((sub * (item.uiWhtRate || 0)) / 100);
       acc.subtotal += sub;
       acc.vat += vat;
@@ -90,7 +94,13 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
   function handleStageItem() {
     const qty = Number(itemQty);
     const price = Number(itemUnitPrice);
-    if (!itemDesc.trim() || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
+    if (
+      !itemDesc.trim() ||
+      !Number.isFinite(qty) ||
+      qty <= 0 ||
+      !Number.isFinite(price) ||
+      price <= 0
+    ) {
       toast.error("Enter item description, quantity > 0, and unit price > 0.");
       return;
     }
@@ -150,6 +160,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
           type="button"
           size="sm"
           variant="outline"
+          disabled={Boolean(editor.purchaseOrderId)}
           onClick={() => setShowStageModal(true)}
           className="h-9 gap-1.5 rounded-[10px] border-[#087f70]/40 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
         >
@@ -158,20 +169,30 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
         </Button>
       </div>
 
+      {editor.purchaseOrderId && (
+        <p className="text-[12px] text-[#68726d]">
+          Reduce quantities or remove items for partial billing. PO source lines
+          and issued prices are retained.
+        </p>
+      )}
       {/* Empty State or Line Items Table */}
       {lineItems.length === 0 ? (
         <div className="space-y-2.5 rounded-[12px] border border-dashed border-black/[0.12] bg-[#f9faf9] px-6 py-11 text-center">
           <FileText className="mx-auto h-8 w-8 text-[#c2ccc8]" />
           <p className="text-[13px] font-semibold text-[#10231d]">
-            No line items added yet
+            {editor.purchaseOrderId
+              ? "No billable PO items selected"
+              : "No line items added yet"}
           </p>
           <p className="mx-auto max-w-sm text-[12px] text-[#68726d]">
-            Use the staged line-item drawer to add items with quantity, unit
-            price, and tax preview.
+            {editor.purchaseOrderId
+              ? "Return to Billing Information to reload the PO lines or select another PO."
+              : "Use the staged line-item drawer to add items with quantity, unit price, and tax preview."}
           </p>
           <Button
             type="button"
             size="sm"
+            disabled={Boolean(editor.purchaseOrderId)}
             onClick={() => setShowStageModal(true)}
             className="mt-1 h-9 gap-1.5 rounded-[10px] bg-[#087f70] px-4 text-[12px] font-semibold text-white hover:bg-[#076b5e]"
           >
@@ -206,14 +227,42 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                       </p>
                     </td>
                     <td className="px-3.5 py-3 text-[#10231d]">
-                      {item.quantity} {item.uiUnitOfMeasure || "unit"}
+                      {editor.purchaseOrderId ? (
+                        <div className="space-y-1">
+                          <Input
+                            aria-label={`Quantity for ${item.description}`}
+                            type="number"
+                            min="0"
+                            max={item.remainingQuantity}
+                            step="any"
+                            value={item.quantity || ""}
+                            onChange={(event) =>
+                              updateLineItem(index, {
+                                quantity: Number(event.target.value),
+                              })
+                            }
+                            className="h-9 w-24 rounded-[10px] text-[12px]"
+                          />
+                          {item.remainingQuantity != null && (
+                            <p className="text-[11px] text-[#68726d]">
+                              Available: {item.remainingQuantity}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {item.quantity} {item.uiUnitOfMeasure || "unit"}
+                        </>
+                      )}
                     </td>
                     <td className="px-3.5 py-3 text-right font-mono text-[#10231d]">
                       {formatMoney(currency, item.unitPrice || 0)}
                     </td>
                     <td className="px-3.5 py-3 text-right text-[11px]">
                       <span className="block text-emerald-700">
-                        +{item.uiVatRate ?? 0}% VAT
+                        {item.taxAmount != null
+                          ? `+${formatMoney(currency, Number(item.taxAmount))} tax`
+                          : `+${item.uiVatRate ?? 0}% VAT`}
                       </span>
                       <span className="block text-amber-700">
                         -{item.uiWhtRate ?? 0}% WHT
