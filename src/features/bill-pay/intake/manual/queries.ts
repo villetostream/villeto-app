@@ -1,9 +1,13 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
-import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
-import type { PaginatedResult } from "../../shared/types";
 import { invalidateInvoiceLists, unwrap } from "../../shared/query-utils";
+
+export {
+  useCreateExternalPayee,
+  useExternalPayees,
+  type ExternalPayeeOption,
+} from "../../external-payees/queries";
 
 export interface EligibleInvoiceVendor {
   vendorId: string;
@@ -28,63 +32,12 @@ export function useEligibleInvoiceVendors(legalEntityId: string) {
       unwrap<EligibleInvoiceVendorsResult>(
         (
           await axios.get("/bill-pay/eligible-invoice-vendors", {
+            headers: { "X-Villeto-Legal-Entity": legalEntityId },
             params: { legalEntityId },
           })
         ).data,
       ),
     enabled: Boolean(legalEntityId && legalEntityId !== "all"),
-  });
-}
-
-export interface ExternalPayeeOption extends ExternalPayeeBillSummary {
-  contactEmail: string;
-  category: string;
-}
-
-export function useExternalPayees(
-  legalEntityId: string,
-  search: string,
-  enabled: boolean,
-) {
-  const axios = useAxios();
-  return useQuery({
-    queryKey: workspaceQueryKey([
-      "bill-pay",
-      "external-payees",
-      legalEntityId,
-      search,
-    ]),
-    queryFn: async ({ signal }) =>
-      unwrap<PaginatedResult<ExternalPayeeOption>>(
-        (
-          await axios.get("/bill-pay/external-payees", {
-            params: { legalEntityId, search: search || undefined, limit: 25 },
-            signal,
-          })
-        ).data,
-      ),
-    enabled: enabled && Boolean(legalEntityId) && legalEntityId !== "all",
-  });
-}
-
-export function useCreateExternalPayee() {
-  const axios = useAxios();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: {
-      legalEntityId: string;
-      name: string;
-      contactEmail: string;
-      category: string;
-      taxId?: string;
-    }) =>
-      unwrap<ExternalPayeeOption>(
-        (await axios.post("/bill-pay/external-payees", input)).data,
-      ),
-    onSuccess: () =>
-      client.invalidateQueries({
-        queryKey: workspaceQueryKey(["bill-pay", "external-payees"]),
-      }),
   });
 }
 

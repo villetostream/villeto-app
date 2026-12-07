@@ -170,6 +170,7 @@ function RegularBillDetailsPage() {
             key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
             legalEntityId={legalEntityId}
             externalPayeeId={externalPayee.externalPayeeId}
+            supplierName={externalPayee.name}
           />
         )}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(380px,0.9fr)] xl:items-start">

@@ -1,91 +1,248 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
+import {
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Mail,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { workspaceQueryKey } from "@/features/entity-workspace/store";
-import { useAxios } from "@/hooks/useAxios";
+import { cn } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/types/api-error";
-import { unwrap } from "../shared/query-utils";
+import {
+  useExternalSupplierInvitation,
+  useReviewExternalSupplierBankDetails,
+  useSendExternalSupplierInvitation,
+  type ExternalSupplierBankReview,
+} from "../external-payees/queries";
+import { ExternalSupplierReviewDialog } from "../external-payees/ExternalSupplierReviewDialog";
 
-type InvitationStatus =
-  | { enabled: boolean; status: "not_requested" }
-  | { enabled: boolean; status: "sent" | "expired"; expiresAt: string }
-  | { enabled: boolean; status: "submitted" | "manually_confirmed"; maskedIdentifier: string | null };
-type BankReview = { destinationId: string; supplierName: string; bankName: string; accountHolderName: string; accountNumber: string };
+interface ExternalSupplierDetailsRequestProps {
+  externalPayeeId: string;
+  legalEntityId: string;
+  supplierName?: string;
+  className?: string;
+  onConfirmed?: () => void;
+}
 
-export function ExternalSupplierDetailsRequest({ externalPayeeId, legalEntityId, className = "", onConfirmed }: {
-  externalPayeeId: string; legalEntityId: string; className?: string; onConfirmed?: () => void;
-}) {
-  const axios = useAxios();
-  const client = useQueryClient();
-  const [review, setReview] = useState<BankReview | null>(null);
-  const [loadingReview, setLoadingReview] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [method, setMethod] = useState("");
-  const [note, setNote] = useState("");
-  const path = `/bill-pay/external-payees/${externalPayeeId}`;
-  const queryKey = workspaceQueryKey(["bill-pay", "external-supplier-details", legalEntityId, externalPayeeId]);
-  const invitation = useQuery<InvitationStatus>({
-    queryKey,
-    refetchOnWindowFocus: "always",
-    refetchInterval: (query) => query.state.data?.status === "sent" ? 15_000 : false,
-    queryFn: async ({ signal }) => unwrap<InvitationStatus>((await axios.get(`${path}/details-invitations`, { params: { legalEntityId }, signal, _skipErrorToast: true })).data),
-  });
-  const send = useMutation({
-    mutationFn: async () => { await axios.post(`${path}/details-invitations`, { legalEntityId }, { _skipErrorToast: true }); },
-    onSuccess: () => toast.success("Supplier details link emailed."),
-    onError: (error) => toast.error(getApiErrorMessage(error, "Could not email the supplier details link.")),
-    onSettled: () => client.invalidateQueries({ queryKey }),
-  });
-  const closeReview = () => { setReview(null); setMethod(""); setNote(""); };
-  const loadReview = async () => {
-    setLoadingReview(true);
-    try {
-      const response = await axios.post(`${path}/bank-details/review`, { legalEntityId }, { _skipErrorToast: true });
-      setReview(unwrap<BankReview>(response.data));
-    } catch (error) { toast.error(getApiErrorMessage(error, "Could not load supplier bank details.")); }
-    finally { setLoadingReview(false); }
-  };
-  const confirm = async () => {
-    if (!review || !method) return;
-    setConfirming(true);
-    try {
-      await axios.post(`${path}/manual-confirmation`, { legalEntityId, destinationId: review.destinationId, confirmationMethod: method, note: note.trim() || undefined }, { _skipErrorToast: true });
-      closeReview();
-      onConfirmed?.();
-      await client.invalidateQueries({ queryKey: workspaceQueryKey(["bill-pay"]) });
-      toast.success("Supplier manually confirmed. Bills can now be submitted for review.");
-    } catch (error) { toast.error(getApiErrorMessage(error, "Could not confirm supplier details.")); }
-    finally { setConfirming(false); }
-  };
+function formatExpiryTimestamp(raw?: string): string {
+  if (!raw) return "";
+  const parsed = parseISO(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  return format(parsed, "dd MMM yyyy, h:mm a");
+}
+
+export function ExternalSupplierDetailsRequest({
+  externalPayeeId,
+  legalEntityId,
+  supplierName,
+  className,
+  onConfirmed,
+}: ExternalSupplierDetailsRequestProps) {
+  const [review, setReview] = useState<ExternalSupplierBankReview | null>(null);
+
+  const invitation = useExternalSupplierInvitation(
+    legalEntityId,
+    externalPayeeId,
+  );
+  const sendMutation = useSendExternalSupplierInvitation();
+  const reviewMutation = useReviewExternalSupplierBankDetails();
 
   const details = invitation.data;
-  if (!details || (!details.enabled && details.status !== "submitted" && details.status !== "manually_confirmed")) return null;
-  const submitted = details.status === "submitted";
-  const confirmed = details.status === "manually_confirmed";
-  const message = submitted
-    ? `Bank details received${details.maskedIdentifier ? ` (${details.maskedIdentifier})` : ""}. Awaiting Finance confirmation.`
-    : confirmed ? "Supplier bank details manually confirmed."
-    : details.status === "sent" ? `Invitation sent. The link expires ${new Date(details.expiresAt).toLocaleString()}.`
-    : details.status === "expired" ? "The supplier details link expired."
-    : "Email the supplier a secure link to provide their bank details.";
+
+  if (
+    !details ||
+    (!details.enabled &&
+      details.status !== "submitted" &&
+      details.status !== "manually_confirmed")
+  ) {
+    return null;
+  }
+
+  const isSubmitted = details.status === "submitted";
+  const isConfirmed = details.status === "manually_confirmed";
+  const isExpired = details.status === "expired";
+  const isSent = details.status === "sent";
+
+  async function handleSendLink() {
+    try {
+      await sendMutation.mutateAsync({ legalEntityId, externalPayeeId });
+      toast.success("Secure 72-hour supplier details link emailed.");
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Could not email the supplier details link."),
+      );
+    }
+  }
+
+  async function handleOpenReview() {
+    try {
+      const data = await reviewMutation.mutateAsync({
+        legalEntityId,
+        externalPayeeId,
+      });
+      setReview(data);
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Could not load supplier bank details."),
+      );
+    }
+  }
+
+  const statusConfig = isConfirmed
+    ? {
+        badge: "Confirmed by Finance",
+        badgeClass: "bg-[#e7f6f2] text-[#087f70]",
+        containerClass: "border-[#c8ece4] bg-[#f0faf8]/70",
+        icon: CheckCircle2,
+        iconClass: "text-[#087f70]",
+        message: `Bank details${
+          details.maskedIdentifier ? ` (${details.maskedIdentifier})` : ""
+        } have been confirmed by Finance. Bills can now be submitted for review.`,
+      }
+    : isSubmitted
+      ? {
+          badge: "Awaiting Finance Review",
+          badgeClass: "bg-amber-100 text-amber-900",
+          containerClass: "border-amber-200 bg-amber-50/60",
+          icon: ShieldCheck,
+          iconClass: "text-amber-700",
+          message: `Bank details received${
+            details.maskedIdentifier ? ` (${details.maskedIdentifier})` : ""
+          }. Review and confirm with the supplier to unlock bill submission.`,
+        }
+      : isExpired
+        ? {
+            badge: "Link Expired",
+            badgeClass: "bg-rose-100 text-rose-800",
+            containerClass: "border-rose-200 bg-rose-50/50",
+            icon: ShieldAlert,
+            iconClass: "text-rose-700",
+            message:
+              "The previous 72-hour supplier details link expired. Send a fresh link so the supplier can submit their bank details.",
+          }
+        : isSent
+          ? {
+              badge: "Link Sent",
+              badgeClass: "bg-indigo-100 text-indigo-900",
+              containerClass: "border-black/[0.08] bg-white",
+              icon: Clock,
+              iconClass: "text-indigo-700",
+              message: `Secure link emailed${
+                supplierName ? ` to ${supplierName}` : ""
+              }. Expires ${formatExpiryTimestamp(details.expiresAt)}.`,
+            }
+          : {
+              badge: "Action Required",
+              badgeClass: "bg-[#eef1f0] text-[#52605b]",
+              containerClass: "border-black/[0.08] bg-white",
+              icon: Mail,
+              iconClass: "text-[#087f70]",
+              message:
+                "Email the supplier a one-time 72-hour secure link to provide their settlement bank details.",
+            };
+
+  const StatusIcon = statusConfig.icon;
+
   return (
-    <section className={`flex flex-wrap items-center justify-between gap-3 rounded-md border bg-white px-4 py-3 ${className}`}>
-      <div role="status"><h2 className="text-sm font-semibold">External supplier details</h2><p className="mt-1 text-sm text-muted-foreground">{message}</p></div>
-      {submitted ? <Button variant="outline" type="button" disabled={loadingReview} onClick={() => void loadReview()}>{loadingReview ? "Loading…" : "Review bank details"}</Button> : !confirmed && <Button variant="outline" type="button" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : details.status === "not_requested" ? "Request supplier details" : "Send a new link"}</Button>}
-      <Dialog open={Boolean(review)} onOpenChange={(open) => { if (!open && !confirming) closeReview(); }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Review supplier bank details</DialogTitle><DialogDescription>Confirm these details with the supplier through an independent channel before approving. Mono verification is not active.</DialogDescription></DialogHeader>
-          {review && <div className="space-y-3 text-sm"><dl className="space-y-2 rounded-md border p-3"><div><dt className="text-muted-foreground">Supplier</dt><dd>{review.supplierName}</dd></div><div><dt className="text-muted-foreground">Bank</dt><dd>{review.bankName}</dd></div><div><dt className="text-muted-foreground">Account holder</dt><dd>{review.accountHolderName}</dd></div><div><dt className="text-muted-foreground">Account number</dt><dd>{review.accountNumber}</dd></div></dl>
-            <div><label htmlFor="supplier-confirmation-method" className="font-medium">How did you confirm these details?</label><select id="supplier-confirmation-method" value={method} onChange={(e) => setMethod(e.target.value)} className="mt-1 w-full rounded-md border bg-white p-2"><option value="">Select a method</option><option value="supplier_call">Call with supplier</option><option value="bank_document">Bank document</option><option value="other">Other independent check</option></select></div>
-            <div><label htmlFor="supplier-confirmation-note" className="font-medium">Note (optional)</label><textarea id="supplier-confirmation-note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-md border p-2" rows={2} /></div>
-          </div>}
-          <DialogFooter><Button variant="outline" type="button" disabled={confirming} onClick={closeReview}>Cancel</Button><Button type="button" disabled={!method || confirming} onClick={() => void confirm()}>{confirming ? "Confirming…" : "Confirm supplier"}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+    <section
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3 rounded-[12px] border px-4 py-3.5",
+        statusConfig.containerClass,
+        className,
+      )}
+    >
+      <div role="status" className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusIcon className={cn("h-4 w-4 shrink-0", statusConfig.iconClass)} />
+          <h2 className="text-[13px] font-bold text-[#10231d]">
+            External Supplier Bank Details
+          </h2>
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+              statusConfig.badgeClass,
+            )}
+          >
+            {statusConfig.badge}
+          </span>
+        </div>
+        <p className="text-[12px] leading-relaxed text-[#52605b]">
+          {statusConfig.message}
+        </p>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {isSubmitted ? (
+          <Button
+            type="button"
+            disabled={reviewMutation.isPending}
+            onClick={() => void handleOpenReview()}
+            className="h-9 gap-1.5 rounded-[8px] bg-[#087f70] text-[12px] font-semibold text-white hover:bg-[#076b5e]"
+          >
+            {reviewMutation.isPending ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Loading...
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Review &amp; Confirm Bank Details
+              </>
+            )}
+          </Button>
+        ) : (
+          !isConfirmed && (
+            <Button
+              type="button"
+              variant={isExpired ? "default" : "outline"}
+              disabled={sendMutation.isPending}
+              onClick={() => void handleSendLink()}
+              className={cn(
+                "h-9 gap-1.5 rounded-[8px] text-[12px] font-semibold",
+                isExpired
+                  ? "bg-[#087f70] text-white hover:bg-[#076b5e]"
+                  : "border-[#087f70]/40 text-[#087f70] hover:bg-[#f0faf8]",
+              )}
+            >
+              {sendMutation.isPending ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Sending...
+                </>
+              ) : details.status === "not_requested" ? (
+                <>
+                  <Mail className="h-3.5 w-3.5" />
+                  Send 72h Secure Link
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Resend 72h Link
+                </>
+              )}
+            </Button>
+          )
+        )}
+      </div>
+
+      <ExternalSupplierReviewDialog
+        open={Boolean(review)}
+        onOpenChange={(open) => {
+          if (!open) setReview(null);
+        }}
+        legalEntityId={legalEntityId}
+        externalPayeeId={externalPayeeId}
+        review={review}
+        onConfirmed={onConfirmed}
+      />
     </section>
   );
 }

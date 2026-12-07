@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { AddVendorDialog } from "@/components/vendors/AddVendorDialog";
+import { ExternalSuppliersTab } from "@/components/vendors/ExternalSuppliersTab";
 import {
   useMyVendorsList,
   resolveVendorLifecycleStatus,
@@ -120,7 +121,13 @@ function MyVendorsPage() {
 
   const canInviteVendor =
     policies.vendors.canInvite || policies.vendors.canCreate;
+  const canAccessExternalSuppliers =
+    policies.billPay.canCreateInvoice || policies.billPay.canEditInvoice;
 
+  const [directoryTab, setDirectoryTab] = useState<"registered" | "external">(
+    "registered",
+  );
+  const [showAddExternalModal, setShowAddExternalModal] = useState(false);
   const [activeTab, setActiveTab] = useState<MyVendorTab>("all");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -138,6 +145,18 @@ function MyVendorsPage() {
   }, [search]);
 
   useEffect(() => {
+    if (directoryTab === "external") {
+      if (!canAccessExternalSuppliers) {
+        clearAction();
+        return;
+      }
+      setAction({
+        label: "Add External Supplier",
+        onClick: () => setShowAddExternalModal(true),
+      });
+      return () => clearAction();
+    }
+
     if (!canInviteVendor) {
       clearAction();
       return;
@@ -152,7 +171,14 @@ function MyVendorsPage() {
       },
     });
     return () => clearAction();
-  }, [canInviteVendor, setAction, clearAction, router]);
+  }, [
+    directoryTab,
+    canAccessExternalSuppliers,
+    canInviteVendor,
+    setAction,
+    clearAction,
+    router,
+  ]);
 
   const perPageNum = parseInt(pageSize, 10) || 10;
 
@@ -297,12 +323,49 @@ function MyVendorsPage() {
 
   return (
     <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
-      {/* Add Vendor Dialog */}
-      <AddVendorDialog
-        open={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        onSuccess={() => void vendorsApi.refetch()}
-      />
+      {/* 2-Tab Directory Switcher (Registered Vendors | External Suppliers) */}
+      {canAccessExternalSuppliers && (
+        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
+            <button
+              type="button"
+              onClick={() => setDirectoryTab("registered")}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors ${
+                directoryTab === "registered"
+                  ? "bg-[#087f70] text-white shadow-xs"
+                  : "text-[#68726d] hover:text-[#10231d]"
+              }`}
+            >
+              Registered Vendors
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectoryTab("external")}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors ${
+                directoryTab === "external"
+                  ? "bg-[#087f70] text-white shadow-xs"
+                  : "text-[#68726d] hover:text-[#10231d]"
+              }`}
+            >
+              External Suppliers
+            </button>
+          </div>
+        </div>
+      )}
+
+      {directoryTab === "external" && canAccessExternalSuppliers ? (
+        <ExternalSuppliersTab
+          addModalOpen={showAddExternalModal}
+          onAddModalOpenChange={setShowAddExternalModal}
+        />
+      ) : (
+        <>
+          {/* Add Vendor Dialog */}
+          <AddVendorDialog
+            open={showAddModal}
+            onClose={() => setShowAddModal(false)}
+            onSuccess={() => void vendorsApi.refetch()}
+          />
 
       {/* 4 Stat Cards in a row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
@@ -597,6 +660,8 @@ function MyVendorsPage() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
