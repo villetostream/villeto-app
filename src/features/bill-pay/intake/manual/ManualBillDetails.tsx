@@ -9,7 +9,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
+import { ExternalSupplierDetailsRequest } from "../ExternalSupplierDetailsRequest";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+import { BillSupplierPicker } from "./BillSupplierPicker";
 import type { ManualBillEditorState } from "./useManualBillEditor";
 
 export function ManualBillDetails({
@@ -17,6 +20,7 @@ export function ManualBillDetails({
 }: {
   editor: ManualBillEditorState;
 }) {
+  const { billPay } = useAuthorizationPolicies();
   const {
     invoiceId,
     workspaceEnabled,
@@ -27,6 +31,9 @@ export function ManualBillDetails({
     legalEntityId,
     vendorId,
     vendorSiteId,
+    externalPayee,
+    nonPoReason,
+    setNonPoReason,
     selectedVendor,
     eligibleVendors,
     vendorsLoading,
@@ -67,6 +74,7 @@ export function ManualBillDetails({
                   entityId: nextEntityId,
                   vendorId: "",
                   vendorSiteId: "",
+                  externalPayee: null,
                 });
               }}
             >
@@ -88,54 +96,44 @@ export function ManualBillDetails({
         )}
 
         <div className="space-y-1.5">
-          <label className="text-[13px] font-medium text-[#10231d]">
+          <label
+            htmlFor="bill-vendor"
+            className="text-[13px] font-medium text-[#10231d]"
+          >
             Vendor
           </label>
-          <Select
-            value={vendorId}
-            onValueChange={(nextVendorId) => {
-              const sites =
-                eligibleVendors?.vendors.find(
-                  (vendor) => vendor.vendorId === nextVendorId,
-                )?.sites || [];
+          <BillSupplierPicker
+            key={legalEntityId}
+            legalEntityId={legalEntityId}
+            selectedName={externalPayee?.name ?? selectedVendor?.name}
+            vendors={eligibleVendors?.vendors ?? []}
+            vendorsLoading={vendorsLoading}
+            vendorError={
+              vendorsError
+                ? getApiErrorMessage(
+                    vendorsLoadError,
+                    "Could not load Villeto vendors.",
+                  )
+                : undefined
+            }
+            onSelectVendor={(vendor) =>
               setVendorSelection({
                 entityId: legalEntityId,
-                vendorId: nextVendorId,
-                vendorSiteId: sites.length === 1 ? sites[0].vendorSiteId : "",
-              });
-            }}
-            disabled={!legalEntityId || vendorsLoading || vendorsError}
-          >
-            <SelectTrigger className="h-10 rounded-[8px] border-black/[0.08] text-[13px]">
-              <SelectValue
-                placeholder={
-                  vendorsLoading
-                    ? "Loading vendors..."
-                    : "Select an eligible vendor"
-                }
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {eligibleVendors?.vendors.map((vendor) => (
-                <SelectItem key={vendor.vendorId} value={vendor.vendorId}>
-                  {vendor.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {vendorsError && (
-            <p className="text-xs text-red-600">
-              {getApiErrorMessage(
-                vendorsLoadError,
-                "Could not load eligible vendors.",
-              )}
-            </p>
-          )}
-          {!vendorsLoading && eligibleVendors?.vendors.length === 0 && (
-            <p className="text-xs text-[#68726d]">
-              No vendors are eligible to invoice this legal entity.
-            </p>
-          )}
+                vendorId: vendor.vendorId,
+                vendorSiteId:
+                  vendor.sites.length === 1 ? vendor.sites[0].vendorSiteId : "",
+                externalPayee: null,
+              })
+            }
+            onSelectExternal={(payee) =>
+              setVendorSelection({
+                entityId: legalEntityId,
+                vendorId: "",
+                vendorSiteId: "",
+                externalPayee: payee,
+              })
+            }
+          />
           {!legalEntityId && !entitiesLoading && (
             <p className="text-xs text-[#68726d]">
               {entitiesError
@@ -144,6 +142,48 @@ export function ManualBillDetails({
             </p>
           )}
         </div>
+
+        {externalPayee && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="external-bill-no-po"
+              className="text-[13px] font-medium text-[#10231d]"
+            >
+              Reason for no purchase order
+            </label>
+            <Input
+              id="external-bill-no-po"
+              value={nonPoReason}
+              maxLength={1000}
+              onChange={(event) => setNonPoReason(event.target.value)}
+            />
+          </div>
+        )}
+
+        {externalPayee?.canSubmitBill === false && (
+          <p
+            role="status"
+            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 sm:col-span-2"
+          >
+            Draft only. This bill can be submitted after the external supplier
+            is manually confirmed by Finance.
+          </p>
+        )}
+
+        {externalPayee?.canSubmitBill === false && legalEntityId && billPay.canEditInvoice && (
+          <ExternalSupplierDetailsRequest
+            className="sm:col-span-2"
+            key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
+            legalEntityId={legalEntityId}
+            externalPayeeId={externalPayee.externalPayeeId}
+            onConfirmed={() => setVendorSelection((current) => ({
+              ...current,
+              externalPayee: current.externalPayee?.externalPayeeId === externalPayee.externalPayeeId
+                ? { ...current.externalPayee, status: "manually_confirmed", canSubmitBill: true, submissionBlockerCode: undefined }
+                : current.externalPayee,
+            }))}
+          />
+        )}
 
         {eligibleVendors?.siteRequired && vendorId && (
           <div className="space-y-1.5">

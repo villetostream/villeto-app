@@ -13,6 +13,8 @@ interface ManualBillSaveInput {
   legalEntityId: string;
   vendorId: string;
   vendorSelected: boolean;
+  externalPayeeId?: string;
+  nonPoReason?: string;
   vendorSiteId: string;
   siteRequired: boolean;
   invoiceNumber: string;
@@ -37,6 +39,8 @@ export function prepareManualBillSave(
     legalEntityId,
     vendorId,
     vendorSelected,
+    externalPayeeId,
+    nonPoReason,
     vendorSiteId,
     siteRequired,
     invoiceNumber,
@@ -58,7 +62,7 @@ export function prepareManualBillSave(
   }
   if (
     !legalEntityId ||
-    !vendorSelected ||
+    (!vendorSelected && !externalPayeeId) ||
     !invoiceDate ||
     !invoiceNumber.trim()
   ) {
@@ -67,7 +71,10 @@ export function prepareManualBillSave(
       message: "Complete the invoice details before saving.",
     };
   }
-  if (siteRequired && !vendorSiteId) {
+  if (externalPayeeId && (vendorId || vendorSiteId)) {
+    return { ok: false, message: "Select one vendor or external supplier." };
+  }
+  if (!externalPayeeId && siteRequired && !vendorSiteId) {
     return { ok: false, message: "Select an invoicing site for this vendor." };
   }
   if (
@@ -109,8 +116,9 @@ export function prepareManualBillSave(
   return {
     ok: true,
     payload: {
-      vendorId,
-      vendorSiteId: vendorSiteId || undefined,
+      ...(externalPayeeId
+        ? { externalPayeeId, nonPoReason: nonPoReason?.trim() || undefined }
+        : { vendorId, vendorSiteId: vendorSiteId || undefined }),
       invoiceNumber: invoiceNumber.trim(),
       invoiceDate: format(invoiceDate, "yyyy-MM-dd"),
       dueDate: dueDate ? format(dueDate, "yyyy-MM-dd") : undefined,

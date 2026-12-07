@@ -1,17 +1,11 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-
 import { useMemo, useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import {
   Search,
   SlidersHorizontal,
-  MoreHorizontal,
-  Eye,
-  Download,
-  CreditCard,
   ChevronDown,
   Loader2,
   X,
@@ -20,12 +14,6 @@ import {
 import { toast } from "sonner";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useGetBillPayInvoices, type BillPayInvoice } from "@/queries/bill-pay";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { format, parseISO } from "date-fns";
 
 // ── Source definitions ────────────────────────────────────────────────────────
@@ -387,7 +375,7 @@ export function StandardBillsTable() {
                 const id = inv.vendorInvoiceId;
                 const displayId = inv.invoiceNumber || `—`;
                 const vendorName =
-                  inv.vendor?.displayName || inv.vendor?.legalName || "—";
+                  inv.externalPayee?.name || inv.vendor?.displayName || inv.vendor?.legalName || "—";
                 const nextDue = inv.dueDate
                   ? format(parseISO(inv.dueDate.slice(0, 10)), "dd MMM yyyy")
                   : "—";

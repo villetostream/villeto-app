@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
+  EXTERNAL_SUPPLIER_CATEGORIES,
+} from "../shared/external-supplier-categories";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -73,7 +77,7 @@ export function DemoAddExternalSupplierModal({
   // Step 1: Supplier Identity
   const [supplierName, setSupplierName] = useState(initialSupplierName);
   const [supplierEmail, setSupplierEmail] = useState("");
-  const [category, setCategory] = useState("External Services");
+  const [category, setCategory] = useState<string>(DEFAULT_EXTERNAL_SUPPLIER_CATEGORY);
   const [taxId, setTaxId] = useState("");
 
   // Step 2: Collection Method
@@ -348,13 +352,9 @@ export function DemoAddExternalSupplierModal({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl text-xs">
-                      <SelectItem value="External Services">External Services</SelectItem>
-                      <SelectItem value="Marketing & Creative">Marketing &amp; Creative</SelectItem>
-                      <SelectItem value="Logistics & Fleet">Logistics &amp; Fleet</SelectItem>
-                      <SelectItem value="Facilities & Energy">Facilities &amp; Energy</SelectItem>
-                      <SelectItem value="Industrial Supplies">Industrial Supplies</SelectItem>
-                      <SelectItem value="Legal & Professional">Legal &amp; Professional</SelectItem>
-                      <SelectItem value="IT Hardware">IT Hardware</SelectItem>
+                      {EXTERNAL_SUPPLIER_CATEGORIES.map((item) => (
+                        <SelectItem key={item} value={item}>{item}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
