@@ -21,6 +21,7 @@ import type {
 } from "@/queries/bill-pay/invoices";
 import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+import { useExternalPayees } from "../../external-payees/queries";
 import { prepareManualBillSave } from "./save";
 import { calculateBillDueDate, sameBillDate } from "./bill-details";
 import {
@@ -36,9 +37,23 @@ export function useManualBillEditor(
   draft?: BillPayInvoiceDetail,
 ) {
   const router = useRouter();
-  const [selectedEntityId, setSelectedEntityId] = useState(
-    draft?.legalEntity?.legalEntityId || "",
+  const [selectedEntityId, setSelectedEntityId] = useState(() => {
+    if (draft?.legalEntity?.legalEntityId) {
+      return draft.legalEntity.legalEntityId;
+    }
+    if (!invoiceId && typeof window !== "undefined") {
+      return (
+        new URLSearchParams(window.location.search).get("legalEntityId") || ""
+      );
+    }
+    return "";
+  });
+  const [prefillExternalPayeeId] = useState(() =>
+    !invoiceId && typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("externalPayeeId") || ""
+      : "",
   );
+  const prefillApplied = useRef(false);
   const [vendorSelection, setRawVendorSelection] = useState<{
     entityId: string;
     vendorId: string;
@@ -55,8 +70,11 @@ export function useManualBillEditor(
   );
   const [nonPoReason, setNonPoReason] = useState(draft?.nonPoReason || "");
   const [description, setDescription] = useState(draft?.notes || "");
-  const [invoiceDate, setInvoiceDate] = useState<Date | undefined>(
-    draft?.invoiceDate ? parseISO(draft.invoiceDate.slice(0, 10)) : undefined,
+  const [defaultInvoiceDate] = useState<Date>(() => new Date());
+  const [invoiceDate, setInvoiceDate] = useState<Date | undefined>(() =>
+    draft?.invoiceDate
+      ? parseISO(draft.invoiceDate.slice(0, 10))
+      : defaultInvoiceDate,
   );
   const [dueDateOverride, setDueDateOverride] = useState<Date | undefined>(
     draft?.dueDate &&
@@ -175,6 +193,42 @@ export function useManualBillEditor(
   const selectedVendor = eligibleVendors?.vendors.find(
     (vendor) => vendor.vendorId === vendorId,
   );
+
+  const prefillExternalPayees = useExternalPayees(
+    legalEntityId,
+    "",
+    Boolean(!invoiceId && prefillExternalPayeeId && legalEntityId),
+    { page: 1, limit: 100 },
+  );
+
+  useEffect(() => {
+    if (
+      prefillApplied.current ||
+      !prefillExternalPayeeId ||
+      !legalEntityId ||
+      vendorId ||
+      externalPayee
+    ) {
+      return;
+    }
+    const match = prefillExternalPayees.data?.data.find(
+      (payee) => payee.externalPayeeId === prefillExternalPayeeId,
+    );
+    if (!match) return;
+    prefillApplied.current = true;
+    setRawVendorSelection({
+      entityId: legalEntityId,
+      vendorId: "",
+      vendorSiteId: "",
+      externalPayee: match,
+    });
+  }, [
+    prefillExternalPayeeId,
+    prefillExternalPayees.data?.data,
+    legalEntityId,
+    vendorId,
+    externalPayee,
+  ]);
 
   const selectedPo =
     poSelection?.entityId === legalEntityId &&
@@ -296,8 +350,8 @@ export function useManualBillEditor(
             nonPoReason ||
             invoiceNumber ||
             description ||
-            invoiceDate ||
-            dueDate ||
+            !sameBillDate(invoiceDate, defaultInvoiceDate) ||
+            dueDateOverride ||
             lineItems.length
           )),
   );

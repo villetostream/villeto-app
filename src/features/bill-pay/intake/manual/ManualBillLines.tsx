@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, FileText, Plus, Trash2 } from "lucide-react";
+import { Building2, FileText, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -156,17 +156,30 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
             {lineItems.length}
           </span>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={Boolean(editor.purchaseOrderId)}
-          onClick={() => setShowStageModal(true)}
-          className="h-9 gap-1.5 rounded-[10px] border-[#087f70]/40 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Item(s)
-        </Button>
+        {editor.purchaseOrderId ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={editor.poLoading}
+            onClick={() => void editor.selectPurchaseOrder(editor.purchaseOrderId!)}
+            className="h-9 gap-1.5 rounded-[10px] border-[#087f70]/40 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Reload PO Lines
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setShowStageModal(true)}
+            className="h-9 gap-1.5 rounded-[10px] border-[#087f70]/40 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Item(s)
+          </Button>
+        )}
       </div>
 
       {editor.purchaseOrderId && (
@@ -186,19 +199,33 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
           </p>
           <p className="mx-auto max-w-sm text-[12px] text-[#68726d]">
             {editor.purchaseOrderId
-              ? "Return to Billing Information to reload the PO lines or select another PO."
+              ? "Reload the linked PO lines to restore items, or return to Billing Information to choose another PO."
               : "Use the staged line-item drawer to add items with quantity, unit price, and tax preview."}
           </p>
-          <Button
-            type="button"
-            size="sm"
-            disabled={Boolean(editor.purchaseOrderId)}
-            onClick={() => setShowStageModal(true)}
-            className="mt-1 h-9 gap-1.5 rounded-[10px] bg-[#087f70] px-4 text-[12px] font-semibold text-white hover:bg-[#076b5e]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Item(s)
-          </Button>
+          {editor.purchaseOrderId ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={editor.poLoading}
+              onClick={() =>
+                void editor.selectPurchaseOrder(editor.purchaseOrderId!)
+              }
+              className="mt-1 h-9 gap-1.5 rounded-[10px] bg-[#087f70] px-4 text-[12px] font-semibold text-white hover:bg-[#076b5e]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reload PO Lines
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setShowStageModal(true)}
+              className="mt-1 h-9 gap-1.5 rounded-[10px] bg-[#087f70] px-4 text-[12px] font-semibold text-white hover:bg-[#076b5e]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Item(s)
+            </Button>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-[12px] border border-black/[0.08]">
@@ -264,9 +291,11 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                           ? `+${formatMoney(currency, Number(item.taxAmount))} tax`
                           : `+${item.uiVatRate ?? 0}% VAT`}
                       </span>
-                      <span className="block text-amber-700">
-                        -{item.uiWhtRate ?? 0}% WHT
-                      </span>
+                      {item.taxAmount == null && (
+                        <span className="block text-amber-700">
+                          -{item.uiWhtRate ?? 0}% WHT
+                        </span>
+                      )}
                     </td>
                     <td className="px-3.5 py-3 text-right font-mono font-bold text-[#10231d]">
                       {formatMoney(currency, sub)}
