@@ -12,6 +12,7 @@ import {
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { useExternalSupplierInvitation } from "../../external-payees/queries";
 import { ExternalSupplierDetailsRequest } from "../ExternalSupplierDetailsRequest";
+import { BILL_TYPES } from "./bill-details";
 import type { ManualBillEditorState } from "./useManualBillEditor";
 
 export function ManualBillPaymentStep({
@@ -243,11 +244,38 @@ export function ManualBillPaymentStep({
               {dueDate ? ` → ${format(dueDate, "dd MMM yyyy")}` : ""}
             </dd>
           </div>
+          <div>
+            <dt className="text-[#68726d]">Bill Type</dt>
+            <dd className="mt-0.5 font-semibold text-[#10231d]">
+              {BILL_TYPES.find(([value]) => value === editor.billType)?.[1] ||
+                "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[#68726d]">Department</dt>
+            <dd className="mt-0.5 font-semibold text-[#10231d]">
+              {editor.departments.data?.find(
+                (d) => d.departmentId === editor.departmentId,
+              )?.name || "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[#68726d]">Payment Terms</dt>
+            <dd className="mt-0.5 font-semibold text-[#10231d]">
+              {editor.paymentTermsName || "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[#68726d]">Classification</dt>
+            <dd className="mt-0.5 font-semibold text-[#10231d]">
+              {editor.purchaseOrderId ? "PO-backed" : "Non-PO"}
+            </dd>
+          </div>
         </dl>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
           <span className="text-[12px] text-[#68726d]">
-            {lineItems.length} line item{lineItems.length === 1 ? "" : "s"} ·
+            {lineItems.length} line item{lineItems.length === 1 ? "" : "s"} ·{" "}
             {editor.purchaseOrderId
               ? `PO-backed · ${editor.selectedPo?.poNumber || "Linked PO"}`
               : "Standalone (Non-PO)"}

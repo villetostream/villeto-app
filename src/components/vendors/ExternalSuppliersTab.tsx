@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BadgeCheck,
   Building2,
@@ -8,17 +9,9 @@ import {
   Mail,
   Plus,
   Search,
-  ShieldCheck,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -30,11 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { AddExternalSupplierModal } from "@/features/bill-pay/external-payees/AddExternalSupplierModal";
-import {
-  useExternalPayees,
-  type ExternalPayeeOption,
-} from "@/features/bill-pay/external-payees/queries";
-import { ExternalSupplierDetailsRequest } from "@/features/bill-pay/intake/ExternalSupplierDetailsRequest";
+import { useExternalPayees } from "@/features/bill-pay/external-payees/queries";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
 type ExternalFilter = "all" | "confirmed" | "pending";
@@ -48,6 +37,7 @@ export function ExternalSuppliersTab({
   addModalOpen,
   onAddModalOpenChange,
 }: ExternalSuppliersTabProps) {
+  const router = useRouter();
   const { billPay } = useAuthorizationPolicies();
   const {
     data: legalEntitiesData,
@@ -66,8 +56,6 @@ export function ExternalSuppliersTab({
   const [selectedEntityId, setSelectedEntityId] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<ExternalFilter>("all");
-  const [selectedSupplier, setSelectedSupplier] =
-    useState<ExternalPayeeOption | null>(null);
 
   const workspaceEntityId = legalEntities[0]?.legalEntityId || "";
   const effectiveEntityId = workspaceEnabled
@@ -142,79 +130,6 @@ export function ExternalSuppliersTab({
           onSupplierCreated={() => void payeesQuery.refetch()}
         />
       )}
-
-      {/* Supplier Management / Review Dialog */}
-      <Dialog
-        open={Boolean(selectedSupplier)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedSupplier(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-xl w-[95vw] rounded-[16px] p-6">
-          <DialogHeader className="space-y-1 border-b border-black/[0.06] pb-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e7f6f2] text-[#087f70]">
-                <Building2 className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <DialogTitle className="truncate text-[16px] font-bold text-[#10231d]">
-                  {selectedSupplier?.name}
-                </DialogTitle>
-                <DialogDescription className="truncate text-[12px] text-[#68726d]">
-                  {selectedSupplier?.category} · {selectedSupplier?.contactEmail}
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          {selectedSupplier && effectiveEntityId && (
-            <div className="space-y-4 py-2">
-              <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-black/[0.06] bg-[#f8fafa] p-3.5 text-[12px]">
-                <div>
-                  <p className="text-[#68726d]">Contact Email</p>
-                  <p className="mt-0.5 font-semibold text-[#10231d]">
-                    {selectedSupplier.contactEmail}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[#68726d]">Bill Submission Status</p>
-                  <p className="mt-0.5 font-semibold text-[#10231d]">
-                    {selectedSupplier.canSubmitBill
-                      ? "Unlocked (Confirmed)"
-                      : "Draft Only (Pending Confirmation)"}
-                  </p>
-                </div>
-              </div>
-
-              {billPay.canEditInvoice ? (
-                <ExternalSupplierDetailsRequest
-                  key={`${effectiveEntityId}:${selectedSupplier.externalPayeeId}`}
-                  legalEntityId={effectiveEntityId}
-                  externalPayeeId={selectedSupplier.externalPayeeId}
-                  supplierName={selectedSupplier.name}
-                  onConfirmed={() => {
-                    void payeesQuery.refetch();
-                    setSelectedSupplier((current) =>
-                      current
-                        ? {
-                            ...current,
-                            status: "manually_confirmed",
-                            canSubmitBill: true,
-                          }
-                        : null,
-                    );
-                  }}
-                />
-              ) : (
-                <p className="rounded-[10px] border border-black/[0.08] bg-[#f9faf9] px-3.5 py-2.5 text-[12px] text-[#68726d]">
-                  You need Bill Pay invoice edit permissions to email supplier
-                  links or confirm bank details.
-                </p>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0">
@@ -369,34 +284,38 @@ export function ExternalSuppliersTab({
               )}
             </div>
           ) : (
-            <table className="w-full min-w-[720px] border-collapse text-left">
+            <table className="w-full min-w-[640px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-black/[0.06] bg-[#f8fafa] text-[12px] font-semibold text-[#68726d]">
-                  <th className="px-5 py-3.5">Supplier Name</th>
-                  <th className="px-5 py-3.5">Contact Email</th>
-                  <th className="px-5 py-3.5">Category</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
+                <tr className="border-b border-black/[0.06] text-[11px] font-bold uppercase tracking-wider text-[#84908a]">
+                  <th className="px-5 py-3.5">SUPPLIER NAME</th>
+                  <th className="px-5 py-3.5">CONTACT EMAIL</th>
+                  <th className="px-5 py-3.5">CATEGORY</th>
+                  <th className="px-5 py-3.5">STATUS</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-black/[0.05] text-[13px]">
+              <tbody className="divide-y divide-black/[0.04] text-[13px]">
                 {filteredSuppliers.map((supplier) => (
                   <tr
                     key={supplier.externalPayeeId}
-                    className="transition-colors hover:bg-[#f9fbfa]"
+                    onClick={() =>
+                      router.push(
+                        `/vendors/external/${supplier.externalPayeeId}?legalEntityId=${encodeURIComponent(effectiveEntityId)}`,
+                      )
+                    }
+                    className="cursor-pointer transition-colors hover:bg-[#f9faf9]"
                   >
-                    <td className="px-5 py-3.5 font-semibold text-[#10231d]">
+                    <td className="px-5 py-3.5 font-semibold text-[#0b100e]">
                       {supplier.name}
                     </td>
-                    <td className="px-5 py-3.5 text-[#52605b]">
+                    <td className="px-5 py-3.5 text-[#68726d]">
                       {supplier.contactEmail}
                     </td>
-                    <td className="px-5 py-3.5 text-[#52605b]">
+                    <td className="px-5 py-3.5 text-[#68726d]">
                       {supplier.category || "External Services"}
                     </td>
                     <td className="px-5 py-3.5">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                           supplier.canSubmitBill
                             ? "bg-[#e7f6f2] text-[#087f70]"
                             : "bg-[#fff9e6] text-[#b27b00]"
@@ -406,20 +325,6 @@ export function ExternalSuppliersTab({
                           ? "Confirmed"
                           : "Pending Confirmation"}
                       </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSelectedSupplier(supplier)}
-                        className="h-8 gap-1.5 rounded-[8px] border-[#087f70]/40 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        {supplier.canSubmitBill
-                          ? "View Details"
-                          : "Manage / Review"}
-                      </Button>
                     </td>
                   </tr>
                 ))}

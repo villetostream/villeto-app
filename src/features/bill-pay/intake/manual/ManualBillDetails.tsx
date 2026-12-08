@@ -1,7 +1,7 @@
 "use client";
 
-import { BillCaptureFields } from "./BillCaptureFields";
-import { ShieldAlert } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ShieldAlert } from "lucide-react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,6 +14,10 @@ import {
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { ExternalSupplierDetailsRequest } from "../ExternalSupplierDetailsRequest";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+import {
+  BillClassificationAndTermsFields,
+  BillProcurementBackingSection,
+} from "./BillCaptureFields";
 import { BillSupplierPicker } from "./BillSupplierPicker";
 import type { ManualBillEditorState } from "./useManualBillEditor";
 
@@ -32,10 +36,7 @@ export function ManualBillDetails({
     setVendorSelection,
     legalEntityId,
     vendorId,
-    vendorSiteId,
     externalPayee,
-    nonPoReason,
-    setNonPoReason,
     selectedVendor,
     eligibleVendors,
     vendorsLoading,
@@ -52,6 +53,19 @@ export function ManualBillDetails({
     description,
     setDescription,
   } = editor;
+
+  const [poModeVendorId, setPoModeVendorId] = useState<string | null>(() =>
+    editor.purchaseOrderId && vendorId ? vendorId : null,
+  );
+
+  const hasSupplier = Boolean(selectedVendor || externalPayee);
+  const isPoMode = Boolean(
+    vendorId &&
+      !externalPayee &&
+      (editor.purchaseOrderId || poModeVendorId === vendorId),
+  );
+  const readyForBillDetails =
+    hasSupplier && (!isPoMode || Boolean(editor.purchaseOrderId));
 
   const selectedBadge = externalPayee
     ? externalPayee.canSubmitBill
@@ -71,14 +85,21 @@ export function ManualBillDetails({
           Billing Information
         </h2>
         <p className="mt-0.5 text-[12px] text-[#68726d]">
-          Select a Villeto vendor or external supplier and enter the standard
-          bill header details.
+          Select your supplier first, choose procurement backing, then complete
+          the bill header details.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+      {/* Section 1: Legal Entity & Supplier Selection */}
+      <div className="space-y-4 rounded-[12px] border border-black/[0.07] bg-white p-4">
+        <div>
+          <p className="text-[12px] font-bold uppercase tracking-wide text-[#087f70]">
+            1. Supplier
+          </p>
+        </div>
+
         {!workspaceEnabled && legalEntities.length > 1 && (
-          <div className="space-y-1.5 sm:col-span-2">
+          <div className="space-y-1.5">
             <label className="text-[12px] font-semibold text-[#10231d]">
               Legal Entity <span className="text-[#d33d44]">*</span>
             </label>
@@ -87,6 +108,7 @@ export function ManualBillDetails({
               disabled={Boolean(invoiceId)}
               onValueChange={(nextEntityId) => {
                 setSelectedEntityId(nextEntityId);
+                setPoModeVendorId(null);
                 setVendorSelection({
                   entityId: nextEntityId,
                   vendorId: "",
@@ -95,7 +117,7 @@ export function ManualBillDetails({
                 });
               }}
             >
-              <SelectTrigger className="h-10 rounded-[10px] border-black/[0.08] bg-white text-[13px]">
+              <SelectTrigger className="h-10 w-full rounded-[10px] border-black/[0.08] bg-white text-[13px]">
                 <SelectValue placeholder="Select a legal entity" />
               </SelectTrigger>
               <SelectContent className="rounded-[10px]">
@@ -112,8 +134,7 @@ export function ManualBillDetails({
           </div>
         )}
 
-        {/* Vendor / External Supplier Picker */}
-        <div className="space-y-1.5 sm:col-span-2">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="bill-vendor"
@@ -145,23 +166,25 @@ export function ManualBillDetails({
                   )
                 : undefined
             }
-            onSelectVendor={(vendor) =>
+            onSelectVendor={(vendor) => {
+              setPoModeVendorId(null);
               setVendorSelection({
                 entityId: legalEntityId,
                 vendorId: vendor.vendorId,
                 vendorSiteId:
                   vendor.sites.length === 1 ? vendor.sites[0].vendorSiteId : "",
                 externalPayee: null,
-              })
-            }
-            onSelectExternal={(payee) =>
+              });
+            }}
+            onSelectExternal={(payee) => {
+              setPoModeVendorId(null);
               setVendorSelection({
                 entityId: legalEntityId,
                 vendorId: "",
                 vendorSiteId: "",
                 externalPayee: payee,
-              })
-            }
+              });
+            }}
           />
           {!legalEntityId && !entitiesLoading && (
             <p className="text-[12px] text-[#68726d]">
@@ -172,13 +195,11 @@ export function ManualBillDetails({
           )}
         </div>
 
-        <BillCaptureFields editor={editor} />
-
-        {/* Draft-only notice & inline external supplier link/review controls */}
+        {/* Immediate Draft-Only Notice & Inline External Supplier Controls */}
         {externalPayee?.canSubmitBill === false && (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-[12px] border border-amber-200 bg-amber-50/70 px-4 py-3 text-[12px] text-amber-950 sm:col-span-2"
+            className="flex items-start gap-2.5 rounded-[12px] border border-amber-200 bg-amber-50/70 px-4 py-3 text-[12px] text-amber-950"
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div className="space-y-0.5">
@@ -200,7 +221,6 @@ export function ManualBillDetails({
           legalEntityId &&
           billPay.canEditInvoice && (
             <ExternalSupplierDetailsRequest
-              className="sm:col-span-2"
               key={`${legalEntityId}:${externalPayee.externalPayeeId}`}
               legalEntityId={legalEntityId}
               externalPayeeId={externalPayee.externalPayeeId}
@@ -222,133 +242,139 @@ export function ManualBillDetails({
               }
             />
           )}
+      </div>
 
-        {/* Vendor Site (when siteRequired for network vendor) */}
-        {eligibleVendors?.siteRequired &&
-          vendorId &&
-          !editor.purchaseOrderId && (
-            <div className="space-y-1.5">
-              <label className="text-[12px] font-semibold text-[#10231d]">
-                Vendor Invoicing Site <span className="text-[#d33d44]">*</span>
-              </label>
-              <Select
-                value={vendorSiteId}
-                onValueChange={(nextSiteId) =>
-                  setVendorSelection((current) => ({
-                    ...current,
-                    entityId: legalEntityId,
-                    vendorSiteId: nextSiteId,
-                  }))
+      {/* Progressive Gate 1: Prompt until supplier is chosen */}
+      {!hasSupplier ? (
+        <div className="flex items-center gap-3 rounded-[12px] border border-dashed border-black/[0.12] bg-[#f9faf9] px-4 py-4 text-[12px] text-[#68726d]">
+          <ArrowDown className="h-4 w-4 shrink-0 text-[#087f70]" />
+          <span>
+            Select a <strong>Vendor or External Supplier</strong> above to
+            choose procurement backing and enter bill details.
+          </span>
+        </div>
+      ) : (
+        <>
+          {/* Section 2: Procurement Backing (Non-PO vs PO-backed) */}
+          <BillProcurementBackingSection
+            editor={editor}
+            isPoMode={isPoMode}
+            onSelectMode={(mode) => {
+              if (mode === "po_backed") {
+                setPoModeVendorId(vendorId);
+              } else {
+                setPoModeVendorId(null);
+                if (editor.purchaseOrderId) {
+                  void editor.selectPurchaseOrder("non_po");
                 }
-              >
-                <SelectTrigger className="h-10 rounded-[10px] border-black/[0.08] bg-white text-[13px]">
-                  <SelectValue placeholder="Select an invoicing site" />
-                </SelectTrigger>
-                <SelectContent className="rounded-[10px]">
-                  {selectedVendor?.sites.map((site) => (
-                    <SelectItem
-                      key={site.vendorSiteId}
-                      value={site.vendorSiteId}
-                    >
-                      {site.name || site.code}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              }
+            }}
+          />
+
+          {/* Progressive Gate 2: When PO-backed is chosen, wait for PO selection */}
+          {!readyForBillDetails ? (
+            <div className="flex items-center gap-3 rounded-[12px] border border-dashed border-[#087f70]/30 bg-[#f0faf8]/60 px-4 py-4 text-[12px] text-[#087f70]">
+              <ArrowDown className="h-4 w-4 shrink-0" />
+              <span>
+                Select an issued <strong>Purchase Order</strong> above to load
+                its payment terms and line items, then complete the bill details.
+              </span>
+            </div>
+          ) : (
+            /* Section 3: Bill Details & Dates */
+            <div className="space-y-4 rounded-[12px] border border-black/[0.07] bg-white p-4">
+              <div>
+                <p className="text-[12px] font-bold uppercase tracking-wide text-[#087f70]">
+                  3. Bill Details &amp; Dates
+                </p>
+                <p className="mt-0.5 text-[12px] text-[#68726d]">
+                  Classify the bill, set payment terms, and confirm the invoice
+                  dates.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                <BillClassificationAndTermsFields editor={editor} />
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="bill-invoice-number"
+                    className="text-[12px] font-semibold text-[#10231d]"
+                  >
+                    Invoice Number <span className="text-[#d33d44]">*</span>
+                  </label>
+                  <Input
+                    id="bill-invoice-number"
+                    value={invoiceNumber}
+                    placeholder="e.g. INV-2026-1042"
+                    onChange={(event) => setInvoiceNumber(event.target.value)}
+                    className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-[#10231d]">
+                    Invoice Date <span className="text-[#d33d44]">*</span>
+                  </label>
+                  <DatePicker
+                    date={invoiceDate}
+                    setDate={setInvoiceDate}
+                    placeholder="Select invoice date"
+                    className="rounded-[10px] border-black/[0.08] text-[13px]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[12px] font-semibold text-[#10231d]">
+                      Due Date
+                    </label>
+                    {editor.dueDateOverridden && (
+                      <button
+                        type="button"
+                        onClick={() => setDueDate(undefined)}
+                        className="text-[11px] font-semibold text-[#087f70] hover:underline cursor-pointer"
+                      >
+                        Reset to calculated
+                      </button>
+                    )}
+                  </div>
+                  <DatePicker
+                    date={dueDate}
+                    setDate={setDueDate}
+                    placeholder="Select due date"
+                    className="rounded-[10px] border-black/[0.08] text-[13px]"
+                  />
+                  <p className="text-[11px] text-[#68726d]">
+                    {editor.dueDateOverridden
+                      ? "Due date manually overridden."
+                      : "Auto-calculated from invoice date and payment terms."}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label
+                    htmlFor="bill-description"
+                    className="text-[12px] font-semibold text-[#10231d]"
+                  >
+                    Description / Notes{" "}
+                    <span className="font-normal text-[#84908a]">
+                      (Optional)
+                    </span>
+                  </label>
+                  <Input
+                    id="bill-description"
+                    placeholder="e.g. Monthly office maintenance services"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
+                  />
+                </div>
+              </div>
             </div>
           )}
-
-        {/* Reason for No Purchase Order (External Suppliers) */}
-        {externalPayee && (
-          <div className="space-y-1.5">
-            <label
-              htmlFor="external-bill-no-po"
-              className="text-[12px] font-semibold text-[#10231d]"
-            >
-              Reason for No Purchase Order
-            </label>
-            <Input
-              id="external-bill-no-po"
-              value={nonPoReason}
-              maxLength={1000}
-              placeholder="e.g. One-off service engagement without PO"
-              onChange={(event) => setNonPoReason(event.target.value)}
-              className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
-            />
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          <label
-            htmlFor="bill-invoice-number"
-            className="text-[12px] font-semibold text-[#10231d]"
-          >
-            Invoice Number <span className="text-[#d33d44]">*</span>
-          </label>
-          <Input
-            id="bill-invoice-number"
-            value={invoiceNumber}
-            placeholder="e.g. INV-2026-1042"
-            onChange={(event) => setInvoiceNumber(event.target.value)}
-            className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-[12px] font-semibold text-[#10231d]">
-            Invoice Date <span className="text-[#d33d44]">*</span>
-          </label>
-          <DatePicker
-            date={invoiceDate}
-            setDate={setInvoiceDate}
-            placeholder="Select invoice date"
-            className="rounded-[10px] border-black/[0.08] text-[13px]"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-[12px] font-semibold text-[#10231d]">
-            Due Date
-          </label>
-          <DatePicker
-            date={dueDate}
-            setDate={setDueDate}
-            placeholder="Select due date"
-            className="rounded-[10px] border-black/[0.08] text-[13px]"
-          />
-          <p className="text-xs text-[#68726d]">
-            {editor.dueDateOverridden
-              ? "Due date manually overridden."
-              : "Calculated from invoice date and payment terms. You can change it."}
-          </p>
-          {editor.dueDateOverridden && (
-            <button
-              type="button"
-              onClick={() => setDueDate(undefined)}
-              className="text-xs text-[#087f70] underline"
-            >
-              Use calculated due date
-            </button>
-          )}
-        </div>
-
-        <div className="space-y-1.5 sm:col-span-2">
-          <label
-            htmlFor="bill-description"
-            className="text-[12px] font-semibold text-[#10231d]"
-          >
-            Description / Notes{" "}
-            <span className="font-normal text-[#84908a]">(Optional)</span>
-          </label>
-          <Input
-            id="bill-description"
-            placeholder="e.g. Monthly office maintenance services"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
-          />
-        </div>
-      </div>
+        </>
+      )}
     </section>
   );
 }

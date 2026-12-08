@@ -128,6 +128,14 @@ function MyVendorsPage() {
     "registered",
   );
   const [showAddExternalModal, setShowAddExternalModal] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requestedTab = new URLSearchParams(window.location.search).get("tab");
+    if (requestedTab === "external" && canAccessExternalSuppliers) {
+      setDirectoryTab("external");
+    }
+  }, [canAccessExternalSuppliers]);
   const [activeTab, setActiveTab] = useState<MyVendorTab>("all");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
