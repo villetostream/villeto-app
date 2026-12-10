@@ -1,8 +1,8 @@
 // app/login/page.tsx
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
@@ -28,6 +28,8 @@ const inputClass = "h-[56px] rounded-[10px] border-black/[0.1] bg-white pl-12 pr
 
 export default function LoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const emailParam = searchParams.get("email")?.trim() ?? "";
   const login = useLogin();
   const isLoading = login.isPending;
   const setUser = useAuthStore().login;
@@ -39,10 +41,16 @@ export default function LoginPage() {
   const form = useForm<FormData>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: "",
+      email: emailParam,
       password: "",
     },
   });
+
+  useEffect(() => {
+    if (emailParam && !form.getValues("email")) {
+      form.setValue("email", emailParam);
+    }
+  }, [emailParam, form]);
 
   const email = form.watch("email");
   const password = form.watch("password");

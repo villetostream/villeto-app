@@ -372,7 +372,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
 
           <div className="grid grid-cols-1 gap-5 py-2 md:grid-cols-2">
             {/* Left Pane: New Item Form */}
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
               <p className="text-[12px] font-bold text-[#10231d]">
                 New Item Details
               </p>
@@ -394,7 +394,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label
                     htmlFor="stage-item-qty"
                     className="text-[12px] font-semibold text-[#10231d]"
@@ -411,7 +411,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                     className="h-9 rounded-[10px] border-black/[0.08] text-[12px]"
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label
                     htmlFor="stage-item-price"
                     className="text-[12px] font-semibold text-[#10231d]"
@@ -433,7 +433,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label
                     htmlFor="stage-item-uom"
                     className="text-[12px] font-semibold text-[#10231d]"
@@ -448,7 +448,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                     className="h-9 rounded-[10px] border-black/[0.08] text-[12px]"
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label className="text-[12px] font-semibold text-[#10231d]">
                     GL Ledger Account
                   </Label>
@@ -456,7 +456,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                     value={itemGlAccount}
                     onValueChange={setItemGlAccount}
                   >
-                    <SelectTrigger className="h-9 rounded-[10px] border-black/[0.08] bg-white text-[12px]">
+                    <SelectTrigger className="h-9 w-full min-w-0 rounded-[10px] border-black/[0.08] bg-white text-[12px] [&>span]:truncate">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-[10px]">
@@ -471,12 +471,12 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label className="text-[12px] font-semibold text-[#10231d]">
                     VAT
                   </Label>
                   <Select value={itemVatCode} onValueChange={setItemVatCode}>
-                    <SelectTrigger className="h-9 rounded-[10px] border-black/[0.08] bg-white text-[12px]">
+                    <SelectTrigger className="h-9 w-full min-w-0 rounded-[10px] border-black/[0.08] bg-white text-[12px] [&>span]:truncate">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-[10px]">
@@ -492,12 +492,12 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label className="text-[12px] font-semibold text-[#10231d]">
                     Withholding Tax (WHT)
                   </Label>
                   <Select value={itemWhtCode} onValueChange={setItemWhtCode}>
-                    <SelectTrigger className="h-9 rounded-[10px] border-black/[0.08] bg-white text-[12px]">
+                    <SelectTrigger className="h-9 w-full min-w-0 rounded-[10px] border-black/[0.08] bg-white text-[12px] [&>span]:truncate">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-[10px]">
@@ -527,7 +527,7 @@ export function ManualBillLines({ editor }: { editor: ManualBillEditorState }) {
             </div>
 
             {/* Right Pane: Staged Items List */}
-            <div className="flex min-h-[260px] flex-col justify-between rounded-[12px] border border-black/[0.06] bg-[#f8fafa] p-4">
+            <div className="flex min-h-[260px] min-w-0 flex-col justify-between rounded-[12px] border border-black/[0.06] bg-[#f8fafa] p-4">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#10231d]">

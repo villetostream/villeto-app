@@ -1,46 +1,112 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { AxiosError } from "axios";
-import { ArrowRight, Loader2, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import { isAxiosError } from "axios";
+import { AlertCircle, ArrowRight, Loader2, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { useCheckOnboardingEmailApi } from "@/queries/pre-onboarding/check-onboarding-email";
 import { useConfirmationOnboardingApi } from "@/queries/pre-onboarding/confirm-onbarding-status";
 import { useOnboardingStore } from "@/stores/useVilletoStore";
 import { emailSchema } from "@/lib/schemas/schemas";
+import { getApiErrorMessage } from "@/lib/types/api-error";
 
 type EmailForm = z.infer<typeof emailSchema>;
 
 export default function Page() {
   const router = useRouter();
   const onboarding = useOnboardingStore();
+  const checkEmail = useCheckOnboardingEmailApi();
   const confirmAccount = useConfirmationOnboardingApi();
-  const loading = confirmAccount.isPending;
+  const [emailNotice, setEmailNotice] = useState<{
+    message: string;
+    showSignIn: boolean;
+  } | null>(null);
+  const loading = checkEmail.isPending || confirmAccount.isPending;
   const form = useForm<EmailForm>({ resolver: zodResolver(emailSchema), defaultValues: { email: "" } });
 
   const onSubmit = async (data: EmailForm) => {
+    const normalizedEmail = data.email.trim();
+    const encodedEmail = encodeURIComponent(normalizedEmail);
+    setEmailNotice(null);
+
     try {
-      onboarding.setContactEmail(data.email);
-      const response = await confirmAccount.mutateAsync(data);
-      onboarding.setOnboardingId(response.data.onboardingId);
-      onboarding.setIsExistingUser(true);
-      onboarding.setStoppedAtStep(response.data.step);
-      router.push("/pre-onboarding/verify-otp");
-    } catch (error: unknown) {
-      if ((error as AxiosError).status === 404) {
-        onboarding.reset();
-        onboarding.setContactEmail(data.email);
-        onboarding.setIsExistingUser(false);
-        onboarding.setStoppedAtStep(null);
-        router.push("/pre-onboarding/registration");
+      const result = await checkEmail.mutateAsync({ email: normalizedEmail });
+
+      switch (result.nextAction) {
+        case "continue_registration":
+          onboarding.reset();
+          onboarding.setContactEmail(normalizedEmail);
+          onboarding.setIsExistingUser(false);
+          onboarding.setStoppedAtStep(null);
+          router.push(`/pre-onboarding/registration?email=${encodedEmail}`);
+          return;
+
+        case "resume_onboarding":
+          onboarding.setContactEmail(normalizedEmail);
+          onboarding.setIsExistingUser(true);
+          try {
+            const response = await confirmAccount.mutateAsync({
+              email: normalizedEmail,
+            });
+            if (response?.data?.onboardingId) {
+              onboarding.setOnboardingId(response.data.onboardingId);
+              onboarding.setStoppedAtStep(response.data.step);
+            }
+          } catch {
+            // Verification screen handles OTP entry and resending.
+          }
+          router.push(`/pre-onboarding/verify-otp?email=${encodedEmail}`);
+          return;
+
+        case "accept_invitation":
+          router.push(`/invitation?email=${encodedEmail}`);
+          return;
+
+        case "login":
+          router.push(`/login?email=${encodedEmail}`);
+          return;
+
+        default:
+          if (result.available) {
+            onboarding.reset();
+            onboarding.setContactEmail(normalizedEmail);
+            onboarding.setIsExistingUser(false);
+            onboarding.setStoppedAtStep(null);
+            router.push(`/pre-onboarding/registration?email=${encodedEmail}`);
+            return;
+          }
+          setEmailNotice({
+            message:
+              result.message ||
+              "This email cannot start a new registration. Sign in to your existing account or use a different work email.",
+            showSignIn: true,
+          });
       }
+    } catch (error: unknown) {
+      const message = getApiErrorMessage(
+        error,
+        "Could not verify your email right now. Please try again.",
+      );
+      if (isAxiosError(error) && error.response?.status === 400) {
+        form.setError("email", {
+          type: "server",
+          message: message || "Please enter a valid email address",
+        });
+        return;
+      }
+      setEmailNotice({
+        message,
+        showSignIn: false,
+      });
     }
   };
 
@@ -62,10 +128,23 @@ export default function Page() {
               <FormField control={form.control} name="email" render={({ field }) => (
                 <FormItem className="space-y-2.5">
                   <FormLabel className="text-[13px] font-semibold !normal-case text-[#202723]">Work email address</FormLabel>
-                  <div className="relative"><Mail className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} /><FormControl><Input {...field} type="email" inputMode="email" autoComplete="email" placeholder="you@company.com" disabled={loading} className="h-[56px] rounded-[10px] border-black/[0.1] bg-white pl-12 pr-4 text-[14px] shadow-[0_4px_16px_rgba(14,28,23,0.04)] placeholder:text-[#98a09c] focus-visible:border-[#0ea894] focus-visible:ring-[#0ea894]/15" /></FormControl></div>
+                  <div className="relative"><Mail className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} /><FormControl><Input {...field} onChange={(e) => { field.onChange(e); if (emailNotice) setEmailNotice(null); }} type="email" inputMode="email" autoComplete="email" placeholder="you@company.com" disabled={loading} className="h-[56px] rounded-[10px] border-black/[0.1] bg-white pl-12 pr-4 text-[14px] shadow-[0_4px_16px_rgba(14,28,23,0.04)] placeholder:text-[#98a09c] focus-visible:border-[#0ea894] focus-visible:ring-[#0ea894]/15" /></FormControl></div>
                   <FormMessage />
                 </FormItem>
               )} />
+              {emailNotice && (
+                <div role="alert" className="flex items-start gap-2.5 rounded-[10px] border border-amber-200 bg-amber-50/80 px-3.5 py-3 text-[12px] leading-5 text-amber-950">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                  <div className="space-y-1.5">
+                    <p>{emailNotice.message}</p>
+                    {emailNotice.showSignIn && (
+                      <Link href="/login" className="inline-flex items-center gap-1 font-semibold text-[#087f70] hover:text-[#065f55]">
+                        Go to Sign in <ArrowRight className="size-3.5" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
               <Button type="submit" disabled={loading} className="h-[54px] w-full rounded-[10px] bg-[#0ea894] text-[14px] font-semibold text-white shadow-[0_12px_26px_-14px_rgba(14,168,148,0.8)] hover:translate-y-[-1px] hover:bg-[#0c9785]">{loading ? "Checking your workspace..." : "Continue"}{loading ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}</Button>
             </form>
           </Form>

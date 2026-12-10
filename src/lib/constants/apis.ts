@@ -1,5 +1,6 @@
 export const API_KEYS = {
   ONBOARDING: {
+    EMAIL_CHECK: "onboardings/email/check",
     ACCOUNT_CONFIRMATION: "onboardings/pre-fetch",
     EXISTING_ONBOARDING: "onboardings/fetch",
     START_ONBOARDING: "onboardings/start",
