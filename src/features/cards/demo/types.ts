@@ -12,18 +12,32 @@ export type DemoRoleId =
   | "employee"
   | "accountant";
 
+export interface SubscriptionPermissionSet {
+  viewScope: "entity" | "department" | "none";
+  canCreate: boolean;
+  canManageManager: boolean;
+  canReviewVariance: boolean;
+  canManageRenewal: boolean;
+  canManageDocuments: boolean;
+  canRequestCancellation: boolean;
+}
+
 export interface DemoRoleProfile {
   id: DemoRoleId;
   label: string;
   userName: string;
   department: string;
+  // Card & treasury instrument permissions (independent from subscription permissions!)
   canIssueNativeCard: boolean;
   canConnectExternalCard: boolean;
+  canManagePaymentInstrument: boolean;
   canFundPool: boolean;
   canFundCardsScope: "all" | "department" | "none";
   canApproveRequestsScope: "all" | "department" | "none";
   canSettleStatements: boolean;
   cardVisibilityScope: "company" | "department" | "own";
+  // Granular subscription permissions
+  subscriptionPermissions: SubscriptionPermissionSet;
 }
 
 export type CardInstrumentKind =
@@ -100,7 +114,8 @@ export interface DemoCardSubscription {
   vendorId: string | null;
   merchantName: string;
   description: string;
-  ownerName: string;
+  ownerName: string | null; // Subscription Manager (null = Department-managed queue)
+  backupManagerName?: string | null;
   department: string;
   billingEmail: string;
   seatOrUnitInfo: string;
@@ -127,6 +142,26 @@ export interface DemoCardSubscription {
   agreementId?: string | null;
   agreementCode?: string | null;
   commitmentSummary?: string | null;
+}
+
+export type SubscriptionTaskKind =
+  | "renewal_review"
+  | "variance_investigation"
+  | "invoice_collection"
+  | "cancellation_request";
+
+export interface DemoSubscriptionTask {
+  id: string;
+  legalEntityId: string;
+  subscriptionId: string;
+  subscriptionName: string;
+  department: string;
+  kind: SubscriptionTaskKind;
+  title: string;
+  detail: string;
+  assigneeUserName: string | null; // null = Departmental Responsibility Queue
+  dueDate: string;
+  status: "open" | "completed";
 }
 
 export type CardRequestType =

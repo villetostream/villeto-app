@@ -3,8 +3,18 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { format, isValid, parse } from "date-fns";
 import { toast } from "sonner";
-import { CreditCard, FileSignature, Info, Plus, Repeat, Zap } from "lucide-react";
+import {
+  CreditCard,
+  FileSignature,
+  Info,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { CreateAgreementWizardModal } from "@/features/vendors/demo/CreateAgreementWizardModal";
 import { useVendorAgreementsDemoStore } from "@/features/vendors/demo/useVendorAgreementsDemoStore";
@@ -119,23 +129,24 @@ export function NewCardSpendModal({
   >("none");
   const [selectedAgreementId, setSelectedAgreementId] = useState<string>("");
   const [showInlineAgreementWizard, setShowInlineAgreementWizard] = useState(false);
-  const [vendorId, setVendorId] = useState("vnd_aws");
+  const [vendorId, setVendorId] = useState("");
   const [merchantName, setMerchantName] = useState("");
   const [description, setDescription] = useState("");
-  const [ownerName, setOwnerName] = useState(role.userName);
-  const [department, setDepartment] = useState(role.department);
-  const [billingEmail, setBillingEmail] = useState("ap@villeto.com");
-  const [seatInfo, setSeatInfo] = useState("Standard plan");
-  const [glAccount, setGlAccount] = useState("6300 · Cloud Hosting & SaaS");
+  const [ownerName, setOwnerName] = useState("");
+  const [departmentManaged, setDepartmentManaged] = useState(false);
+  const [department, setDepartment] = useState("");
+  const [billingEmail, setBillingEmail] = useState("");
+  const [seatInfo, setSeatInfo] = useState("");
+  const [glAccount, setGlAccount] = useState("");
   const [cadence, setCadence] = useState<SubscriptionCadence>("monthly");
   const [pricingModel, setPricingModel] = useState<PricingModel>("fixed");
   const [currency, setCurrency] = useState<Currency>("USD");
   const [amount, setAmount] = useState("");
-  const [variancePercent, setVariancePercent] = useState("10");
-  const [noticeDays, setNoticeDays] = useState("30");
-  const [firstDate, setFirstDate] = useState("2027-01-05");
+  const [variancePercent, setVariancePercent] = useState("");
+  const [noticeDays, setNoticeDays] = useState("");
+  const [firstDate, setFirstDate] = useState("");
   const [cardMode, setCardMode] = useState<"existing_card" | "new_card">("existing_card");
-  const [cardId, setCardId] = useState(eligibleCards[0]?.id ?? "");
+  const [cardId, setCardId] = useState("");
 
   const vendor = DEMO_VENDORS.find((v) => v.id === vendorId);
   const finalMerchant = vendorId === "custom" ? merchantName.trim() : vendor?.name ?? "";
@@ -148,6 +159,85 @@ export function NewCardSpendModal({
     const m = finalMerchant.toLowerCase();
     return !!m && !locked.includes(m.split(" ")[0]) && !m.includes(locked.split(" ")[0]);
   }, [cardMode, selectedCard, finalMerchant]);
+
+  const canSubmit = useMemo(() => {
+    if (!finalMerchant || !description.trim() || !department.trim()) return false;
+    if (cardMode === "existing_card" && (!selectedCard || lockedConflict)) return false;
+    if (spendKind === "recurring") {
+      if (!firstDate.trim()) return false;
+    } else {
+      if (!amount.trim() || Number(amount) <= 0 || !firstDate.trim()) return false;
+    }
+    return true;
+  }, [
+    finalMerchant,
+    description,
+    department,
+    cardMode,
+    selectedCard,
+    lockedConflict,
+    spendKind,
+    firstDate,
+    amount,
+  ]);
+
+  function handleQuickFill() {
+    const unlockedCard =
+      eligibleCards.find((c) => !c.lockedVendorName) ?? eligibleCards[0];
+    if (spendKind === "recurring") {
+      setVendorId("vnd_aws");
+      setMerchantName("");
+      setDescription("Production Cloud & Staging Cluster");
+      setDepartment("Engineering");
+      setDepartmentManaged(false);
+      setOwnerName("Tunde Bakare");
+      setCadence("monthly");
+      setPricingModel("variable");
+      setCurrency("USD");
+      setAmount("850");
+      setVariancePercent("10");
+      setNoticeDays("30");
+      setFirstDate("2027-01-05");
+      setSeatInfo("Enterprise Usage Pool");
+      setBillingEmail("ap@villeto.com");
+      setGlAccount("6300 · Cloud Hosting & SaaS");
+      if (unlockedCard) {
+        setCardMode("existing_card");
+        setCardId(unlockedCard.id);
+      } else {
+        setCardMode("new_card");
+      }
+    } else {
+      setVendorId("custom");
+      setMerchantName("Namecheap Inc.");
+      setDescription("Annual .com & .ng Domain Renewal");
+      setDepartment("Engineering");
+      setCurrency("USD");
+      setAmount("145");
+      setFirstDate("2027-01-05");
+      setGlAccount("6300 · Cloud Hosting & SaaS");
+      setCardMode("new_card");
+    }
+  }
+
+  function handleClearForm() {
+    setAgreementMode("none");
+    setSelectedAgreementId("");
+    setVendorId("");
+    setMerchantName("");
+    setDescription("");
+    setOwnerName("");
+    setDepartmentManaged(false);
+    setDepartment("");
+    setBillingEmail("");
+    setSeatInfo("");
+    setGlAccount("");
+    setAmount("");
+    setVariancePercent("");
+    setNoticeDays("");
+    setFirstDate("");
+    setCardId("");
+  }
 
   const selectedAgreement: DemoVendorAgreement | undefined =
     agreementMode === "existing"
@@ -213,7 +303,7 @@ export function NewCardSpendModal({
         vendorId: vendor && vendorId !== "custom" ? vendor.id : null,
         merchantName: finalMerchant,
         description: description.trim(),
-        ownerName: ownerName.trim() || role.userName,
+        ownerName: departmentManaged ? null : ownerName.trim() || null,
         department,
         billingEmail: billingEmail.trim(),
         seatOrUnitInfo: seatInfo.trim(),
@@ -283,18 +373,51 @@ export function NewCardSpendModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-[#10231d]">
-            New Card Spend
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#68726d]">
-            Record a recurring subscription or a one-off vendor purchase, and choose
-            which card pays for it.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="max-w-xl rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0">
+        <form onSubmit={handleSubmit} className="flex flex-col max-h-[90vh]">
+          {/* Fixed Header */}
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-black/[0.06] shrink-0">
+            <div className="flex items-start justify-between gap-3 pr-7">
+              <div>
+                <DialogTitle className="text-base font-bold text-[#10231d]">
+                  {spendKind === "recurring"
+                    ? "New Card Subscription"
+                    : "New One-Off Card Purchase"}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-[#68726d] mt-1">
+                  {spendKind === "recurring"
+                    ? "Register a recurring company card commitment, optional vendor agreement, and payment card."
+                    : "Record a one-off vendor purchase on an existing company card or a single-use virtual card."}
+                </DialogDescription>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleQuickFill}
+                  className="h-7.5 rounded-lg border-[#087f70]/30 bg-[#f0faf8] text-[#087f70] hover:bg-[#e1f5f0] text-[11px] font-semibold px-2.5"
+                >
+                  <Sparkles className="w-3 h-3 mr-1" />
+                  Quick Fill
+                </Button>
+                {(vendorId || description || department) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleClearForm}
+                    className="h-7.5 rounded-lg text-[11px] text-gray-500 hover:text-gray-800 px-2"
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
+            </div>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 py-1 text-xs">
+          {/* Scrollable Body */}
+          <div className="flex-1 overflow-y-auto modal-scrollbar px-6 py-4 space-y-4 text-xs">
           {/* Step 1 — What kind of spend */}
           <div className="space-y-1.5">
             <p className="font-semibold text-[#10231d]">1. What are you paying for?</p>
@@ -436,7 +559,7 @@ export function NewCardSpendModal({
                 <label className="font-semibold text-gray-700">Vendor *</label>
                 <Select value={vendorId} onValueChange={setVendorId}>
                   <SelectTrigger className="h-9 rounded-xl text-xs">
-                    <SelectValue />
+                    <SelectValue placeholder="Select vendor" />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl text-xs">
                     {DEMO_VENDORS.map((v) => (
@@ -479,20 +602,9 @@ export function NewCardSpendModal({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-3">
               <div className="space-y-1">
-                <label className="font-semibold text-gray-700">
-                  {spendKind === "recurring" ? "Subscription owner" : "Requested by"}
-                </label>
-                <input
-                  type="text"
-                  value={ownerName}
-                  onChange={(e) => setOwnerName(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-gray-700">Department</label>
+                <label className="font-semibold text-gray-700">Department *</label>
                 <input
                   type="text"
                   value={department}
@@ -500,6 +612,53 @@ export function NewCardSpendModal({
                   className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
                 />
               </div>
+
+              {spendKind === "recurring" && (
+                <div className="p-3 rounded-xl border border-black/[0.07] bg-[#f8fbfa] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <label className="font-semibold text-[#10231d]">
+                        Subscription Manager
+                      </label>
+                      <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-medium text-gray-500">
+                        Optional
+                      </span>
+                    </div>
+                    <label className="flex items-center gap-2 text-[11px] font-medium text-[#087f70] cursor-pointer select-none">
+                      <Checkbox
+                        checked={departmentManaged}
+                        onCheckedChange={(checked) =>
+                          setDepartmentManaged(checked === true)
+                        }
+                      />
+                      Department-managed
+                    </label>
+                  </div>
+
+                  {!departmentManaged ? (
+                    <>
+                      <input
+                        type="text"
+                        value={ownerName}
+                        onChange={(e) => setOwnerName(e.target.value)}
+                        placeholder="e.g. Tunde Bakare (or leave blank for dept queue)"
+                        className="w-full h-9 px-3 rounded-xl border border-gray-200 bg-white text-xs"
+                      />
+                      <p className="text-[10px] text-[#68726d] leading-relaxed">
+                        Person accountable for subscription renewals, cancellation
+                        decisions, and lifecycle reviews. This does not determine who can
+                        access the subscription.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-[#52605a] leading-relaxed">
+                      No individual assigned — renewal alerts and lifecycle tasks will
+                      route to the authorized <strong>{department || "Department"}</strong>{" "}
+                      workflow queue.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {spendKind === "recurring" ? (
@@ -583,7 +742,9 @@ export function NewCardSpendModal({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="font-semibold text-gray-700">First charge date</label>
+                    <label className="font-semibold text-gray-700">
+                      First charge date *
+                    </label>
                     <DatePicker
                       date={parseIsoDate(firstDate)}
                       setDate={(d) => {
@@ -808,7 +969,10 @@ export function NewCardSpendModal({
             )}
           </div>
 
-          <DialogFooter className="pt-1">
+          </div>
+
+          {/* Sticky Footer */}
+          <DialogFooter className="px-6 py-4 border-t border-black/[0.06] bg-white shrink-0">
             <Button
               type="button"
               variant="outline"
@@ -819,7 +983,8 @@ export function NewCardSpendModal({
             </Button>
             <Button
               type="submit"
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+              disabled={!canSubmit}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {spendKind === "recurring" ? "Create Subscription" : "Record Purchase"}
             </Button>
@@ -849,15 +1014,16 @@ export function NewCardSpendModal({
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
-   Request Card — for people without issuing rights. They can ask for a new card
-   OR ask to put a vendor on an existing shared company card.
+   New Card Request — clearly separated into:
+   1. New Card (Subscription Card, Single-Use Card, or Employee T&E Card)
+   2. Card Top-Up (Add funds or increase limit on an existing Villeto card)
    ─────────────────────────────────────────────────────────────────────────── */
 export function RequestCardModal({
   open,
   onOpenChange,
   role,
   displayUserName,
-  sharedCompanyCards,
+  topUpCards,
   defaultType = "subscription_virtual_card",
   onSubmitted,
 }: {
@@ -865,225 +1031,414 @@ export function RequestCardModal({
   onOpenChange: (open: boolean) => void;
   role: DemoRoleProfile;
   displayUserName: string;
-  sharedCompanyCards: DemoCardInstrument[];
+  topUpCards: DemoCardInstrument[];
   defaultType?: CardRequestType;
   onSubmitted: () => void;
 }) {
   const submitCardRequest = useCardSubscriptionsDemoStore((s) => s.submitCardRequest);
 
-  const [type, setType] = useState<CardRequestType>(defaultType);
-  const [assignment, setAssignment] = useState<"new_virtual_card" | "existing_card">(
-    "new_virtual_card",
+  const [requestMode, setRequestMode] = useState<"new_card" | "top_up">(
+    defaultType === "card_top_up" ? "top_up" : "new_card",
   );
-  const [targetCardId, setTargetCardId] = useState(sharedCompanyCards[0]?.id ?? "");
+  const [newCardType, setNewCardType] = useState<
+    "subscription_virtual_card" | "one_off_vendor_spend" | "employee_te_card"
+  >(
+    defaultType === "one_off_vendor_spend" || defaultType === "employee_te_card"
+      ? defaultType
+      : "subscription_virtual_card",
+  );
+  const [targetCardId, setTargetCardId] = useState("");
   const [vendor, setVendor] = useState("");
   const [justification, setJustification] = useState("");
   const [requester, setRequester] = useState(displayUserName);
   const [dept, setDept] = useState(role.department);
   const [currency, setCurrency] = useState<Currency>("USD");
-  const [limit, setLimit] = useState("250");
+  const [limit, setLimit] = useState("");
   const [cadence, setCadence] = useState<SubscriptionCadence>("monthly");
 
-  const usesCardChoice = type === "subscription_virtual_card" || type === "one_off_vendor_spend";
+  const selectedTopUpCard = topUpCards.find((c) => c.id === targetCardId) ?? null;
+
+  const hasAnyInput = Boolean(
+    vendor.trim() || justification.trim() || limit.trim() || targetCardId,
+  );
+
+  const isFormValid =
+    requestMode === "top_up"
+      ? Boolean(
+          targetCardId &&
+            justification.trim() &&
+            limit.trim() &&
+            Number(limit) > 0,
+        )
+      : Boolean(
+          vendor.trim() &&
+            justification.trim() &&
+            limit.trim() &&
+            Number(limit) > 0,
+        );
+
+  function resetForm() {
+    setRequestMode(defaultType === "card_top_up" ? "top_up" : "new_card");
+    setNewCardType(
+      defaultType === "one_off_vendor_spend" || defaultType === "employee_te_card"
+        ? defaultType
+        : "subscription_virtual_card",
+    );
+    setTargetCardId("");
+    setVendor("");
+    setJustification("");
+    setRequester(displayUserName);
+    setDept(role.department);
+    setCurrency("USD");
+    setLimit("");
+    setCadence("monthly");
+  }
+
+  function handleQuickFill() {
+    if (requestMode === "top_up") {
+      const card = topUpCards[0];
+      if (card) {
+        setTargetCardId(card.id);
+        setCurrency(card.currency);
+        setLimit(card.currency === "NGN" ? "150000" : "500");
+        setJustification(
+          `Additional balance needed to cover upcoming ${card.alias} charges this cycle.`,
+        );
+      }
+      return;
+    }
+
+    if (newCardType === "employee_te_card") {
+      setVendor("Q1 Client Summit · Abuja");
+      setJustification("Travel, hotel, and ground transport for 3-day client onboarding.");
+      setCurrency("NGN");
+      setLimit("250000");
+    } else if (newCardType === "one_off_vendor_spend") {
+      setVendor("Namecheap Inc. · SSL & Domains");
+      setJustification("Annual production domain and wildcard SSL certificate renewal.");
+      setCurrency("USD");
+      setLimit("180");
+    } else {
+      setVendor("Linear Orbit Inc.");
+      setJustification("Issue tracking workspace for 18 engineering seats approved by CTO.");
+      setCurrency("USD");
+      setLimit("320");
+      setCadence("monthly");
+    }
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!vendor.trim() || !justification.trim()) {
-      toast.error("Fill in the vendor / purpose and the business justification.");
+    if (!isFormValid) {
+      toast.error("Please complete all required request fields.");
       return;
     }
-    submitCardRequest({
-      requestType: type,
-      cardAssignmentMode: usesCardChoice ? assignment : undefined,
-      targetCardId: usesCardChoice && assignment === "existing_card" ? targetCardId : null,
-      requesterName: requester.trim() || displayUserName,
-      department: dept.trim() || role.department,
-      vendorOrPurpose: vendor.trim(),
-      justification: justification.trim(),
-      currency,
-      requestedLimit: Number(limit) || 100,
-      cadence: type === "subscription_virtual_card" ? cadence : "one_off",
-    });
-    setVendor("");
-    setJustification("");
+
+    if (requestMode === "top_up" && selectedTopUpCard) {
+      submitCardRequest({
+        requestType: "card_top_up",
+        targetCardId: selectedTopUpCard.id,
+        requesterName: requester.trim() || displayUserName,
+        department: dept.trim() || role.department,
+        vendorOrPurpose: `Top-Up · ${selectedTopUpCard.alias} •••• ${selectedTopUpCard.last4}`,
+        justification: justification.trim(),
+        currency: selectedTopUpCard.currency,
+        requestedLimit: Number(limit) || 100,
+        cadence: "one_off",
+      });
+    } else {
+      submitCardRequest({
+        requestType: newCardType,
+        cardAssignmentMode: "new_virtual_card",
+        targetCardId: null,
+        requesterName: requester.trim() || displayUserName,
+        department: dept.trim() || role.department,
+        vendorOrPurpose: vendor.trim(),
+        justification: justification.trim(),
+        currency,
+        requestedLimit: Number(limit) || 100,
+        cadence: newCardType === "subscription_virtual_card" ? cadence : "one_off",
+      });
+    }
+
+    resetForm();
     onOpenChange(false);
     onSubmitted();
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-[#10231d]">
-            Request Card or Spend Approval
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#68726d]">
-            Finance reviews every request. You can ask for a new card, or ask to use a
-            shared company card that already exists.
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog
+      open={open}
+      onOpenChange={(val) => {
+        if (!val) resetForm();
+        onOpenChange(val);
+      }}
+    >
+      <DialogContent className="sm:max-w-2xl rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0">
+        <form onSubmit={handleSubmit} className="flex flex-col max-h-[90vh]">
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-black/[0.06] shrink-0 text-left">
+            <div className="flex items-start justify-between gap-3 pr-8">
+              <div>
+                <DialogTitle className="text-base font-bold text-[#10231d]">
+                  New Card Request
+                </DialogTitle>
+                <DialogDescription className="text-xs text-[#68726d] mt-1">
+                  Ask Finance to issue a new Villeto card or load additional funds onto an existing card.
+                </DialogDescription>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {hasAnyInput && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={resetForm}
+                    className="h-8 px-2.5 rounded-lg text-[11px] font-semibold text-gray-500 hover:text-gray-800"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                    Clear
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleQuickFill}
+                  className="h-8 px-3 rounded-lg text-[11px] font-semibold border-[#087f70]/30 text-[#087f70] bg-[#f0faf8] hover:bg-[#e1f5f1]"
+                >
+                  <Sparkles className="w-3.5 h-3.5 mr-1" />
+                  Quick Fill
+                </Button>
+              </div>
+            </div>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-3 py-1 text-xs">
-          <div className="space-y-1">
-            <label className="font-semibold text-gray-700">What do you need?</label>
-            <Select value={type} onValueChange={(v) => setType(v as CardRequestType)}>
-              <SelectTrigger className="h-9 rounded-xl text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="rounded-xl text-xs">
-                <SelectItem value="subscription_virtual_card">
-                  Recurring vendor subscription
-                </SelectItem>
-                <SelectItem value="one_off_vendor_spend">One-off vendor purchase</SelectItem>
-                <SelectItem value="employee_te_card">
-                  Employee T&amp;E card (travel &amp; field spend)
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {usesCardChoice && (
-            <div className="space-y-2">
-              <label className="font-semibold text-gray-700">Which card should pay?</label>
-              <div className="grid grid-cols-2 gap-2">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden modal-scrollbar px-6 py-4 space-y-4 text-xs">
+            {/* Step 1: New Card vs Card Top-Up */}
+            <div className="space-y-1.5">
+              <label className="font-semibold text-[#10231d]">Request Type</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setAssignment("new_virtual_card")}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer ${
-                    assignment === "new_virtual_card"
+                  onClick={() => setRequestMode("new_card")}
+                  className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
+                    requestMode === "new_card"
                       ? "border-[#087f70] bg-[#f0faf8]"
-                      : "border-gray-200 bg-white"
+                      : "border-gray-200 bg-white hover:bg-gray-50"
                   }`}
                 >
-                  <p className="font-bold text-[#10231d]">
-                    {type === "one_off_vendor_spend" ? "New single-use card" : "New virtual card"}
-                  </p>
-                  <p className="text-[10px] text-[#68726d] mt-0.5">
-                    Finance issues a card locked to this vendor.
+                  <p className="font-bold text-[#10231d]">Issue New Card</p>
+                  <p className="text-[11px] text-[#68726d] mt-0.5">
+                    Request a new virtual subscription card, single-use card, or employee T&amp;E card.
                   </p>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAssignment("existing_card")}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer ${
-                    assignment === "existing_card"
+                  onClick={() => setRequestMode("top_up")}
+                  className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
+                    requestMode === "top_up"
                       ? "border-[#087f70] bg-[#f0faf8]"
-                      : "border-gray-200 bg-white"
+                      : "border-gray-200 bg-white hover:bg-gray-50"
                   }`}
                 >
-                  <p className="font-bold text-[#10231d]">Existing company card</p>
-                  <p className="text-[10px] text-[#68726d] mt-0.5">
-                    No new card — Finance just approves the spend.
+                  <p className="font-bold text-[#10231d]">Top Up Existing Card</p>
+                  <p className="text-[11px] text-[#68726d] mt-0.5">
+                    Request additional funds or a limit increase on an existing Villeto card.
                   </p>
                 </button>
               </div>
-              {assignment === "existing_card" && (
-                <Select value={targetCardId} onValueChange={setTargetCardId}>
-                  <SelectTrigger className="h-9 rounded-xl text-xs">
-                    <SelectValue placeholder="Choose a shared company card" />
+            </div>
+
+            {requestMode === "new_card" ? (
+              <>
+                <div className="space-y-1">
+                  <label className="font-semibold text-gray-700">Card Purpose *</label>
+                  <Select
+                    value={newCardType}
+                    onValueChange={(v) => {
+                      const next = v as
+                        | "subscription_virtual_card"
+                        | "one_off_vendor_spend"
+                        | "employee_te_card";
+                      setNewCardType(next);
+                      setCurrency(next === "employee_te_card" ? "NGN" : "USD");
+                    }}
+                  >
+                    <SelectTrigger className="h-9 w-full rounded-xl text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl text-xs">
+                      <SelectItem value="subscription_virtual_card">
+                        Dedicated Virtual Subscription Card (SaaS / Cloud / Ads)
+                      </SelectItem>
+                      <SelectItem value="one_off_vendor_spend">
+                        Single-Use Virtual Card (One-off vendor purchase)
+                      </SelectItem>
+                      <SelectItem value="employee_te_card">
+                        Employee T&amp;E Card (Travel &amp; field expenses)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-semibold text-gray-700">
+                    {newCardType === "employee_te_card"
+                      ? "Trip / Purpose *"
+                      : "Vendor / Software *"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={vendor}
+                    onChange={(e) => setVendor(e.target.value)}
+                    placeholder={
+                      newCardType === "employee_te_card"
+                        ? "e.g. Q1 Client Summit, Lagos"
+                        : "e.g. Linear, Datadog, GitHub"
+                    }
+                    className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="space-y-1.5">
+                <label className="font-semibold text-gray-700">
+                  Select Card to Top Up *
+                </label>
+                <Select
+                  value={targetCardId}
+                  onValueChange={(id) => {
+                    setTargetCardId(id);
+                    const found = topUpCards.find((c) => c.id === id);
+                    if (found) setCurrency(found.currency);
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-full rounded-xl text-xs">
+                    <SelectValue placeholder="Choose an existing Villeto card…" />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl text-xs">
-                    {sharedCompanyCards.map((c) => (
+                    {topUpCards.map((c) => (
                       <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.alias} · •••• {c.last4} ({c.currency})
+                        {c.alias} · •••• {c.last4} ({c.currency} · Avail:{" "}
+                        {formatMoney(c.availableCardBalance ?? 0, c.currency)})
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              )}
-            </div>
-          )}
+                {selectedTopUpCard && (
+                  <p className="text-[11px] text-[#68726d]">
+                    Current balance:{" "}
+                    <strong className="text-[#10231d]">
+                      {formatMoney(
+                        selectedTopUpCard.availableCardBalance ?? 0,
+                        selectedTopUpCard.currency,
+                      )}
+                    </strong>{" "}
+                    · Monthly cap:{" "}
+                    <strong className="text-[#10231d]">
+                      {selectedTopUpCard.monthlyLimit
+                        ? formatMoney(
+                            selectedTopUpCard.monthlyLimit,
+                            selectedTopUpCard.currency,
+                          )
+                        : "No cap"}
+                    </strong>
+                  </p>
+                )}
+              </div>
+            )}
 
-          <div className="space-y-1">
-            <label className="font-semibold text-gray-700">
-              {type === "employee_te_card" ? "Trip / purpose *" : "Vendor / software *"}
-            </label>
-            <input
-              type="text"
-              value={vendor}
-              onChange={(e) => setVendor(e.target.value)}
-              placeholder={
-                type === "employee_te_card" ? "e.g. Q1 client summit, Lagos" : "e.g. Linear, GitHub"
-              }
-              className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="font-semibold text-gray-700">Business justification *</label>
-            <input
-              type="text"
-              value={justification}
-              onChange={(e) => setJustification(e.target.value)}
-              placeholder="Why is this needed, and who signed off?"
-              className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-semibold text-gray-700">Requester</label>
+              <label className="font-semibold text-gray-700">Business Justification *</label>
               <input
                 type="text"
-                value={requester}
-                onChange={(e) => setRequester(e.target.value)}
+                required
+                value={justification}
+                onChange={(e) => setJustification(e.target.value)}
+                placeholder="Why is this needed, and who signed off?"
                 className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
               />
             </div>
-            <div className="space-y-1">
-              <label className="font-semibold text-gray-700">Department</label>
-              <input
-                type="text"
-                value={dept}
-                onChange={(e) => setDept(e.target.value)}
-                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1 min-w-0">
+                <label className="font-semibold text-gray-700">Requester</label>
+                <input
+                  type="text"
+                  value={requester}
+                  onChange={(e) => setRequester(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <label className="font-semibold text-gray-700">Department</label>
+                <input
+                  type="text"
+                  value={dept}
+                  onChange={(e) => setDept(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                />
+              </div>
             </div>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="space-y-1">
-              <label className="font-semibold text-gray-700">Currency</label>
-              <Select value={currency} onValueChange={(v) => setCurrency(v as Currency)}>
-                <SelectTrigger className="h-9 rounded-xl text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl text-xs">
-                  <SelectItem value="USD">USD</SelectItem>
-                  <SelectItem value="NGN">NGN</SelectItem>
-                  <SelectItem value="GHS">GHS</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold text-gray-700">
-                {type === "subscription_virtual_card" ? "Amount per cycle" : "Amount / limit"}
-              </label>
-              <input
-                type="number"
-                value={limit}
-                onChange={(e) => setLimit(e.target.value)}
-                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
-              />
-            </div>
-            {type === "subscription_virtual_card" && (
-              <div className="space-y-1">
-                <label className="font-semibold text-gray-700">Cadence</label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1 min-w-0">
+                <label className="font-semibold text-gray-700">Currency</label>
                 <Select
-                  value={cadence}
-                  onValueChange={(v) => setCadence(v as SubscriptionCadence)}
+                  value={currency}
+                  disabled={requestMode === "top_up" && Boolean(selectedTopUpCard)}
+                  onValueChange={(v) => setCurrency(v as Currency)}
                 >
-                  <SelectTrigger className="h-9 rounded-xl text-xs">
+                  <SelectTrigger className="h-9 w-full rounded-xl text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl text-xs">
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="quarterly">Quarterly</SelectItem>
-                    <SelectItem value="yearly">Yearly</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                    <SelectItem value="NGN">NGN</SelectItem>
+                    <SelectItem value="GHS">GHS</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-            )}
+              <div className="space-y-1 min-w-0">
+                <label className="font-semibold text-gray-700">
+                  {requestMode === "top_up"
+                    ? "Top-Up Amount *"
+                    : newCardType === "subscription_virtual_card"
+                      ? "Monthly Cap *"
+                      : "Requested Limit *"}
+                </label>
+                <input
+                  type="number"
+                  required
+                  placeholder="e.g. 250"
+                  value={limit}
+                  onChange={(e) => setLimit(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+                />
+              </div>
+              {requestMode === "new_card" && newCardType === "subscription_virtual_card" && (
+                <div className="space-y-1 min-w-0">
+                  <label className="font-semibold text-gray-700">Cadence</label>
+                  <Select
+                    value={cadence}
+                    onValueChange={(v) => setCadence(v as SubscriptionCadence)}
+                  >
+                    <SelectTrigger className="h-9 w-full rounded-xl text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl text-xs">
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                      <SelectItem value="quarterly">Quarterly</SelectItem>
+                      <SelectItem value="yearly">Yearly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
           </div>
 
-          <DialogFooter className="pt-2">
+          <DialogFooter className="px-6 py-4 border-t border-black/[0.06] bg-white shrink-0">
             <Button
               type="button"
               variant="outline"
@@ -1094,7 +1449,8 @@ export function RequestCardModal({
             </Button>
             <Button
               type="submit"
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+              disabled={!isFormValid}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold disabled:opacity-50"
             >
               Submit Request
             </Button>

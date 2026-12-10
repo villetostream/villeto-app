@@ -11,6 +11,7 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   CreditCard,
   Eye,
   FileCheck2,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { Cards, Shop } from "iconsax-reactjs";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StatsCard } from "@/components/dashboard/landing/StatCard";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -84,6 +86,7 @@ import type {
   DemoCardTransaction,
   DemoIntakeDocument,
   DemoRoleId,
+  DemoRoleProfile,
   DemoVendorProfile,
   DemoViewKey,
   SubscriptionStatus,
@@ -152,6 +155,7 @@ export function CardSubscriptionsDemoWorkspace({
     walletBalanceNgn,
     instruments,
     subscriptions,
+    subscriptionTasks,
     requests,
     fundingEvents,
     statements,
@@ -162,6 +166,7 @@ export function CardSubscriptionsDemoWorkspace({
     setActiveRoleId,
     resetData,
     reassignSubscriptionOwner,
+    completeSubscriptionTask,
     updateSubscriptionStatus,
     linkSubscriptionToAgreement,
     toggleCardStatus,
@@ -214,6 +219,7 @@ export function CardSubscriptionsDemoWorkspace({
     null,
   );
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [inspectTxId, setInspectTxId] = useState<string | null>(null);
   const [inspectVendor, setInspectVendor] = useState<DemoVendorProfile | null>(null);
   const [multiLinkDocId, setMultiLinkDocId] = useState<string | null>(null);
@@ -234,6 +240,9 @@ export function CardSubscriptionsDemoWorkspace({
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [subViewMode, setSubViewMode] = useState<"all_accessible" | "my_responsibilities">(
+    "all_accessible",
+  );
   const [cardTypeFilter, setCardTypeFilter] = useState<
     "all" | "company" | "external" | "employee" | "mine"
   >("all");
@@ -385,16 +394,34 @@ export function CardSubscriptionsDemoWorkspace({
     [subscriptions, legalEntityId],
   );
 
+  // Subscription visibility is governed strictly by subscription RBAC scope (NOT ownerName!)
   const entitySubscriptions = useMemo(
     () =>
       allEntitySubscriptionsUnscoped.filter((s) => {
-        if (role.cardVisibilityScope === "company") return true;
-        if (role.cardVisibilityScope === "department") {
-          return s.department === role.department || s.ownerName === role.userName;
+        if (role.subscriptionPermissions.viewScope === "entity") return true;
+        if (role.subscriptionPermissions.viewScope === "department") {
+          return s.department === role.department;
         }
-        return s.ownerName === role.userName;
+        return false;
       }),
     [allEntitySubscriptionsUnscoped, role],
+  );
+
+  // Task-based My Responsibilities (tasks assigned to current user OR unassigned in their department)
+  const myResponsibilityTasks = useMemo(
+    () =>
+      subscriptionTasks.filter((t) => {
+        if (t.legalEntityId !== legalEntityId) return false;
+        const isAssignedToMe =
+          t.assigneeUserName === role.userName ||
+          (role.id === "finance_controller" && t.assigneeUserName === "Sodiq Stars");
+        const isMyDeptQueue =
+          t.assigneeUserName === null &&
+          (role.subscriptionPermissions.viewScope === "entity" ||
+            t.department === role.department);
+        return isAssignedToMe || isMyDeptQueue;
+      }),
+    [subscriptionTasks, legalEntityId, role],
   );
 
   const entityRequests = useMemo(
@@ -431,34 +458,29 @@ export function CardSubscriptionsDemoWorkspace({
     [transactions, legalEntityId],
   );
 
+  // Transaction visibility is governed strictly by Card/Transaction RBAC scope — NEVER inherited from Subscription Manager!
+  const canSeeCardTransaction = (tx: DemoCardTransaction) => {
+    const card = findInstrument(tx.cardInstrumentId);
+    if (role.cardVisibilityScope === "company") return true;
+    if (role.cardVisibilityScope === "department") {
+      return card?.department === role.department;
+    }
+    return Boolean(card && isCardOwnedByCurrentUser(card));
+  };
+
   const scopedEntityTransactions = useMemo(() => {
     return allEntityTransactionsUnscoped.filter((tx) => {
+      if (!canSeeCardTransaction(tx)) return false;
       const card = findInstrument(tx.cardInstrumentId);
-      const linkedSub = tx.subscriptionId
-        ? allEntitySubscriptionsUnscoped.find((s) => s.id === tx.subscriptionId)
-        : null;
-
       if (effectiveTxScope === "company") return true;
       if (effectiveTxScope === "department") {
-        return (
-          card?.department === role.department ||
-          linkedSub?.department === role.department
-        );
+        return card?.department === role.department;
       }
-      // "own" -> My Transactions: employee's own card OR subscription where they are the Owner
-      return (
-        (card && isCardOwnedByCurrentUser(card)) ||
-        linkedSub?.ownerName === role.userName ||
-        (role.id === "finance_controller" && linkedSub?.ownerName === "Sodiq Stars")
-      );
+      // "own" -> My Transactions: strictly cards owned by the current user
+      return Boolean(card && isCardOwnedByCurrentUser(card));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    allEntityTransactionsUnscoped,
-    allEntitySubscriptionsUnscoped,
-    effectiveTxScope,
-    role,
-  ]);
+  }, [allEntityTransactionsUnscoped, effectiveTxScope, role]);
 
   const entityIntakeDocs = useMemo(
     () => intakeDocs.filter((d) => d.legalEntityId === legalEntityId),
@@ -473,7 +495,7 @@ export function CardSubscriptionsDemoWorkspace({
         return (
           sub.merchantName.toLowerCase().includes(q) ||
           sub.description.toLowerCase().includes(q) ||
-          sub.ownerName.toLowerCase().includes(q) ||
+          (sub.ownerName || "Department Queue").toLowerCase().includes(q) ||
           sub.department.toLowerCase().includes(q)
         );
       }
@@ -641,7 +663,7 @@ export function CardSubscriptionsDemoWorkspace({
 
               {view === "subscriptions" && (
                 <>
-                  {role.cardVisibilityScope !== "own" ? (
+                  {role.subscriptionPermissions.canCreate ? (
                     <Button
                       type="button"
                       onClick={() => {
@@ -1107,109 +1129,275 @@ export function CardSubscriptionsDemoWorkspace({
         ))}
 
       {/* ── SCREEN 2: Cards → Card Requests ── */}
-      {view === "requests" && (
-        <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-2xs space-y-3">
-          {entityRequests.length === 0 ? (
-            <p className="text-xs text-gray-400 py-8 text-center">
-              No card or top-up requests in your scope.
-            </p>
-          ) : (
-            entityRequests.map((req) => {
-              const allowedToApprove = canApproveRequest(req.department);
-              return (
-                <div
-                  key={req.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border border-gray-100 hover:bg-[#fbfcfb]"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[#10231d]">
-                        {req.vendorOrPurpose}
+      {view === "requests" &&
+        (() => {
+          const selectedReq = selectedRequestId
+            ? entityRequests.find((r) => r.id === selectedRequestId) ?? null
+            : null;
+
+          if (selectedReq) {
+            const allowedToApprove = canApproveRequest(selectedReq.department);
+            const targetCard = selectedReq.targetCardId
+              ? findInstrument(selectedReq.targetCardId)
+              : null;
+            const typeLabel =
+              selectedReq.requestType === "subscription_virtual_card"
+                ? "Subscription Card"
+                : selectedReq.requestType === "one_off_vendor_spend"
+                  ? "Single-Use Card"
+                  : selectedReq.requestType === "card_top_up"
+                    ? "Card Balance Top-Up"
+                    : "Employee T&E Card";
+            const typeBadgeClass =
+              selectedReq.requestType === "subscription_virtual_card"
+                ? "bg-emerald-50 text-emerald-700"
+                : selectedReq.requestType === "one_off_vendor_spend"
+                  ? "bg-teal-50 text-teal-800"
+                  : selectedReq.requestType === "card_top_up"
+                    ? "bg-amber-50 text-amber-800"
+                    : "bg-blue-50 text-blue-700";
+
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRequestId(null)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#087f70] hover:underline cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Back to Card Requests
+                  </button>
+
+                  {selectedReq.status === "pending" ? (
+                    allowedToApprove ? (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            rejectCardRequest(selectedReq.id);
+                            toast.info("Request rejected");
+                          }}
+                          className="h-9 rounded-xl border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold"
+                        >
+                          <XCircle className="w-3.5 h-3.5 mr-1.5" />
+                          Reject Request
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            const res = approveCardRequest(selectedReq.id);
+                            toast.success(res.message);
+                          }}
+                          className="h-9 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                          Approve Request
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 text-xs font-medium text-gray-500">
+                        <Lock className="w-3.5 h-3.5" /> Awaiting Finance Approver
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                          req.requestType === "subscription_virtual_card"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : req.requestType === "one_off_vendor_spend"
-                            ? "bg-teal-50 text-teal-800"
-                            : req.requestType === "card_top_up"
-                            ? "bg-amber-50 text-amber-800"
-                            : "bg-blue-50 text-blue-700"
-                        }`}
-                      >
-                        {req.requestType === "subscription_virtual_card"
-                          ? "Subscription Spend"
-                          : req.requestType === "one_off_vendor_spend"
-                          ? "One-Off Vendor Purchase"
-                          : req.requestType === "card_top_up"
-                          ? "Card Balance Top-Up"
-                          : "Employee T&E Card"}
-                      </span>
-                      {req.cardAssignmentMode === "existing_card" && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-gray-100 text-gray-700">
-                          Existing Card
+                    )
+                  ) : (
+                    <StatusBadge status={selectedReq.status} />
+                  )}
+                </div>
+
+                {/* Request Summary Card */}
+                <div className="bg-white rounded-2xl border border-black/[0.06] p-6 shadow-2xs space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 pb-5">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-bold text-[#10231d]">
+                          {selectedReq.vendorOrPurpose}
+                        </h2>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold ${typeBadgeClass}`}
+                        >
+                          {typeLabel}
                         </span>
-                      )}
-                      <StatusBadge status={req.status} />
+                        <StatusBadge status={selectedReq.status} />
+                      </div>
+                      <p className="text-xs text-[#68726d]">
+                        Submitted by <strong className="text-[#10231d]">{selectedReq.requesterName}</strong> ({selectedReq.department}) · {selectedReq.requestedAt}
+                      </p>
                     </div>
-                    <p className="text-xs text-gray-600">
-                      Requested by <strong>{req.requesterName}</strong> ({req.department}) ·{" "}
-                      {req.requestedAt}
-                    </p>
-                    <p className="text-[11px] text-[#68726d]">{req.justification}</p>
+                    <div className="text-right">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                        {selectedReq.requestType === "card_top_up"
+                          ? "Requested Top-Up"
+                          : "Requested Spend Limit"}
+                      </p>
+                      <p className="text-2xl font-extrabold text-[#087f70] mt-0.5">
+                        {formatMoney(selectedReq.requestedLimit, selectedReq.currency)}
+                      </p>
+                      <p className="text-[11px] text-gray-500 capitalize">
+                        {selectedReq.cadence === "one_off"
+                          ? "One-off load"
+                          : `${selectedReq.cadence} cap`}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-[#10231d]">
-                        {formatMoney(req.requestedLimit, req.currency)}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                        Requester &amp; Department
                       </p>
-                      <p className="text-[10px] text-gray-400 capitalize">
-                        {req.cadence === "one_off" ? "One-off load" : `${req.cadence} cap`}
+                      <p className="font-semibold text-[#10231d] mt-1">
+                        {selectedReq.requesterName}
+                      </p>
+                      <p className="text-[11px] text-[#68726d]">{selectedReq.department}</p>
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                        Fulfillment Action
+                      </p>
+                      <p className="font-semibold text-[#10231d] mt-1">
+                        {selectedReq.requestType === "card_top_up"
+                          ? "Load funds onto existing card"
+                          : selectedReq.requestType === "one_off_vendor_spend"
+                            ? "Issue single-use virtual card"
+                            : selectedReq.requestType === "employee_te_card"
+                              ? "Issue employee T&E card"
+                              : "Issue dedicated virtual card"}
+                      </p>
+                      <p className="text-[11px] text-[#68726d]">
+                        Auto-executed upon Finance approval
                       </p>
                     </div>
 
-                    {req.status === "pending" &&
-                      (allowedToApprove ? (
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                              const res = approveCardRequest(req.id);
-                              toast.success(res.message);
-                            }}
-                            className="h-8 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                            Approve
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              rejectCardRequest(req.id);
-                              toast.info("Request rejected");
-                            }}
-                            className="h-8 rounded-xl border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold"
-                          >
-                            <XCircle className="w-3.5 h-3.5 mr-1" />
-                            Reject
-                          </Button>
-                        </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                        Target Payment Instrument
+                      </p>
+                      {targetCard ? (
+                        <>
+                          <p className="font-semibold text-[#10231d] mt-1">
+                            {targetCard.alias} · •••• {targetCard.last4}
+                          </p>
+                          <p className="text-[11px] text-[#68726d]">
+                            Current balance:{" "}
+                            {formatMoney(targetCard.availableCardBalance ?? 0, targetCard.currency)}
+                          </p>
+                        </>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
-                          <Lock className="w-3 h-3" /> Awaiting Approver
-                        </span>
-                      ))}
+                        <>
+                          <p className="font-semibold text-[#10231d] mt-1">
+                            New Villeto Card ({selectedReq.currency})
+                          </p>
+                          <p className="text-[11px] text-[#68726d]">
+                            Merchant-controlled corporate card
+                          </p>
+                        </>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                        Approval Scope
+                      </p>
+                      <p className="font-semibold text-[#10231d] mt-1">
+                        {allowedToApprove ? "Authorized Approver" : "View Only"}
+                      </p>
+                      <p className="text-[11px] text-[#68726d]">
+                        {selectedReq.status === "pending"
+                          ? "Pending Finance review"
+                          : `Marked ${selectedReq.status}`}
+                      </p>
+                    </div>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      )}
+
+                {/* Justification & Approval Impact */}
+                <div className="bg-white rounded-2xl border border-black/[0.06] p-6 shadow-2xs space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                    Business Justification
+                  </h3>
+                  <p className="text-sm text-[#10231d] leading-relaxed">
+                    {selectedReq.justification}
+                  </p>
+                  <div className="p-3.5 rounded-xl bg-[#f8fbfa] border border-black/[0.06] text-xs text-[#52605a]">
+                    <strong className="text-[#10231d]">Approval impact: </strong>
+                    {selectedReq.requestType === "card_top_up" && targetCard
+                      ? `Approving this request immediately loads ${formatMoney(selectedReq.requestedLimit, selectedReq.currency)} from the corporate wallet onto ${targetCard.alias} (•••• ${targetCard.last4}).`
+                      : `Approving this request issues a new ${selectedReq.currency} Villeto card for ${selectedReq.vendorOrPurpose} capped at ${formatMoney(selectedReq.requestedLimit, selectedReq.currency)}${selectedReq.cadence === "one_off" ? " (one-off)" : ` / ${selectedReq.cadence}`}.`}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-2xs space-y-3">
+              {entityRequests.length === 0 ? (
+                <p className="text-xs text-gray-400 py-8 text-center">
+                  No card or top-up requests in your scope.
+                </p>
+              ) : (
+                entityRequests.map((req) => (
+                  <button
+                    key={req.id}
+                    type="button"
+                    onClick={() => setSelectedRequestId(req.id)}
+                    className="w-full text-left flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border border-gray-100 hover:border-[#087f70]/30 hover:bg-[#f8fbfa] transition-colors cursor-pointer"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[#10231d]">
+                          {req.vendorOrPurpose}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            req.requestType === "subscription_virtual_card"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : req.requestType === "one_off_vendor_spend"
+                                ? "bg-teal-50 text-teal-800"
+                                : req.requestType === "card_top_up"
+                                  ? "bg-amber-50 text-amber-800"
+                                  : "bg-blue-50 text-blue-700"
+                          }`}
+                        >
+                          {req.requestType === "subscription_virtual_card"
+                            ? "Subscription Card"
+                            : req.requestType === "one_off_vendor_spend"
+                              ? "Single-Use Card"
+                              : req.requestType === "card_top_up"
+                                ? "Card Balance Top-Up"
+                                : "Employee T&E Card"}
+                        </span>
+                        <StatusBadge status={req.status} />
+                      </div>
+                      <p className="text-xs text-gray-600">
+                        Requested by <strong>{req.requesterName}</strong> ({req.department}) ·{" "}
+                        {req.requestedAt}
+                      </p>
+                      <p className="text-[11px] text-[#68726d] truncate">{req.justification}</p>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-[#10231d]">
+                          {formatMoney(req.requestedLimit, req.currency)}
+                        </p>
+                        <p className="text-[10px] text-gray-400 capitalize">
+                          {req.cadence === "one_off" ? "One-off load" : `${req.cadence} cap`}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          );
+        })()}
 
       {/* ── SCREEN 3: Cards → Subscriptions ── */}
       {view === "subscriptions" &&
@@ -1219,19 +1407,44 @@ export function CardSubscriptionsDemoWorkspace({
             vendor={findVendor(selectedSub.vendorId)}
             instrument={findInstrument(selectedSub.cardInstrumentId)}
             transactions={allEntityTransactionsUnscoped.filter(
-              (t) => t.subscriptionId === selectedSub.id,
+              (t) => t.subscriptionId === selectedSub.id && canSeeCardTransaction(t),
+            )}
+            hasCardTransactionAccess={Boolean(
+              selectedSub.cardInstrumentId &&
+                (() => {
+                  const card = findInstrument(selectedSub.cardInstrumentId);
+                  if (!card) return false;
+                  if (role.cardVisibilityScope === "company") return true;
+                  if (role.cardVisibilityScope === "department") {
+                    return card.department === role.department;
+                  }
+                  return isCardOwnedByCurrentUser(card);
+                })(),
             )}
             intakeDocs={entityIntakeDocs.filter(
               (d) => d.linkedSubscriptionId === selectedSub.id,
             )}
-            canManageStatus={role.cardVisibilityScope !== "own"}
+            assignedTasks={myResponsibilityTasks.filter(
+              (t) => t.subscriptionId === selectedSub.id && t.status === "open",
+            )}
+            role={role}
             onBack={() => setSelectedSubId(null)}
             onOpenVendor={(v) => setInspectVendor(v)}
             onPreviewDoc={(d) => setPreviewDoc(d)}
-            onReassignOwner={(newOwner) => {
-              reassignSubscriptionOwner(selectedSub.id, newOwner);
+            onCompleteTask={(taskId, title) => {
+              completeSubscriptionTask(taskId);
+              toast.success(`Completed task: ${title}`);
+            }}
+            onUploadDoc={() => {
+              setAttachTargetTx(null);
+              setShowUploadDocModal(true);
+            }}
+            onReassignManager={(newManager, backup) => {
+              reassignSubscriptionOwner(selectedSub.id, newManager, backup);
               toast.success(
-                `Transferred subscription ownership to ${newOwner} (card unchanged)`,
+                newManager
+                  ? `Reassigned Subscription Manager to ${newManager} (company card unchanged)`
+                  : `Returned to ${selectedSub.department} Department Queue (company card unchanged)`,
               );
             }}
             onStatusChange={(nextStatus) => {
@@ -1322,6 +1535,112 @@ export function CardSubscriptionsDemoWorkspace({
               />
             </div>
 
+            {/* Outer View Switcher: All Accessible (RBAC) vs My Responsibilities (Task-based) */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex p-1 bg-[#edeef0] rounded-xl border border-black/[0.04]">
+                <button
+                  type="button"
+                  onClick={() => setSubViewMode("all_accessible")}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    subViewMode === "all_accessible"
+                      ? "bg-white text-[#10231d] shadow-xs"
+                      : "text-gray-500 hover:text-gray-900"
+                  }`}
+                >
+                  All Accessible ({entitySubscriptions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubViewMode("my_responsibilities")}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    subViewMode === "my_responsibilities"
+                      ? "bg-white text-[#10231d] shadow-xs"
+                      : "text-gray-500 hover:text-gray-900"
+                  }`}
+                >
+                  My Responsibilities
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#087f70]/10 text-[#087f70]">
+                    {myResponsibilityTasks.filter((t) => t.status === "open").length}
+                  </span>
+                </button>
+              </div>
+              <span className="text-[11px] text-[#68726d]">
+                Subscription RBAC Scope:{" "}
+                <strong className="text-[#10231d] capitalize">
+                  {role.subscriptionPermissions.viewScope}
+                </strong>{" "}
+                · Card Transaction Scope:{" "}
+                <strong className="text-[#10231d] capitalize">
+                  {role.cardVisibilityScope}
+                </strong>
+              </span>
+            </div>
+
+            {subViewMode === "my_responsibilities" ? (
+              <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-2xs space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#10231d]">
+                    My Assigned Tasks &amp; Department Queue
+                  </h3>
+                  <p className="text-xs text-[#68726d]">
+                    Lifecycle tasks assigned to {role.userName} (renewals, variance
+                    investigations, invoice collection) plus unassigned {role.department}{" "}
+                    departmental queue items.
+                  </p>
+                </div>
+                {myResponsibilityTasks.length === 0 ? (
+                  <p className="text-xs text-gray-400 py-8 text-center">
+                    No open subscription tasks assigned to you or your department queue.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {myResponsibilityTasks.map((task) => (
+                      <div
+                        key={task.id}
+                        onClick={() => setSelectedSubId(task.subscriptionId)}
+                        className="p-4 rounded-xl border border-gray-200/80 bg-[#fbfcfb] hover:bg-[#f0faf8]/60 hover:border-[#087f70]/30 transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#10231d]">
+                              {task.subscriptionName}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase ${
+                                task.kind === "variance_investigation"
+                                  ? "bg-amber-50 text-amber-800"
+                                  : task.kind === "invoice_collection"
+                                  ? "bg-blue-50 text-blue-700"
+                                  : "bg-purple-50 text-purple-800"
+                              }`}
+                            >
+                              {task.kind.replace("_", " ")}
+                            </span>
+                            {task.assigneeUserName === null && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-gray-100 text-gray-700">
+                                {task.department} Dept Queue
+                              </span>
+                            )}
+                            {task.status === "completed" && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
+                                Completed
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-medium text-gray-800">{task.title}</p>
+                          <p className="text-[11px] text-[#68726d]">
+                            {task.detail} · Due {task.dueDate}
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-semibold text-[#087f70] shrink-0">
+                          View details &rarr;
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-2xs space-y-4 min-w-0 overflow-hidden">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="inline-flex flex-wrap p-1 bg-[#f3f4f6] rounded-xl gap-1">
@@ -1366,7 +1685,7 @@ export function CardSubscriptionsDemoWorkspace({
                   <thead>
                     <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
                       <th className="py-3 px-3">Vendor, Plan &amp; Seats</th>
-                      <th className="py-3 px-3">Owner &amp; Billing Email</th>
+                      <th className="py-3 px-3">Subscription Manager</th>
                       <th className="py-3 px-3">Company Card &amp; GL</th>
                       <th className="py-3 px-3">Expected vs. Last Charge</th>
                       <th className="py-3 px-3">YTD &amp; Receipts</th>
@@ -1413,7 +1732,7 @@ export function CardSubscriptionsDemoWorkspace({
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#f0faf8] text-[#087f70] text-[10px] font-semibold hover:bg-[#e1f5f0] cursor-pointer"
                                 >
                                   <Shop className="w-2.5 h-2.5" />
-                                  Vendor 360
+                                  Vendor Profile
                                 </button>
                               )}
                             </div>
@@ -1423,8 +1742,19 @@ export function CardSubscriptionsDemoWorkspace({
                             </p>
                           </td>
                           <td className="py-3.5 px-3">
-                            <p className="font-medium text-gray-800">{sub.ownerName}</p>
-                            <p className="text-[11px] text-gray-500">{sub.department}</p>
+                            {sub.ownerName ? (
+                              <p className="font-medium text-gray-800">{sub.ownerName}</p>
+                            ) : (
+                              <span className="inline-flex px-2 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-700">
+                                {sub.department} Dept Queue
+                              </span>
+                            )}
+                            <p className="text-[11px] text-gray-500">
+                              {sub.department}
+                              {sub.backupManagerName
+                                ? ` · Backup: ${sub.backupManagerName}`
+                                : ""}
+                            </p>
                             <p className="text-[10px] text-gray-400 font-mono">
                               {sub.billingEmail}
                             </p>
@@ -1492,6 +1822,7 @@ export function CardSubscriptionsDemoWorkspace({
                 </table>
               </div>
             </div>
+            )}
           </div>
         ))}
 
@@ -2223,7 +2554,7 @@ export function CardSubscriptionsDemoWorkspace({
               A consolidated invoice or credit note can support multiple threshold charges in the same billing cycle.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 max-h-64 overflow-y-auto py-1">
+          <div className="space-y-2 max-h-64 overflow-y-auto modal-scrollbar pr-1 py-1">
             {allEntityTransactionsUnscoped.map((tx) => {
               const checked = multiSelectedTxIds.includes(tx.id);
               return (
@@ -2232,12 +2563,11 @@ export function CardSubscriptionsDemoWorkspace({
                   className="flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer text-xs"
                 >
                   <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={checked}
-                      onChange={(e) => {
+                      onCheckedChange={(val) => {
                         setMultiSelectedTxIds((prev) =>
-                          e.target.checked
+                          val === true
                             ? [...prev, tx.id]
                             : prev.filter((id) => id !== tx.id),
                         );
@@ -2372,14 +2702,16 @@ export function CardSubscriptionsDemoWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* ── Request Card / Spend Approval ── */}
+      {/* ── New Card Request (New Card or Card Top-Up) ── */}
       <RequestCardModal
         key={`req-${showRequestModal}-${requestDefaultType}`}
         open={showRequestModal}
         onOpenChange={setShowRequestModal}
         role={role}
         displayUserName={role.userName}
-        sharedCompanyCards={allEntityInstrumentsUnscoped.filter((c) => c.kind !== "employee_card" && c.status === "active")}
+        topUpCards={allEntityInstrumentsUnscoped.filter(
+          (c) => c.fundingMode !== "external_issuer" && c.status !== "expired",
+        )}
         defaultType={requestDefaultType}
         onSubmitted={() => {
           toast.success("Request added to Card Requests queue");
@@ -2395,12 +2727,16 @@ function SubscriptionDetailView({
   vendor,
   instrument,
   transactions,
+  hasCardTransactionAccess,
   intakeDocs,
-  canManageStatus,
+  assignedTasks,
+  role,
   onBack,
   onOpenVendor,
   onPreviewDoc,
-  onReassignOwner,
+  onCompleteTask,
+  onUploadDoc,
+  onReassignManager,
   onStatusChange,
   onJumpToTransactions,
   onJumpToFunding,
@@ -2412,12 +2748,18 @@ function SubscriptionDetailView({
   vendor?: DemoVendorProfile;
   instrument?: DemoCardInstrument;
   transactions: ReturnType<typeof useCardSubscriptionsDemoStore.getState>["transactions"];
+  hasCardTransactionAccess: boolean;
   intakeDocs: ReturnType<typeof useCardSubscriptionsDemoStore.getState>["intakeDocs"];
-  canManageStatus: boolean;
+  assignedTasks: ReturnType<
+    typeof useCardSubscriptionsDemoStore.getState
+  >["subscriptionTasks"];
+  role: DemoRoleProfile;
   onBack: () => void;
   onOpenVendor: (vendor: DemoVendorProfile) => void;
   onPreviewDoc: (doc: DemoIntakeDocument) => void;
-  onReassignOwner: (newOwner: string) => void;
+  onCompleteTask: (taskId: string, title: string) => void;
+  onUploadDoc: () => void;
+  onReassignManager: (newManager: string | null, backupManager?: string | null) => void;
   onStatusChange: (status: DemoCardSubscription["status"]) => void;
   onJumpToTransactions: () => void;
   onJumpToFunding: () => void;
@@ -2425,9 +2767,11 @@ function SubscriptionDetailView({
   onRequestLinkAgreement: () => void;
   onApproveVariance: (txId: string) => void;
 }) {
-  const [editingOwner, setEditingOwner] = useState(false);
-  const [nextOwner, setNextOwner] = useState("Amina Bello");
+  const [editingManager, setEditingManager] = useState(false);
+  const [nextManager, setNextManager] = useState(sub.ownerName || "");
+  const [nextBackup, setNextBackup] = useState(sub.backupManagerName || "");
 
+  const perms = role.subscriptionPermissions;
   const decCharges = transactions.filter((t) => t.cycleKey === "2026-12");
   const decTotal = decCharges.reduce((sum, t) => sum + t.amount, 0);
   const exceedsVariance =
@@ -2447,112 +2791,173 @@ function SubscriptionDetailView({
           Back to Subscriptions
         </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {sub.status === "payment_declined" && (
+        <div className="flex items-center gap-2 shrink-0">
+          {sub.status === "payment_declined" && role.canFundCardsScope !== "none" ? (
             <Button
               type="button"
               size="sm"
               onClick={onJumpToFunding}
               className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9"
             >
-              Fund Card to Retry Charge &rarr;
-            </Button>
-          )}
-          {sub.agreementId ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenAgreement(sub.agreementId!)}
-              className="rounded-xl border-purple-200 text-purple-800 hover:bg-purple-50 text-xs font-semibold h-9"
-            >
-              Commercial Agreement ({sub.agreementCode || "View"}) &rarr;
+              Fund Card to Retry &rarr;
             </Button>
           ) : (
-            canManageStatus && (
+            perms.canManageDocuments && (
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
-                onClick={onRequestLinkAgreement}
-                className="rounded-xl border-purple-200 text-purple-800 hover:bg-purple-50 text-xs font-semibold h-9"
+                onClick={onUploadDoc}
+                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9"
               >
-                + Link to Agreement
+                <Upload className="w-3.5 h-3.5 mr-1.5" />
+                Upload Invoice
               </Button>
             )
           )}
-          {vendor && (
+
+          {hasCardTransactionAccess && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => onOpenVendor(vendor)}
-              className="rounded-xl border-gray-200 text-xs font-semibold h-9"
+              onClick={onJumpToTransactions}
+              className="rounded-xl border-gray-200 bg-white text-xs font-semibold h-9"
             >
-              <Shop className="w-3.5 h-3.5 mr-1.5 text-[#087f70]" />
-              Vendor 360
+              <CreditCard className="w-3.5 h-3.5 mr-1.5 text-gray-500" />
+              Card Transactions
             </Button>
           )}
-          {canManageStatus && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setEditingOwner(true)}
-              className="rounded-xl border-gray-200 text-xs font-semibold h-9"
-            >
-              <UserCheck className="w-3.5 h-3.5 mr-1.5 text-gray-500" />
-              Transfer Owner
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onJumpToTransactions}
-            className="rounded-xl border-gray-200 text-xs font-semibold h-9"
-          >
-            <CreditCard className="w-3.5 h-3.5 mr-1.5 text-gray-500" />
-            View Card Transactions
-          </Button>
-          {canManageStatus && (sub.status === "active" || sub.status === "renewal_due") && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onStatusChange("paused")}
-              className="rounded-xl border-amber-200 text-amber-700 hover:bg-amber-50 text-xs font-semibold h-9"
-            >
-              <PauseCircle className="w-3.5 h-3.5 mr-1.5" />
-              Pause
-            </Button>
-          )}
-          {canManageStatus && sub.status === "paused" && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onStatusChange("active")}
-              className="rounded-xl border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold h-9"
-            >
-              <PlayCircle className="w-3.5 h-3.5 mr-1.5" />
-              Resume
-            </Button>
-          )}
-          {canManageStatus && sub.status !== "cancelled" && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onStatusChange("cancelled")}
-              className="rounded-xl border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold h-9"
-            >
-              <StopCircle className="w-3.5 h-3.5 mr-1.5" />
-              Cancel Subscription
-            </Button>
+
+          {(sub.agreementId ||
+            perms.canCreate ||
+            vendor ||
+            perms.canManageManager ||
+            perms.canManageRenewal ||
+            perms.canRequestCancellation) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl border-gray-200 bg-white text-xs font-semibold h-9 px-3"
+                >
+                  Actions
+                  <ChevronDown className="w-3.5 h-3.5 ml-1.5 text-gray-400" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 rounded-xl p-1.5 text-xs">
+                {sub.agreementId ? (
+                  <DropdownMenuItem
+                    onClick={() => onOpenAgreement(sub.agreementId!)}
+                    className="rounded-lg py-2 cursor-pointer text-purple-800 font-medium"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5 mr-2 text-purple-600" />
+                    Commercial Agreement ({sub.agreementCode || "View"})
+                  </DropdownMenuItem>
+                ) : (
+                  perms.canCreate && (
+                    <DropdownMenuItem
+                      onClick={onRequestLinkAgreement}
+                      className="rounded-lg py-2 cursor-pointer text-purple-800 font-medium"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-2 text-purple-600" />
+                      Link to Vendor Agreement
+                    </DropdownMenuItem>
+                  )
+                )}
+
+                {vendor && (
+                  <DropdownMenuItem
+                    onClick={() => onOpenVendor(vendor)}
+                    className="rounded-lg py-2 cursor-pointer"
+                  >
+                    <Shop className="w-3.5 h-3.5 mr-2 text-[#087f70]" />
+                    Vendor Profile
+                  </DropdownMenuItem>
+                )}
+
+                {perms.canManageManager && (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setNextManager(sub.ownerName || "");
+                      setNextBackup(sub.backupManagerName || "");
+                      setEditingManager(true);
+                    }}
+                    className="rounded-lg py-2 cursor-pointer"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 mr-2 text-gray-500" />
+                    Reassign Manager
+                  </DropdownMenuItem>
+                )}
+
+                {perms.canManageRenewal &&
+                  (sub.status === "active" || sub.status === "renewal_due") && (
+                    <DropdownMenuItem
+                      onClick={() => onStatusChange("paused")}
+                      className="rounded-lg py-2 cursor-pointer text-amber-700"
+                    >
+                      <PauseCircle className="w-3.5 h-3.5 mr-2" />
+                      Pause Subscription
+                    </DropdownMenuItem>
+                  )}
+
+                {perms.canManageRenewal && sub.status === "paused" && (
+                  <DropdownMenuItem
+                    onClick={() => onStatusChange("active")}
+                    className="rounded-lg py-2 cursor-pointer text-emerald-700"
+                  >
+                    <PlayCircle className="w-3.5 h-3.5 mr-2" />
+                    Resume Subscription
+                  </DropdownMenuItem>
+                )}
+
+                {perms.canRequestCancellation && sub.status !== "cancelled" && (
+                  <DropdownMenuItem
+                    onClick={() => onStatusChange("cancelled")}
+                    className="rounded-lg py-2 cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50"
+                  >
+                    <StopCircle className="w-3.5 h-3.5 mr-2" />
+                    Request Cancellation
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>
+
+      {assignedTasks.length > 0 && (
+        <div className="space-y-2">
+          {assignedTasks.map((task) => (
+            <div
+              key={task.id}
+              className="p-4 rounded-2xl bg-[#f0faf8] border border-[#087f70]/25 flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded bg-white border border-[#087f70]/20 text-[10px] font-bold uppercase text-[#087f70]">
+                    {task.kind.replace("_", " ")}
+                  </span>
+                  <span className="font-bold text-[#10231d]">{task.title}</span>
+                </div>
+                <p className="text-[11px] text-[#52605a]">
+                  {task.detail} · Due {task.dueDate}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onCompleteTask(task.id, task.title)}
+                className="h-8 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold shrink-0"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                Mark Task Done
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-black/[0.06] p-6 shadow-2xs space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -2590,11 +2995,15 @@ function SubscriptionDetailView({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-gray-100 text-xs">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-              Owner &amp; Billing Portal
+              Subscription Manager &amp; Dept
             </p>
-            <p className="mt-1 font-semibold text-gray-900">{sub.ownerName}</p>
+            <p className="mt-1 font-semibold text-gray-900">
+              {sub.ownerName || `${sub.department} Department Queue`}
+            </p>
             <p className="text-[11px] text-gray-500">
-              {sub.department} · {sub.billingEmail}
+              {sub.department}
+              {sub.backupManagerName ? ` · Backup: ${sub.backupManagerName}` : ""} ·{" "}
+              {sub.billingEmail}
             </p>
           </div>
           <div>
@@ -2616,13 +3025,20 @@ function SubscriptionDetailView({
           </div>
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-              Company Card
+              Company Card (Entity-Owned)
             </p>
             <p className="mt-1 font-semibold text-gray-900">
               {instrument ? `${instrument.alias} · •••• ${instrument.last4}` : "—"}
             </p>
-            {instrument && (
-              <p className="text-[11px] text-gray-500">{instrument.accountingAccount}</p>
+            {!role.canManagePaymentInstrument ? (
+              <p className="text-[10px] text-gray-400 flex items-center gap-1 mt-0.5">
+                <Lock className="w-2.5 h-2.5 shrink-0" />
+                Card controls require Finance card permissions
+              </p>
+            ) : (
+              instrument && (
+                <p className="text-[11px] text-gray-500">{instrument.accountingAccount}</p>
+              )
             )}
           </div>
         </div>
@@ -2639,26 +3055,42 @@ function SubscriptionDetailView({
               Supports multiple charges and multiple invoices, receipts, or credit notes in a single billing period.
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-[11px] text-gray-500">
-              Cycle Total ({decCharges.length} charges)
-            </p>
-            <p
-              className={`text-lg font-bold ${
-                exceedsVariance ? "text-amber-700" : "text-[#10231d]"
-              }`}
-            >
-              {formatMoney(decTotal, sub.currency)}
-              {exceedsVariance && (
-                <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">
-                  Above ±{sub.variancePercent}% threshold
-                </span>
-              )}
-            </p>
-          </div>
+          {hasCardTransactionAccess && (
+            <div className="text-right">
+              <p className="text-[11px] text-gray-500">
+                Cycle Total ({decCharges.length} charges)
+              </p>
+              <p
+                className={`text-lg font-bold ${
+                  exceedsVariance ? "text-amber-700" : "text-[#10231d]"
+                }`}
+              >
+                {formatMoney(decTotal, sub.currency)}
+                {exceedsVariance && (
+                  <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">
+                    Above ±{sub.variancePercent}% threshold
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
         </div>
 
-        {decCharges.length === 0 ? (
+        {!hasCardTransactionAccess ? (
+          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-2.5 text-xs text-gray-600">
+            <Lock className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-gray-800">
+                Card Transaction Details Restricted by Card RBAC
+              </p>
+              <p className="text-[11px] mt-0.5">
+                Your role ({role.label}) has permission to view this subscription and
+                upload supporting invoices, but does not have access to the underlying{" "}
+                <strong>{instrument?.alias || "Company Card"}</strong> transaction feed.
+              </p>
+            </div>
+          </div>
+        ) : decCharges.length === 0 ? (
           <p className="text-xs text-gray-400 py-6 text-center">
             No card charges recorded for December 2026 yet.
           </p>
@@ -2679,13 +3111,13 @@ function SubscriptionDetailView({
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {tx.receiptStatus === "variance_review" && canManageStatus ? (
+                  {tx.receiptStatus === "variance_review" && perms.canReviewVariance ? (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       onClick={() => onApproveVariance(tx.id)}
-                      className="h-7.5 rounded-lg text-[11px] border-amber-300 text-amber-800 hover:bg-amber-50"
+                      className="h-8 rounded-lg text-[11px] border-amber-300 text-amber-800 hover:bg-amber-50"
                     >
                       Approve Variance
                     </Button>
@@ -2730,30 +3162,49 @@ function SubscriptionDetailView({
         )}
       </div>
 
-      <Dialog open={editingOwner} onOpenChange={setEditingOwner}>
+      <Dialog open={editingManager} onOpenChange={setEditingManager}>
         <DialogContent className="max-w-sm rounded-2xl">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-[#10231d]">
-              Transfer Subscription Owner
+              Reassign Subscription Manager
             </DialogTitle>
             <DialogDescription className="text-xs text-[#68726d]">
-              Reassign renewal alerts and variance approvals when staff change—without changing the underlying company card.
+              Transfer lifecycle accountability or return to the {sub.department}{" "}
+              department queue — without changing the company card or other users&apos;
+              RBAC access.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 py-1">
-            <label className="text-xs font-semibold text-gray-700">New Owner</label>
-            <input
-              type="text"
-              value={nextOwner}
-              onChange={(e) => setNextOwner(e.target.value)}
-              className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
-            />
+          <div className="space-y-3 py-1 text-xs">
+            <div className="space-y-1">
+              <label className="font-semibold text-gray-700">
+                Subscription Manager (leave blank for Dept Queue)
+              </label>
+              <input
+                type="text"
+                placeholder={`Leave blank for ${sub.department} Dept Queue`}
+                value={nextManager}
+                onChange={(e) => setNextManager(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-gray-700">
+                Backup Manager (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Chidi Okafor"
+                value={nextBackup}
+                onChange={(e) => setNextBackup(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl border border-gray-200 text-xs"
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => setEditingOwner(false)}
+              onClick={() => setEditingManager(false)}
               className="rounded-xl text-xs"
             >
               Cancel
@@ -2761,12 +3212,15 @@ function SubscriptionDetailView({
             <Button
               type="button"
               onClick={() => {
-                if (nextOwner.trim()) onReassignOwner(nextOwner.trim());
-                setEditingOwner(false);
+                onReassignManager(
+                  nextManager.trim() || null,
+                  nextBackup.trim() || null,
+                );
+                setEditingManager(false);
               }}
               className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
             >
-              Save Owner
+              Save Manager
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -11,6 +11,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -189,8 +190,8 @@ export function StatementCsvImportModal({
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null);
 
   const activeCard =
-    cards.find((c) => c.id === (defaultCardId || selectedCardId)) ||
     cards.find((c) => c.id === selectedCardId) ||
+    cards.find((c) => c.id === defaultCardId) ||
     fallbackCard;
 
   const existingRefs = useMemo(
@@ -211,9 +212,14 @@ export function StatementCsvImportModal({
 
   const [uncheckedIds, setUncheckedIds] = useState<Set<string>>(new Set());
 
-  const importableRows = previewRows.filter(
-    (r) => !r.isDuplicateRef && !uncheckedIds.has(r.tempId),
+  const selectableRows = previewRows.filter((r) => !r.isDuplicateRef);
+  const importableRows = selectableRows.filter(
+    (r) => !uncheckedIds.has(r.tempId),
   );
+  const allSelectableChecked =
+    selectableRows.length > 0 && importableRows.length === selectableRows.length;
+  const someSelectableChecked =
+    importableRows.length > 0 && importableRows.length < selectableRows.length;
 
   const rawCsvPreviewText = useMemo(() => {
     const header =
@@ -291,214 +297,267 @@ export function StatementCsvImportModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl rounded-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-[#10231d]">
-            Import Corporate Card Statement (CSV)
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#68726d]">
-            Preview statement rows, verify automatic subscription matching and duplicate-reference protection, then import into Card Transactions &amp; Statements.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="sm:max-w-4xl rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0">
+        <div className="flex flex-col max-h-[90vh]">
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-black/[0.06] shrink-0 text-left">
+            <DialogTitle className="text-base font-bold text-[#10231d]">
+              Import Corporate Card Statement (CSV)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#68726d]">
+              Preview statement rows, verify automatic subscription matching and duplicate-reference protection, then import into Card Transactions &amp; Statements.
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="space-y-4 py-1">
-          {/* Card Picker + Upload / Sample Toolbar */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 p-3.5 rounded-xl bg-[#f8fbfa] border border-black/[0.06]">
-            <div className="space-y-1 flex-1">
-              <label className="text-xs font-semibold text-gray-700">
-                Target Corporate Card
-              </label>
-              <Select
-                value={activeCard.id}
-                onValueChange={(val) => {
-                  setSelectedCardId(val);
-                  setUploadedRows(null);
-                  setUploadedFilename(null);
-                  setUncheckedIds(new Set());
-                }}
-              >
-                <SelectTrigger className="h-9 rounded-xl bg-white text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl text-xs">
-                  {cards.map((c) => (
-                    <SelectItem key={c.id} value={c.id} className="text-xs">
-                      {c.alias} · •••• {c.last4} ({c.currency} · {c.issuer})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-[#087f70]" />
-                <span>{uploadedFilename || "Upload .CSV File"}</span>
-                <input
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleDownloadSampleCsv}
-                className="h-9 rounded-xl text-xs font-semibold"
-              >
-                <Download className="w-3.5 h-3.5 mr-1.5 text-gray-500" />
-                Sample CSV
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowRawCsv((v) => !v)}
-                className="h-9 rounded-xl text-xs font-semibold"
-              >
-                <Code2 className="w-3.5 h-3.5 mr-1.5 text-[#087f70]" />
-                {showRawCsv ? "Hide Structure" : "CSV Structure"}
-              </Button>
-            </div>
-          </div>
-
-          {/* Raw CSV Structure & Sample Data Format */}
-          {showRawCsv && (
-            <div className="rounded-xl bg-[#0f1f1a] text-emerald-100 p-3.5 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-emerald-300/80">
-                <span className="font-semibold">
-                  Expected CSV Schema (8 columns · UTF-8)
-                </span>
-                <span>{uploadedFilename || "sample-bank-statement.csv"}</span>
+          <div className="flex-1 overflow-y-auto modal-scrollbar px-6 py-4 space-y-4">
+            {/* Card Picker + Upload / Sample Toolbar */}
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 p-4 rounded-xl bg-[#f8fbfa] border border-black/[0.06]">
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <label className="block text-xs font-semibold text-[#10231d]">
+                  Target Corporate Card
+                </label>
+                <Select
+                  value={activeCard.id}
+                  onValueChange={(val) => {
+                    setSelectedCardId(val);
+                    setUploadedRows(null);
+                    setUploadedFilename(null);
+                    setUncheckedIds(new Set());
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-full rounded-xl bg-white text-xs border-gray-200">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl text-xs">
+                    {cards.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="text-xs">
+                        {c.alias} · •••• {c.last4} ({c.currency} · {c.issuer})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <pre className="text-[11px] font-mono overflow-x-auto leading-relaxed whitespace-pre">
-                {rawCsvPreviewText}
-              </pre>
-            </div>
-          )}
 
-          {/* Parsed Statement Preview Table */}
-          <div className="rounded-xl border border-gray-200 overflow-hidden">
-            <div className="bg-gray-50 px-4 py-2.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[#10231d]">
-                Statement Data Preview ({previewRows.length} rows parsed)
-              </span>
-              <span className="text-[#68726d]">
-                Selected to import: <strong>{importableRows.length}</strong> · Total:{" "}
-                <strong className="text-[#087f70]">
-                  {formatMoney(totalImportSum, activeCard.currency)}
-                </strong>
-              </span>
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                <label className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-[#10231d] cursor-pointer whitespace-nowrap transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+                  <span className="max-w-[140px] truncate">
+                    {uploadedFilename || "Upload .CSV"}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleDownloadSampleCsv}
+                  className="h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 mr-1.5 text-gray-500 shrink-0" />
+                  Sample CSV
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowRawCsv((v) => !v)}
+                  className="h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  <Code2 className="w-3.5 h-3.5 mr-1.5 text-[#087f70] shrink-0" />
+                  {showRawCsv ? "Hide Structure" : "CSV Structure"}
+                </Button>
+              </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400 bg-white">
-                    <th className="py-2.5 px-3 w-8" />
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Merchant &amp; Description</th>
-                    <th className="py-2.5 px-3">Statement Ref</th>
-                    <th className="py-2.5 px-3">Subscription / Validation</th>
-                    <th className="py-2.5 px-3 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {previewRows.map((row) => {
-                    const checked =
-                      !row.isDuplicateRef && !uncheckedIds.has(row.tempId);
-                    return (
-                      <tr
-                        key={row.tempId}
-                        className={
-                          row.isDuplicateRef
-                            ? "bg-amber-50/40 text-gray-400"
-                            : "bg-white hover:bg-[#f7fbfa]"
-                        }
-                      >
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="checkbox"
-                            disabled={row.isDuplicateRef}
-                            checked={checked}
-                            onChange={(e) => {
-                              setUncheckedIds((prev) => {
-                                const next = new Set(prev);
-                                if (e.target.checked) next.delete(row.tempId);
-                                else next.add(row.tempId);
-                                return next;
-                              });
-                            }}
-                          />
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          {row.chargeDate}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <p className="font-semibold text-[#10231d]">
-                            {row.merchantName}
-                          </p>
-                          <p className="text-[11px] text-gray-500">{row.description}</p>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px]">
-                          {row.statementReference}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          {row.isDuplicateRef ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">
-                              <AlertCircle className="w-3 h-3" />
-                              Duplicate Ref · Auto-Skipped
-                            </span>
-                          ) : row.matchedSubscriptionLabel ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3" />
-                              Matches: {row.matchedSubscriptionLabel}
-                            </span>
-                          ) : (
-                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium bg-gray-100 text-gray-600">
-                              One-off Card Charge
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-semibold text-[#10231d]">
-                          {formatMoney(row.amount, row.currency)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            {/* Raw CSV Structure & Sample Data Format */}
+            {showRawCsv && (
+              <div className="rounded-xl bg-[#0f1f1a] text-emerald-100 p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/80">
+                  <span className="font-semibold">
+                    Expected CSV Schema (8 columns · UTF-8)
+                  </span>
+                  <span className="font-mono">
+                    {uploadedFilename || "sample-bank-statement.csv"}
+                  </span>
+                </div>
+                <pre className="text-[11px] font-mono overflow-x-auto modal-scrollbar pb-1 leading-relaxed whitespace-pre">
+                  {rawCsvPreviewText}
+                </pre>
+              </div>
+            )}
+
+            {/* Parsed Statement Preview Table */}
+            <div className="rounded-xl border border-gray-200 overflow-hidden bg-white">
+              <div className="bg-[#f8fbfa] px-4 py-2.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#10231d]">
+                  Statement Data Preview ({previewRows.length} rows parsed)
+                </span>
+                <span className="text-[#68726d]">
+                  Selected to import:{" "}
+                  <strong className="text-[#10231d]">
+                    {importableRows.length}
+                  </strong>{" "}
+                  · Total:{" "}
+                  <strong className="text-[#087f70]">
+                    {formatMoney(totalImportSum, activeCard.currency)}
+                  </strong>
+                </span>
+              </div>
+
+              <div className="overflow-x-auto modal-scrollbar">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400 bg-white">
+                      <th className="py-2.5 pl-4 pr-2 w-10">
+                        <Checkbox
+                          aria-label="Select all importable rows"
+                          disabled={selectableRows.length === 0}
+                          checked={
+                            allSelectableChecked
+                              ? true
+                              : someSelectableChecked
+                                ? "indeterminate"
+                                : false
+                          }
+                          onCheckedChange={(checked) => {
+                            if (checked === true) {
+                              setUncheckedIds(new Set());
+                            } else {
+                              setUncheckedIds(
+                                new Set(selectableRows.map((r) => r.tempId)),
+                              );
+                            }
+                          }}
+                        />
+                      </th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        Merchant &amp; Description
+                      </th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        Statement Ref
+                      </th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        Subscription / Validation
+                      </th>
+                      <th className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">
+                        Amount
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {previewRows.map((row) => {
+                      const checked =
+                        !row.isDuplicateRef && !uncheckedIds.has(row.tempId);
+                      return (
+                        <tr
+                          key={row.tempId}
+                          className={
+                            row.isDuplicateRef
+                              ? "bg-amber-50/40 text-gray-400"
+                              : "bg-white hover:bg-[#f7fbfa] transition-colors"
+                          }
+                        >
+                          <td className="py-3 pl-4 pr-2 align-middle">
+                            <Checkbox
+                              aria-label={`Select ${row.merchantName}`}
+                              disabled={row.isDuplicateRef}
+                              checked={checked}
+                              onCheckedChange={(val) => {
+                                setUncheckedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (val === true) next.delete(row.tempId);
+                                  else next.add(row.tempId);
+                                  return next;
+                                });
+                              }}
+                            />
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap align-middle text-[#4b5652] tabular-nums">
+                            {row.chargeDate}
+                          </td>
+                          <td className="py-3 px-3 align-middle min-w-[210px]">
+                            <p
+                              className={
+                                row.isDuplicateRef
+                                  ? "font-semibold text-gray-500"
+                                  : "font-semibold text-[#10231d]"
+                              }
+                            >
+                              {row.merchantName}
+                            </p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">
+                              {row.description}
+                            </p>
+                          </td>
+                          <td className="py-3 px-3 font-mono text-[11px] whitespace-nowrap align-middle text-[#4b5652]">
+                            {row.statementReference}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap align-middle">
+                            {row.isDuplicateRef ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 whitespace-nowrap">
+                                <AlertCircle className="w-3 h-3 shrink-0" />
+                                Duplicate Ref · Auto-Skipped
+                              </span>
+                            ) : row.matchedSubscriptionLabel ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                Matches: {row.matchedSubscriptionLabel}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-gray-100 text-gray-600 whitespace-nowrap">
+                                One-off Card Charge
+                              </span>
+                            )}
+                          </td>
+                          <td
+                            className={
+                              row.isDuplicateRef
+                                ? "py-3 pl-3 pr-4 text-right font-semibold text-gray-400 whitespace-nowrap align-middle tabular-nums"
+                                : "py-3 pl-3 pr-4 text-right font-semibold text-[#10231d] whitespace-nowrap align-middle tabular-nums"
+                            }
+                          >
+                            {formatMoney(row.amount, row.currency)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            className="rounded-xl text-xs"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={importableRows.length === 0}
-            onClick={() => {
-              onConfirmImport(activeCard.id, importableRows);
-              onOpenChange(false);
-            }}
-            className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
-            Import {importableRows.length} Transaction
-            {importableRows.length === 1 ? "" : "s"}
-          </Button>
-        </DialogFooter>
+          <DialogFooter className="px-6 py-4 border-t border-black/[0.06] bg-white shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              className="rounded-xl text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={importableRows.length === 0}
+              onClick={() => {
+                onConfirmImport(activeCard.id, importableRows);
+                onOpenChange(false);
+              }}
+              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
+              Import {importableRows.length} Transaction
+              {importableRows.length === 1 ? "" : "s"}
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

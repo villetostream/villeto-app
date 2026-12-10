@@ -13,6 +13,7 @@ import type {
   DemoIntakeDocument,
   DemoRoleId,
   DemoRoleProfile,
+  DemoSubscriptionTask,
   DemoVendorProfile,
   ExternalIngestionMethod,
   PricingModel,
@@ -32,11 +33,21 @@ export const DEMO_ROLES: DemoRoleProfile[] = [
     department: "Finance & Treasury",
     canIssueNativeCard: true,
     canConnectExternalCard: true,
+    canManagePaymentInstrument: true,
     canFundPool: true,
     canFundCardsScope: "all",
     canApproveRequestsScope: "all",
     canSettleStatements: true,
     cardVisibilityScope: "company",
+    subscriptionPermissions: {
+      viewScope: "entity",
+      canCreate: true,
+      canManageManager: true,
+      canReviewVariance: true,
+      canManageRenewal: true,
+      canManageDocuments: true,
+      canRequestCancellation: true,
+    },
   },
   {
     id: "dept_manager",
@@ -45,37 +56,67 @@ export const DEMO_ROLES: DemoRoleProfile[] = [
     department: "Engineering",
     canIssueNativeCard: false,
     canConnectExternalCard: false,
+    canManagePaymentInstrument: false,
     canFundPool: false,
     canFundCardsScope: "department",
     canApproveRequestsScope: "department",
     canSettleStatements: false,
     cardVisibilityScope: "department",
+    subscriptionPermissions: {
+      viewScope: "department",
+      canCreate: true,
+      canManageManager: true,
+      canReviewVariance: true,
+      canManageRenewal: true,
+      canManageDocuments: true,
+      canRequestCancellation: true,
+    },
   },
   {
     id: "employee",
-    label: "Employee (Staff Cardholder)",
+    label: "IT Contributor (Own Card · Dept Subs)",
     userName: "Chidi Okafor",
     department: "Engineering",
     canIssueNativeCard: false,
     canConnectExternalCard: false,
+    canManagePaymentInstrument: false,
     canFundPool: false,
     canFundCardsScope: "none",
     canApproveRequestsScope: "none",
     canSettleStatements: false,
     cardVisibilityScope: "own",
+    subscriptionPermissions: {
+      viewScope: "department",
+      canCreate: false,
+      canManageManager: false,
+      canReviewVariance: false,
+      canManageRenewal: false,
+      canManageDocuments: true,
+      canRequestCancellation: false,
+    },
   },
   {
     id: "accountant",
-    label: "GL Accountant (Read & Reconcile)",
+    label: "GL Accountant (Variance & Recon)",
     userName: "Amina Bello",
     department: "Finance & Treasury",
     canIssueNativeCard: false,
     canConnectExternalCard: true,
+    canManagePaymentInstrument: false,
     canFundPool: false,
     canFundCardsScope: "none",
     canApproveRequestsScope: "none",
     canSettleStatements: true,
     cardVisibilityScope: "company",
+    subscriptionPermissions: {
+      viewScope: "entity",
+      canCreate: false,
+      canManageManager: false,
+      canReviewVariance: true,
+      canManageRenewal: false,
+      canManageDocuments: true,
+      canRequestCancellation: false,
+    },
   },
 ];
 
@@ -379,6 +420,7 @@ const INITIAL_SUBSCRIPTIONS: DemoCardSubscription[] = [
     merchantName: "Microsoft 365",
     description: "Microsoft 365 Business Standard",
     ownerName: "Tunde Bakare",
+    backupManagerName: "Chidi Okafor",
     department: "Engineering",
     billingEmail: "it-billing@villeto.com",
     seatOrUnitInfo: "30 Licences × $12.50/mo",
@@ -539,7 +581,8 @@ const INITIAL_SUBSCRIPTIONS: DemoCardSubscription[] = [
     vendorId: null,
     merchantName: "Linear Orbit Inc.",
     description: "Issue Tracking & Product Roadmaps",
-    ownerName: "Tunde Bakare",
+    ownerName: null, // Department-managed queue (Engineering)
+    backupManagerName: null,
     department: "Engineering",
     billingEmail: "eng-ops@villeto.com",
     seatOrUnitInfo: "28 Business Seats",
@@ -1004,6 +1047,74 @@ const INITIAL_INTAKE_DOCS: DemoIntakeDocument[] = [
   },
 ];
 
+const INITIAL_SUBSCRIPTION_TASKS: DemoSubscriptionTask[] = [
+  {
+    id: "tsk_m365_renew",
+    legalEntityId: "le_ng",
+    subscriptionId: "sub_m365_ent",
+    subscriptionName: "Microsoft 365",
+    department: "Engineering",
+    kind: "renewal_review",
+    title: "Renewal review (30 vs 35 licences)",
+    detail: "Decide renewal seat count before Dec 31 annual rollover.",
+    assigneeUserName: "Tunde Bakare",
+    dueDate: "2026-12-15",
+    status: "open",
+  },
+  {
+    id: "tsk_aws_var",
+    legalEntityId: "le_ng",
+    subscriptionId: "sub_aws_prod",
+    subscriptionName: "Amazon Web Services (AWS)",
+    department: "Engineering",
+    kind: "variance_investigation",
+    title: "Variance investigation (+18.5% Dec spike)",
+    detail: "Review $1,185 cumulative Dec usage against $1,000 monthly baseline.",
+    assigneeUserName: "Amina Bello",
+    dueDate: "2026-12-14",
+    status: "open",
+  },
+  {
+    id: "tsk_supa_inv",
+    legalEntityId: "le_ng",
+    subscriptionId: "sub_supabase",
+    subscriptionName: "Supabase Inc.",
+    department: "Engineering",
+    kind: "invoice_collection",
+    title: "Invoice collection (Dec 2026 receipt)",
+    detail: "Supply or confirm Dec 2026 tax invoice for $125 Team Plan.",
+    assigneeUserName: "Chidi Okafor",
+    dueDate: "2026-12-12",
+    status: "open",
+  },
+  {
+    id: "tsk_figma_renew",
+    legalEntityId: "le_ng",
+    subscriptionId: "sub_figma",
+    subscriptionName: "Figma Organization",
+    department: "Product",
+    kind: "renewal_review",
+    title: "Renewal approval before Dec 16 notice deadline",
+    detail: "Review 16 annual design seats ($2,400) prior to 30-day cutoff.",
+    assigneeUserName: "Sodiq Stars",
+    dueDate: "2026-12-16",
+    status: "open",
+  },
+  {
+    id: "tsk_linear_dept",
+    legalEntityId: "le_ng",
+    subscriptionId: "sub_linear_draft",
+    subscriptionName: "Linear Orbit Inc.",
+    department: "Engineering",
+    kind: "renewal_review",
+    title: "Department Queue · Confirm manager & Jan 1 launch",
+    detail: "No individual Subscription Manager assigned — routed to Engineering department queue.",
+    assigneeUserName: null,
+    dueDate: "2026-12-20",
+    status: "open",
+  },
+];
+
 interface CardSubscriptionsDemoState {
   legalEntityId: string;
   activeRoleId: DemoRoleId;
@@ -1011,6 +1122,7 @@ interface CardSubscriptionsDemoState {
   walletBalanceNgn: number;
   instruments: DemoCardInstrument[];
   subscriptions: DemoCardSubscription[];
+  subscriptionTasks: DemoSubscriptionTask[];
   requests: DemoCardRequest[];
   fundingEvents: DemoCardFundingEvent[];
   statements: DemoCardStatement[];
@@ -1026,7 +1138,7 @@ interface CardSubscriptionsDemoState {
     vendorId: string | null;
     merchantName: string;
     description: string;
-    ownerName: string;
+    ownerName: string | null;
     department: string;
     billingEmail: string;
     seatOrUnitInfo: string;
@@ -1075,7 +1187,12 @@ interface CardSubscriptionsDemoState {
     existingCardId?: string | null;
   }) => { tx: DemoCardTransaction; card: DemoCardInstrument };
 
-  reassignSubscriptionOwner: (subId: string, nextOwner: string) => void;
+  reassignSubscriptionOwner: (
+    subId: string,
+    nextOwner: string | null,
+    backupManager?: string | null,
+  ) => void;
+  completeSubscriptionTask: (taskId: string) => void;
   updateSubscriptionStatus: (id: string, status: DemoCardSubscription["status"]) => void;
 
   issueNativeCard: (input: {
@@ -1169,6 +1286,7 @@ export const useCardSubscriptionsDemoStore = create<CardSubscriptionsDemoState>(
     walletBalanceNgn: 12400000,
     instruments: INITIAL_INSTRUMENTS,
     subscriptions: INITIAL_SUBSCRIPTIONS,
+    subscriptionTasks: INITIAL_SUBSCRIPTION_TASKS,
     requests: INITIAL_REQUESTS,
     fundingEvents: INITIAL_FUNDING_EVENTS,
     statements: INITIAL_STATEMENTS,
@@ -1185,6 +1303,7 @@ export const useCardSubscriptionsDemoStore = create<CardSubscriptionsDemoState>(
         walletBalanceNgn: 12400000,
         instruments: INITIAL_INSTRUMENTS,
         subscriptions: INITIAL_SUBSCRIPTIONS,
+        subscriptionTasks: INITIAL_SUBSCRIPTION_TASKS,
         requests: INITIAL_REQUESTS,
         fundingEvents: INITIAL_FUNDING_EVENTS,
         statements: INITIAL_STATEMENTS,
@@ -1219,7 +1338,7 @@ export const useCardSubscriptionsDemoStore = create<CardSubscriptionsDemoState>(
           availableCardBalance: 0,
           lockedVendorName: input.merchantName,
           cardholderName: `Entity Owned · ${input.department}`,
-          ownerUserName: input.ownerName,
+          ownerUserName: input.ownerName || `${input.department} Dept Queue`,
           department: input.department,
           monthlyLimit: input.amount,
           monthlySpent: input.amount,
@@ -1287,7 +1406,7 @@ export const useCardSubscriptionsDemoStore = create<CardSubscriptionsDemoState>(
           availableCardBalance: null,
           lockedVendorName: input.merchantName,
           cardholderName: `Entity Owned · ${input.department}`,
-          ownerUserName: input.ownerName,
+          ownerUserName: input.ownerName || `${input.department} Dept Queue`,
           department: input.department,
           monthlyLimit: input.expectedAmount
             ? Math.round(input.expectedAmount * 1.25)
@@ -1374,10 +1493,24 @@ export const useCardSubscriptionsDemoStore = create<CardSubscriptionsDemoState>(
         ),
       })),
 
-    reassignSubscriptionOwner: (subId, nextOwner) =>
+    reassignSubscriptionOwner: (subId, nextOwner, backupManager) =>
       set((state) => ({
         subscriptions: state.subscriptions.map((s) =>
-          s.id === subId ? { ...s, ownerName: nextOwner } : s,
+          s.id === subId
+            ? {
+                ...s,
+                ownerName: nextOwner,
+                backupManagerName:
+                  backupManager !== undefined ? backupManager : s.backupManagerName,
+              }
+            : s,
+        ),
+      })),
+
+    completeSubscriptionTask: (taskId) =>
+      set((state) => ({
+        subscriptionTasks: state.subscriptionTasks.map((t) =>
+          t.id === taskId ? { ...t, status: "completed" } : t,
         ),
       })),
 
