@@ -85,7 +85,7 @@ export default function VerifyOtp() {
             const response = await verifyOtp.mutateAsync({ email, otp: otpString });
             const onboardingData = response.data;
 
-            if (isExistingUser && onboardingData) {
+            if ((isExistingUser || Boolean(onboardingData?.company)) && onboardingData) {
                 const step = onboardingData.step;
                 const company = onboardingData.company as any;
 

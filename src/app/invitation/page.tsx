@@ -2,7 +2,7 @@
 
 import { logger } from "@/lib/logger";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Loader2 } from "lucide-react";
@@ -11,9 +11,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { useAxios } from "@/hooks/useAxios";
 import { API_KEYS } from "@/lib/constants/apis";
+import { getApiErrorMessage } from "@/lib/types/api-error";
 import { toast } from "sonner";
 
 const CODE_LENGTH = 6;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function InvitationPage() {
     const _router = useRouter();
@@ -22,7 +24,7 @@ export default function InvitationPage() {
 
     // Read email, company name, and optional name from URL params
     const email = searchParams.get("email") ?? "";
-    const companyName = searchParams.get("company") ?? "your company";
+    const companyParam = searchParams.get("company")?.trim() ?? "";
     const nameParam = searchParams.get("name") ?? "";
 
     // Derive first name: use param if provided, else extract from email prefix
@@ -34,8 +36,18 @@ export default function InvitationPage() {
 
     const [code, setCode] = useState<string[]>(Array(CODE_LENGTH).fill(""));
     const [isLoading, setIsLoading] = useState(false);
+    const [isResending, setIsResending] = useState(false);
+    const [resendCooldown, setResendCooldown] = useState(0);
     const [showPasswordModal, setShowPasswordModal] = useState(false);
     const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setInterval(() => {
+            setResendCooldown((prev) => Math.max(0, prev - 1));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [resendCooldown]);
 
     const isComplete = code.every((c) => c !== "");
 
@@ -64,6 +76,27 @@ export default function InvitationPage() {
         const nextEmpty = next.findIndex((v) => !v);
         const focusIndex = nextEmpty === -1 ? CODE_LENGTH - 1 : nextEmpty;
         inputRefs.current[focusIndex]?.focus();
+    };
+
+    const handleResend = async () => {
+        if (!email || isResending || resendCooldown > 0) return;
+        setIsResending(true);
+        try {
+            await axios.post(
+                API_KEYS.USER.RESEND_INVITATION,
+                { email: email.trim().toLowerCase() },
+                { _skipErrorToast: true }
+            );
+            setResendCooldown(RESEND_COOLDOWN_SECONDS);
+            toast.success("Invitation code resent to your email.");
+        } catch (error: unknown) {
+            logger.error(error);
+            toast.error(
+                getApiErrorMessage(error, "Could not resend invitation code. Please contact your admin.")
+            );
+        } finally {
+            setIsResending(false);
+        }
     };
 
     const handleContinue = async () => {
@@ -116,7 +149,17 @@ export default function InvitationPage() {
                             Welcome {firstName}!
                         </h1>
                         <p className="mt-4 max-w-[44ch] text-[14px] leading-6 text-[#66706b] sm:text-[15px]">
-                            You have been invited by <span className="text-[#0ea894] font-semibold">{companyName.toUpperCase()}.</span><br />
+                            {companyParam ? (
+                                <>
+                                    You have been invited by <span className="text-[#0ea894] font-semibold">{companyParam.toUpperCase()}.</span>
+                                    <br />
+                                </>
+                            ) : (
+                                <>
+                                    You have a pending invitation on Villeto.
+                                    <br />
+                                </>
+                            )}
                             Enter your 6-digit invitation code to access your account.
                         </p>
 
@@ -151,6 +194,24 @@ export default function InvitationPage() {
                                     <>Continue <ArrowRight className="ml-2 size-4" /></>
                                 )}
                             </Button>
+
+                            {email && (
+                                <div className="flex items-center justify-between text-[12px] text-[#68726d]">
+                                    <span>Didn&apos;t receive a code?</span>
+                                    <button
+                                        type="button"
+                                        onClick={handleResend}
+                                        disabled={isResending || resendCooldown > 0}
+                                        className="font-semibold text-[#087f70] hover:text-[#065f55] disabled:text-[#98a09c] disabled:cursor-not-allowed transition-colors"
+                                    >
+                                        {isResending
+                                            ? "Resending..."
+                                            : resendCooldown > 0
+                                            ? `Resend in ${resendCooldown}s`
+                                            : "Resend code"}
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>

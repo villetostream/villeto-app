@@ -84,9 +84,9 @@ export const navigationItems: NavItem[] = [
       },
       {
         label: "Card Transactions",
-        href: "/expenses/card-transactions",
-        permissions: [{ resource: "expense.report", action: "read_company" }],
-        comingSoon: true,
+        href: "/cards/demo/transactions",
+        permissions: [],
+        badge: "Demo",
       },
       {
         label: "Reimbursements",
@@ -104,10 +104,35 @@ export const navigationItems: NavItem[] = [
   {
     icon: <Cards />,
     label: "Cards",
-    href: "/cards",
+    href: "/cards/demo",
     permissions: [],
     section: "MAIN MENU",
-    comingSoon: true,
+    subItems: [
+      {
+        label: "All Cards",
+        href: "/cards/demo",
+        permissions: [],
+        badge: "Demo",
+      },
+      {
+        label: "Card Requests",
+        href: "/cards/demo/requests",
+        permissions: [],
+        badge: "Demo",
+      },
+      {
+        label: "Subscriptions",
+        href: "/cards/demo/subscriptions",
+        permissions: [],
+        badge: "Demo",
+      },
+      {
+        label: "Statements & Funding",
+        href: "/cards/demo/statements",
+        permissions: [],
+        badge: "Demo",
+      },
+    ],
   },
   {
     icon: <ShoppingCart />,
@@ -333,6 +358,12 @@ export const navigationItems: NavItem[] = [
           { resource: "vendor.entity_configuration", action: "manage" },
         ],
       },
+      {
+        label: "Agreements",
+        href: "/vendors/demo/agreements",
+        permissions: [],
+        badge: "Demo",
+      },
     ],
   },
   {
@@ -367,10 +398,10 @@ export const navigationItems: NavItem[] = [
   {
     icon: <Messages />,
     label: "Inbox",
-    href: "/inbox",
+    href: "/cards/demo/inbox",
     permissions: [],
     section: "OTHERS",
-    comingSoon: true,
+    badge: "Demo",
   },
   {
     icon: <Setting2 />,

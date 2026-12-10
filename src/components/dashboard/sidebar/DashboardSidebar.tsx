@@ -96,7 +96,9 @@ export function DashboardSidebar({
   const [expandedMenus, setExpandedMenus] = useState<string[]>(() => {
     if (typeof window !== "undefined") {
       const p = window.location.pathname;
-      if (p.startsWith("/expenses")) return ["Expenses"];
+      if (p.startsWith("/expenses") || p === "/cards/demo/transactions") return ["Expenses"];
+      if (p.startsWith("/cards") && p !== "/cards/demo/transactions" && p !== "/cards/demo/inbox")
+        return ["Cards"];
       if (p.startsWith("/procurement")) return ["Procurement"];
       if (p.startsWith("/settings")) return ["Settings"];
       if (p.startsWith("/policies")) return ["Policies"];
@@ -129,7 +131,14 @@ export function DashboardSidebar({
 
   if (location !== syncedLocation) {
     setSyncedLocation(location);
-    if (location.startsWith("/expenses")) setExpandedMenus(["Expenses"]);
+    if (location.startsWith("/expenses") || location === "/cards/demo/transactions")
+      setExpandedMenus(["Expenses"]);
+    else if (
+      location.startsWith("/cards") &&
+      location !== "/cards/demo/transactions" &&
+      location !== "/cards/demo/inbox"
+    )
+      setExpandedMenus(["Cards"]);
     else if (location.startsWith("/procurement"))
       setExpandedMenus(["Procurement"]);
     else if (location.startsWith("/settings")) setExpandedMenus(["Settings"]);
@@ -228,6 +237,10 @@ export function DashboardSidebar({
       )
         return false;
       return location.startsWith(basePath);
+    }
+
+    if (basePath.startsWith("/cards/demo")) {
+      return location === basePath;
     }
 
     if (basePath.startsWith("/bill-pay/demo")) {

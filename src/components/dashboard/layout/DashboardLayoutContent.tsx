@@ -132,7 +132,7 @@ export default function DashboardLayoutContent({
       <EntityWorkspaceProvider>
         <SidebarProvider defaultOpen={defaultOpen}>
           <DashboardSidebar isProfileLoading={!user.authorization} />
-          <div className="flex flex-col flex-1 h-full overflow-hidden">
+          <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
             <header className="relative z-10 flex h-[72px] w-full shrink-0 items-center gap-3 border-b border-black/[0.06] bg-white/95 px-3 shadow-[0_1px_0_rgba(16,35,29,0.02)] backdrop-blur sm:px-5 lg:px-6">
               {/* Hide mobile collapse trigger during tour so sidebar stays open */}
               {!isTourActive && (

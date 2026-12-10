@@ -149,7 +149,7 @@ export function AddExternalSupplierModal({
       setCreatedPayee(payee);
       onSupplierCreated?.(payee);
 
-      if (sendLinkNow && billPay.canEditInvoice && payee.paymentDetailsRequestsEnabled !== false) {
+      if (sendLinkNow && billPay.canEditInvoice) {
         try {
           const inviteResult = await sendInvitation.mutateAsync({
             legalEntityId,

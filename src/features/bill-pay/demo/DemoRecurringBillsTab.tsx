@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   CalendarClock,
+  FileSignature,
   Pause,
   Play,
   Plus,
@@ -11,8 +13,6 @@ import {
   ShieldCheck,
   SkipForward,
   SlidersHorizontal,
-  CheckCircle2,
-  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,6 +35,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
+import { useVendorAgreementsDemoStore } from "@/features/vendors/demo/useVendorAgreementsDemoStore";
+import { CreateAgreementWizardModal } from "@/features/vendors/demo/CreateAgreementWizardModal";
+import type { DemoVendorAgreement } from "@/features/vendors/demo/types";
 import {
   DEMO_LEDGER_ACCOUNTS,
   maskAccountNumber,
@@ -68,6 +71,41 @@ export function DemoRecurringBillsTab({
   const isReadOnlyAll = activeLegalEntityId === "all";
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createStep, setCreateStep] = useState<1 | 2>(1);
+  const [agreementMode, setAgreementMode] = useState<"none" | "existing" | "create_new">(
+    "none",
+  );
+  const [selectedAgreementId, setSelectedAgreementId] = useState("");
+  const [showInlineAgreementWizard, setShowInlineAgreementWizard] = useState(false);
+
+  const vendorAgreements = useVendorAgreementsDemoStore((s) => s.agreements);
+  const linkExternalRecordToAgreement = useVendorAgreementsDemoStore(
+    (s) => s.linkExternalRecordToAgreement,
+  );
+  const activeAgreements = vendorAgreements.filter(
+    (a) => a.status !== "terminated" && a.status !== "expired",
+  );
+
+  function applyAgreementToSchedule(agr: DemoVendorAgreement) {
+    setAgreementMode("existing");
+    setSelectedAgreementId(agr.id);
+    setName(`${agr.agreementName} (${agr.agreementCode})`);
+    setVendorMode("external");
+    setExternalVendorName(agr.invoicingVendorName);
+    setVendorSearchQuery(agr.invoicingVendorName);
+    setDepartment(agr.department);
+    setGlAccount(agr.glAccount);
+    setLineDescription(agr.items[0]?.productName || agr.agreementName);
+    setFrequency(agr.billingFrequency);
+    setStartDate(agr.firstBillingDate);
+    if (agr.endDate) {
+      setNeverEnds(false);
+      setEndDate(agr.endDate);
+    }
+    setExpectedAmount(String(agr.expectedPeriodAmount));
+    setTolerancePercent(agr.varianceTolerancePercent);
+    setAmountType(agr.variableChargesEnabled ? "variable" : "fixed");
+    setInvoiceRequired(agr.automationMode === "expected_invoice");
+  }
   const [name, setName] = useState("Cloud Backup Service");
   const [vendorMode, setVendorMode] = useState<"existing" | "external">("existing");
   const [vendorId, setVendorId] = useState(vendors[1]?.id || "vnd_mainone");
@@ -162,9 +200,14 @@ export function DemoRecurringBillsTab({
       toast.error("Enter the external vendor name.");
       return;
     }
+    const chosenAgr =
+      agreementMode === "existing"
+        ? activeAgreements.find((a) => a.id === selectedAgreementId)
+        : undefined;
+    const nextSeq = schedules.length + 1;
     createRecurringSchedule({
       name: name.trim(),
-      vendorId: vendorMode === "existing" ? vendorId : `vnd_ext_${Date.now()}`,
+      vendorId: vendorMode === "existing" ? vendorId : `vnd_ext_${nextSeq}`,
       vendorName: vendorMode === "external" ? externalVendorName.trim() : undefined,
       department,
       category: lineDescription.trim() || "Recurring Service",
@@ -179,7 +222,20 @@ export function DemoRecurringBillsTab({
       startDate,
       endDate: neverEnds ? null : endDate,
     });
-    toast.success("Recurring bill template created");
+    if (chosenAgr) {
+      linkExternalRecordToAgreement({
+        agreementId: chosenAgr.id,
+        kind: "recurring_bill",
+        recordId: `rec_${chosenAgr.agreementCode.toLowerCase()}_${nextSeq}`,
+        label: name.trim(),
+        actorName: "Finance Admin",
+      });
+      toast.success(`Recurring bill schedule created and linked to ${chosenAgr.agreementCode}`);
+    } else {
+      toast.success("Standalone recurring bill template created");
+    }
+    setAgreementMode("none");
+    setSelectedAgreementId("");
     setShowCreateModal(false);
     setCreateStep(1);
   }
@@ -288,9 +344,12 @@ export function DemoRecurringBillsTab({
               &bull; Notice Period: {selectedSchedule.cancellationNoticeDays || 30} days advance cancellation required.
             </span>
           </div>
-          <span className="font-semibold text-[10px] text-emerald-900 bg-emerald-200/60 px-2 py-0.5 rounded">
-            Commercial Commitment Active
-          </span>
+          <Link
+            href="/vendors/demo/agreements"
+            className="font-semibold text-[11px] text-[#087f70] bg-white border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-50 transition-colors"
+          >
+            Manage in Vendors → Agreements &rarr;
+          </Link>
         </div>
 
         {/* 4 Metric Summary Cards */}
@@ -1169,6 +1228,80 @@ export function DemoRecurringBillsTab({
 
           {createStep === 1 ? (
             <div className="space-y-4 py-2 text-xs">
+              {/* Optional Vendor Agreement Relationship (Section 3) */}
+              <div className="p-3 rounded-xl border border-black/[0.08] bg-[#f8fbfa] space-y-2">
+                <p className="font-semibold text-[#10231d] flex items-center gap-1.5">
+                  <FileSignature className="w-3.5 h-3.5 text-[#087f70]" />
+                  Associate with a Vendor Agreement? (Optional)
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgreementMode("none");
+                      setSelectedAgreementId("");
+                    }}
+                    className={`p-2 rounded-xl border text-left cursor-pointer ${
+                      agreementMode === "none"
+                        ? "border-[#087f70] bg-white shadow-2xs"
+                        : "border-gray-200 bg-white/60"
+                    }`}
+                  >
+                    <p className="font-bold text-[#10231d]">No formal agreement</p>
+                    <p className="text-[10px] text-[#68726d]">Standalone schedule.</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAgreementMode("existing")}
+                    className={`p-2 rounded-xl border text-left cursor-pointer ${
+                      agreementMode === "existing"
+                        ? "border-[#087f70] bg-white shadow-2xs"
+                        : "border-gray-200 bg-white/60"
+                    }`}
+                  >
+                    <p className="font-bold text-[#10231d]">Existing agreement</p>
+                    <p className="text-[10px] text-[#68726d]">Link &amp; pre-fill terms.</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgreementMode("create_new");
+                      setShowInlineAgreementWizard(true);
+                    }}
+                    className={`p-2 rounded-xl border text-left cursor-pointer ${
+                      agreementMode === "create_new"
+                        ? "border-[#087f70] bg-white shadow-2xs"
+                        : "border-gray-200 bg-white/60"
+                    }`}
+                  >
+                    <p className="font-bold text-[#087f70]">+ New agreement</p>
+                    <p className="text-[10px] text-[#68726d]">Create inline &amp; link.</p>
+                  </button>
+                </div>
+
+                {agreementMode === "existing" && (
+                  <Select
+                    value={selectedAgreementId}
+                    onValueChange={(id) => {
+                      const agr = activeAgreements.find((a) => a.id === id);
+                      if (agr) applyAgreementToSchedule(agr);
+                    }}
+                  >
+                    <SelectTrigger className="h-9 rounded-xl bg-white text-xs">
+                      <SelectValue placeholder="Select an existing vendor agreement…" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl text-xs">
+                      {activeAgreements.map((a) => (
+                        <SelectItem key={a.id} value={a.id} className="text-xs">
+                          {a.agreementCode} · {a.agreementName} ({a.commitmentTermMonths}m
+                          commit)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
                   <label className="font-semibold text-gray-700">Schedule Name *</label>
@@ -1586,6 +1719,24 @@ export function DemoRecurringBillsTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Inline Agreement Creation — returns directly to this Recurring Bill form */}
+      <CreateAgreementWizardModal
+        open={showInlineAgreementWizard}
+        onOpenChange={(val) => {
+          setShowInlineAgreementWizard(val);
+          if (!val && !selectedAgreementId) setAgreementMode("none");
+        }}
+        defaultEntityId={activeLegalEntityId === "all" ? "le_ng" : activeLegalEntityId}
+        actorName="Finance Admin"
+        canAutoActivate
+        onCreated={(createdAgr) => {
+          applyAgreementToSchedule(createdAgr);
+          toast.success(
+            `${createdAgr.agreementCode} created and selected for this recurring bill`,
+          );
+        }}
+      />
     </div>
   );
 }

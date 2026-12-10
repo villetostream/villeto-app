@@ -64,7 +64,7 @@ export function DatePicker({
           <CalendarIcon className="h-4 w-4 opacity-50 shrink-0 ml-2" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent className="w-auto p-0 z-[60] pointer-events-auto" align="start">
         <Calendar
           mode="single"
           captionLayout="dropdown"
