@@ -47,17 +47,19 @@ export function DocumentVisualPreviewModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl rounded-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-[#10231d]">
-            Document Preview · {doc.filename}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#68726d]">
-            Visual invoice/receipt preview alongside extracted classification metadata.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="sm:max-w-3xl rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0">
+        <div className="flex flex-col max-h-[90vh]">
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-black/[0.06] shrink-0 text-left">
+            <DialogTitle className="text-base font-bold text-[#10231d]">
+              Document Preview · {doc.filename}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#68726d]">
+              Visual invoice/receipt preview alongside extracted classification metadata.
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 py-1">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden modal-scrollbar px-6 py-4">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           {/* Simulated Rendered PDF Sheet */}
           <div className="md:col-span-3 rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4 text-xs">
             <div className="flex items-start justify-between border-b border-gray-100 pb-3">
@@ -156,18 +158,20 @@ export function DocumentVisualPreviewModal({
               </div>
             </div>
           </div>
-        </div>
+            </div>
+          </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            className="rounded-xl text-xs"
-          >
-            Close Preview
-          </Button>
-        </DialogFooter>
+          <DialogFooter className="px-6 py-4 border-t border-black/[0.06] bg-white shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              className="rounded-xl text-xs"
+            >
+              Close Preview
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -316,51 +320,51 @@ export function UploadReceiptOrInvoiceModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-[#10231d]">
-            {targetTransaction
-              ? `Attach Receipt · ${targetTransaction.merchantName} (${formatMoney(
-                  targetTransaction.amount,
-                  targetTransaction.currency,
-                )})`
-              : "Upload Invoice or Card Receipt"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#68726d]">
-            {targetTransaction
-              ? "Match an existing document from Inbox or upload a new receipt PDF/image directly to reconcile this charge."
-              : "Upload a PDF/image or load a sample vendor document to preview OCR extraction before adding to Inbox."}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="sm:max-w-2xl rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0">
+        <form onSubmit={handleSubmit} className="flex flex-col max-h-[90vh]">
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-black/[0.06] shrink-0 text-left">
+            <DialogTitle className="text-base font-bold text-[#10231d]">
+              {targetTransaction
+                ? `Attach Receipt · ${targetTransaction.merchantName} (${formatMoney(
+                    targetTransaction.amount,
+                    targetTransaction.currency,
+                  )})`
+                : "Upload Invoice or Card Receipt"}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#68726d]">
+              {targetTransaction
+                ? "Match an existing document from Inbox or upload a new receipt PDF/image directly to reconcile this charge."
+                : "Upload a PDF/image or load a sample vendor document to preview OCR extraction before adding to Inbox."}
+            </DialogDescription>
+          </DialogHeader>
 
-        {targetTransaction && existingUnlinkedDocs.length > 0 && (
-          <div className="inline-flex p-1 bg-[#f3f4f6] rounded-xl self-start">
-            <button
-              type="button"
-              onClick={() => setMode("pick_inbox")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                mode === "pick_inbox"
-                  ? "bg-white text-[#10231d] shadow-xs"
-                  : "text-gray-500"
-              }`}
-            >
-              Match from Inbox ({existingUnlinkedDocs.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("upload")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                mode === "upload"
-                  ? "bg-white text-[#10231d] shadow-xs"
-                  : "text-gray-500"
-              }`}
-            >
-              Upload New File
-            </button>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-3.5 py-1 text-xs">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden modal-scrollbar px-6 py-4 space-y-3.5 text-xs">
+            {targetTransaction && existingUnlinkedDocs.length > 0 && (
+              <div className="inline-flex p-1 bg-[#f3f4f6] rounded-xl self-start">
+                <button
+                  type="button"
+                  onClick={() => setMode("pick_inbox")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    mode === "pick_inbox"
+                      ? "bg-white text-[#10231d] shadow-xs"
+                      : "text-gray-500"
+                  }`}
+                >
+                  Match from Inbox ({existingUnlinkedDocs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("upload")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    mode === "upload"
+                      ? "bg-white text-[#10231d] shadow-xs"
+                      : "text-gray-500"
+                  }`}
+                >
+                  Upload New File
+                </button>
+              </div>
+            )}
           {mode === "pick_inbox" && targetTransaction ? (
             <div className="space-y-2">
               {existingUnlinkedDocs.map((d) => (
@@ -508,7 +512,9 @@ export function UploadReceiptOrInvoiceModal({
             </>
           )}
 
-          <DialogFooter className="pt-2">
+          </div>
+
+          <DialogFooter className="px-6 py-4 border-t border-black/[0.06] bg-white shrink-0">
             <Button
               type="button"
               variant="outline"
