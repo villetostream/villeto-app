@@ -559,7 +559,15 @@ function POTable({
                 </tr>
               ) : sortedPurchaseOrders.map((po: any) => {
                 const id = po.purchaseOrderId || po.id;
-                const requester = po.createdBy ? `${po.createdBy.firstName} ${po.createdBy.lastName}`.trim() : po.requesterName;
+                const requester =
+                  typeof po.createdBy === "string"
+                    ? po.createdBy
+                    : po.createdBy && typeof po.createdBy === "object"
+                    ? `${po.createdBy.firstName ?? ""} ${po.createdBy.lastName ?? ""}`.trim() ||
+                      po.createdBy.name ||
+                      po.createdBy.email ||
+                      po.requesterName
+                    : po.requesterName;
                 const vendorLabel = po.vendor?.legalName || po.vendor?.displayName || "N/A";
                 const needsAction = !isMyScope && isAwaitingTab && canApprove && po.status === "pending_approval";
                 let formattedDate = po.createdAt || po.issueDate;

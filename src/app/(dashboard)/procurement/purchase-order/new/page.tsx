@@ -1046,9 +1046,18 @@ function NewPurchaseOrderPage() {
                   return;
                 }
                 try {
-                  await submitPO.mutateAsync({});
+                  const res = await submitPO.mutateAsync({});
                   useEntityWorkspaceStore.getState().setDirty(false);
-                  toast.success("Purchase order submitted for approval!");
+                  const submittedStatus = String(
+                    (res as any)?.data?.status ?? (res as any)?.status ?? "",
+                  ).toLowerCase();
+                  if (submittedStatus === "issued") {
+                    toast.success("Purchase order submitted, auto-approved, and issued!");
+                  } else if (submittedStatus === "approved") {
+                    toast.success("Purchase order submitted and auto-approved!");
+                  } else {
+                    toast.success("Purchase order submitted for approval!");
+                  }
                   router.push("/procurement/purchase-order");
                 } catch (err: unknown) {
                   if (isProcurementPolicyViolationError(err)) {
@@ -1192,12 +1201,21 @@ function NewPurchaseOrderPage() {
           onProceedWithWarnings={async (justification) => {
             if (!purchaseOrderId) return;
             try {
-              await submitPO.mutateAsync({ 
+              const res = await submitPO.mutateAsync({ 
                 policyJustification: justification || undefined,
                 spendProgramJustification: justification || undefined,
                 spendProgramWarningsAccepted: true,
               });
-              toast.success("Purchase order submitted for approval!");
+              const submittedStatus = String(
+                (res as any)?.data?.status ?? (res as any)?.status ?? "",
+              ).toLowerCase();
+              if (submittedStatus === "issued") {
+                toast.success("Purchase order submitted, auto-approved, and issued!");
+              } else if (submittedStatus === "approved") {
+                toast.success("Purchase order submitted and auto-approved!");
+              } else {
+                toast.success("Purchase order submitted for approval!");
+              }
               setPolicyViolations(null);
               setIsPolicyModalOpen(false);
               router.push("/procurement/purchase-order");

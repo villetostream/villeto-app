@@ -7,14 +7,25 @@ import {
   SlidersHorizontal,
   ChevronDown,
   Building2,
+  MoreVertical,
+  RotateCcw,
+  RefreshCw,
+  Link2,
 } from "lucide-react";
 import { format } from "date-fns";
 import { AddVendorDialog } from "@/components/vendors/AddVendorDialog";
+import { ConnectToEntityDialog } from "@/components/vendors/ConnectToEntityDialog";
+import {
+  RejectedVendorActionDialog,
+  type RejectedVendorRecoveryMode,
+} from "@/components/vendors/RejectedVendorActionDialog";
 import {
   useMasterVendorList,
   useMyVendorsList,
   resolveVendorLifecycleStatus,
   normalizeConnectedLegalEntities,
+  isVendorEligibleForEntityInvitation,
+  type ConnectedLegalEntity,
   type VendorLifecycleStatus,
 } from "@/queries/vendors/vendor-network";
 import { useHeaderActionStore } from "@/stores/useHeaderActionStore";
@@ -46,8 +57,10 @@ interface MasterVendorItem {
   email: string;
   regNo: string;
   lifecycleStatus: VendorLifecycleStatus;
+  entityInvitationEligible: boolean;
   relationship: MasterRelationship;
   legalEntityCount: number;
+  connectedLegalEntities: ConnectedLegalEntity[];
   invitedOn: string;
   invitedAtMs: number;
 }
@@ -115,6 +128,15 @@ function MasterVendorListPage() {
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [eligibleOnly, setEligibleOnly] = useState(false);
+  const [recoveryTarget, setRecoveryTarget] = useState<{
+    vendorId: string;
+    vendorName: string;
+    mode: RejectedVendorRecoveryMode;
+  } | null>(null);
+  const [connectTarget, setConnectTarget] = useState<MasterVendorItem | null>(
+    null,
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -138,9 +160,13 @@ function MasterVendorListPage() {
 
   const perPageNum = parseInt(pageSize, 10) || 10;
 
-  // The administration endpoint only accepts page/limit/search. Fetch one wide
-  // page and apply tab, status, date and search filtering locally.
-  const vendorsApi = useMasterVendorList({ page: 1, limit: 100 });
+  // Pass supported §4.1 server filters (`entityInvitationEligible`, `search`)
+  // and keep client-side filtering for local tabs/date range.
+  const vendorsApi = useMasterVendorList({
+    page: 1,
+    limit: 100,
+    ...(eligibleOnly ? { entityInvitationEligible: true } : {}),
+  });
 
   // The entity-scoped list contains exactly the vendors that already have a
   // relationship with the selected legal entity, which drives "Connected".
@@ -169,7 +195,8 @@ function MasterVendorListPage() {
         getString(v.cacNumber) ||
         getString(v.tin) ||
         "—";
-      const { legalEntityCount } = normalizeConnectedLegalEntities(v);
+      const { legalEntityCount, legalEntities: connectedLegalEntities } =
+        normalizeConnectedLegalEntities(v);
 
       const relationshipStatus = relationshipByVendorId.get(id);
       const relationship: MasterRelationship = !relationshipStatus
@@ -184,8 +211,10 @@ function MasterVendorListPage() {
         email,
         regNo,
         lifecycleStatus: resolveVendorLifecycleStatus(v),
+        entityInvitationEligible: isVendorEligibleForEntityInvitation(v),
         relationship,
         legalEntityCount,
+        connectedLegalEntities,
         invitedOn: formatShortDate(v.invitedAt ?? v.createdAt),
         invitedAtMs: new Date(
           getString(v.invitedAt) || getString(v.createdAt),
@@ -251,6 +280,33 @@ function MasterVendorListPage() {
         onSuccess={() => void vendorsApi.refetch()}
       />
 
+      {/* Connect Eligible Vendor to Legal Entity Dialog */}
+      {connectTarget && (
+        <ConnectToEntityDialog
+          open={Boolean(connectTarget)}
+          onClose={() => setConnectTarget(null)}
+          vendorId={connectTarget.id}
+          vendorName={connectTarget.name}
+          connectedLegalEntities={connectTarget.connectedLegalEntities}
+          onConnected={() => {
+            void vendorsApi.refetch();
+            void myVendorsApi.refetch();
+          }}
+        />
+      )}
+
+      {/* Reopen / Reinvite Rejected Vendor Dialog */}
+      {recoveryTarget && (
+        <RejectedVendorActionDialog
+          open={Boolean(recoveryTarget)}
+          mode={recoveryTarget.mode}
+          vendorId={recoveryTarget.vendorId}
+          vendorName={recoveryTarget.vendorName}
+          onClose={() => setRecoveryTarget(null)}
+          onSuccess={() => void vendorsApi.refetch()}
+        />
+      )}
+
       {/* Main Table Card */}
       <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
         {/* Table Filter Tabs & Search Bar */}
@@ -295,6 +351,22 @@ function MasterVendorListPage() {
               />
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                setEligibleOnly((prev) => !prev);
+                setCurrentPage(1);
+              }}
+              className={`h-9 px-3 rounded-[8px] border text-[12px] font-medium transition-colors cursor-pointer shrink-0 ${
+                eligibleOnly
+                  ? "border-[#00a389] bg-[#e7f6f2] text-[#087f70] font-semibold"
+                  : "border-black/[0.08] bg-white text-[#68726d] hover:bg-[#f9faf9]"
+              }`}
+              title="Show only active, approved, completed vendors eligible for entity invitation"
+            >
+              Entity-eligible only
+            </button>
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -314,6 +386,7 @@ function MasterVendorListPage() {
                     { value: "pending_company_approval", label: "Pending Review" },
                     { value: "pending_vendor_action", label: "Pending Vendor" },
                     { value: "invited", label: "Invited" },
+                    { value: "rejected", label: "Rejected" },
                     { value: "suspended", label: "Suspended" },
                     { value: "inactive", label: "Inactive" },
                   ] as const
@@ -387,6 +460,7 @@ function MasterVendorListPage() {
                   <th className="py-3.5 px-5">STATUS</th>
                   <th className="py-3.5 px-5">CONNECTED ENTITIES</th>
                   <th className="py-3.5 px-5">INVITED ON</th>
+                  <th className="py-3.5 px-5 text-right">ACTIONS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black/[0.04]">
@@ -447,6 +521,75 @@ function MasterVendorListPage() {
                       {/* Invited On */}
                       <td className="py-3.5 px-5 font-normal text-[#68726d]">
                         {vendor.invitedOn}
+                      </td>
+
+                      {/* Row Actions */}
+                      <td
+                        className="py-3.5 px-5 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Actions for ${vendor.name}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-[#68726d] hover:bg-[#f2f5f4] hover:text-[#0b100e] cursor-pointer"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-52 p-1">
+                            <DropdownMenuItem
+                              onClick={() =>
+                                router.push(
+                                  `/vendors/${vendor.id}?from=master&relationship=${vendor.relationship}`,
+                                )
+                              }
+                              className="text-[12px] cursor-pointer"
+                            >
+                              View details
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={!vendor.entityInvitationEligible}
+                              onClick={() => setConnectTarget(vendor)}
+                              className="text-[12px] cursor-pointer flex items-center gap-2"
+                            >
+                              <Link2 className="w-3.5 h-3.5 text-[#087f70]" />
+                              <span>Add to legal entity</span>
+                            </DropdownMenuItem>
+                            {vendor.lifecycleStatus === "rejected" &&
+                              policies.vendors.canManageMasterList && (
+                                <>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setRecoveryTarget({
+                                        vendorId: vendor.id,
+                                        vendorName: vendor.name,
+                                        mode: "reopen",
+                                      })
+                                    }
+                                    className="text-[12px] cursor-pointer flex items-center gap-2"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 text-[#087f70]" />
+                                    <span>Reopen for correction</span>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setRecoveryTarget({
+                                        vendorId: vendor.id,
+                                        vendorName: vendor.name,
+                                        mode: "reinvite",
+                                      })
+                                    }
+                                    className="text-[12px] cursor-pointer flex items-center gap-2"
+                                  >
+                                    <RefreshCw className="w-3.5 h-3.5 text-[#087f70]" />
+                                    <span>Reinvite vendor</span>
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </td>
                     </tr>
                   );
