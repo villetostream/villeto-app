@@ -26,13 +26,25 @@ export type VendorLifecycleStatus =
 
 export type VendorSitePurposeV2 = "purchasing" | "invoicing" | "remit_to";
 
+export interface VendorSiteAssignmentV2 {
+  assignmentId: string;
+  vendorEntitySiteAssignmentId: string;
+  purpose: VendorSitePurposeV2 | string;
+  status: "active" | "inactive";
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+}
+
 export interface ConnectedLegalEntity {
   legalEntityId: string;
   legalName: string;
+  relationshipId?: string;
   vendorEntityRelationshipId?: string;
   relationshipStatus?: string;
   lifecycleStatus?: VendorLifecycleStatus | string;
   onboardingStatus?: string;
+  purposes?: (VendorSitePurposeV2 | string)[];
+  assignments?: VendorSiteAssignmentV2[];
   purchasingEnabled?: boolean;
   invoicingEnabled?: boolean;
   paymentEnabled?: boolean;
@@ -57,9 +69,61 @@ export interface VendorSiteV2 {
   status: "active" | "inactive";
   isAssignedToLegalEntity: boolean;
   legalEntityCount: number;
+  /** Populated only when projected to a single legal-entity relationship (§9.4). */
+  relationshipId?: string | null;
+  sitePurposes?: (VendorSitePurposeV2 | string)[];
+  purchasingEnabled?: boolean;
+  invoicingEnabled?: boolean;
+  paymentEnabled?: boolean;
   legalEntities: ConnectedLegalEntity[];
   inactivationReason?: string | null;
 }
+
+export interface VendorDocumentLegalEntityLink {
+  legalEntityId: string;
+  legalName: string;
+  relationshipId?: string;
+}
+
+export interface VendorDocumentV2 {
+  documentId: string;
+  scope: "onboarding" | "legal_entity" | string;
+  requestKey: string | null;
+  documentType: string | null;
+  label: string;
+  originalName: string | null;
+  mimeType: string | null;
+  fileSize: number | null;
+  fileUrl: string | null;
+  uploadedAt: string | null;
+  relationshipId: string | null;
+  companyId: string | null;
+  vendorId: string | null;
+  legalEntityCount: number;
+  legalEntities: VendorDocumentLegalEntityLink[];
+}
+
+export interface VendorDocumentsResponse {
+  data: VendorDocumentV2[];
+  meta: VendorNetworkMeta;
+}
+
+export type VendorNetworkErrorCode =
+  | "LEGAL_ENTITY_SELECTION_REQUIRED"
+  | "LEGAL_ENTITY_CONTEXT_CONFLICT"
+  | "VENDOR_ENTITY_INVITATION_NOT_ELIGIBLE"
+  | "VENDOR_ENTITY_RELATIONSHIP_EXISTS"
+  | "VENDOR_DOCUMENT_SELECTION_INVALID"
+  | "VENDOR_DOCUMENT_SELECTION_DUPLICATE_TYPE"
+  | "REQUIRED_DOCUMENTS_MISSING"
+  | "VENDOR_SITE_BATCH_DUPLICATE"
+  | "VENDOR_SITE_ALREADY_EXISTS"
+  | "VENDOR_PRIMARY_SITE_REPLACEMENT_REQUIRED"
+  | "VENDOR_ENTITY_SITE_DUPLICATE"
+  | "VENDOR_SITE_ASSIGNMENT_EXISTS"
+  | "VENDOR_SITE_ASSIGNMENT_REQUIRED"
+  | "VENDOR_ENTITY_BENEFICIARY_REQUIRED"
+  | "VENDOR_REOPEN_NOT_ALLOWED";
 
 export interface VendorNetworkMeta {
   totalCount: number;
@@ -94,6 +158,7 @@ export interface VendorNetworkListParams {
   onboardingStatus?: string;
   approvalStatus?: string;
   isPaymentEnabled?: boolean | string;
+  entityInvitationEligible?: boolean | string;
   search?: string;
   fromDate?: string;
   toDate?: string;
@@ -120,6 +185,8 @@ export interface EntityInvitationPayload {
   cacNumber?: string;
   legalEntityId: string;
   message?: string;
+  /** Optional reusable document IDs. When omitted, onboarding documents are auto-linked. */
+  documentIds?: string[];
   requestSeparatePaymentTerms?: boolean;
   requestSeparateBankDetails?: boolean;
   siteAssignments?: EntityInvitationSiteAssignmentInput[];
@@ -278,36 +345,71 @@ export function deriveVendorRelationshipState(params: {
   return "connected";
 }
 
+function normalizeSiteAssignmentsList(rawList: unknown): VendorSiteAssignmentV2[] | undefined {
+  const arr = asArray(rawList).filter(isRecord);
+  if (arr.length === 0) return undefined;
+  return arr
+    .map((item): VendorSiteAssignmentV2 => {
+      const assignmentId =
+        getString(item.assignmentId) ||
+        getString(item.vendorEntitySiteAssignmentId) ||
+        getString(item.id);
+      const statusRaw = getString(item.status).toLowerCase();
+      return {
+        assignmentId,
+        vendorEntitySiteAssignmentId:
+          getString(item.vendorEntitySiteAssignmentId) || assignmentId,
+        purpose: getString(item.purpose),
+        status: statusRaw === "inactive" ? "inactive" : "active",
+        effectiveFrom: getString(item.effectiveFrom) || null,
+        effectiveTo: getString(item.effectiveTo) || null,
+      };
+    })
+    .filter((a) => Boolean(a.assignmentId || a.purpose));
+}
+
 export function normalizeConnectedLegalEntities(
   raw: Record<string, unknown>,
 ): { legalEntityCount: number; legalEntities: ConnectedLegalEntity[] } {
   const directEntities = asArray(raw.legalEntities)
     .filter(isRecord)
-    .map((item) => ({
-      legalEntityId: getString(item.legalEntityId) || getString(item.id),
-      legalName:
-        pickString(item, "legalName", "displayName", "name") || "Legal Entity",
-      vendorEntityRelationshipId:
-        getString(item.vendorEntityRelationshipId) || undefined,
-      relationshipStatus:
-        getString(item.relationshipStatus) ||
-        getString(item.status) ||
-        undefined,
-      lifecycleStatus: getString(item.lifecycleStatus) || undefined,
-      onboardingStatus: getString(item.onboardingStatus) || undefined,
-      purchasingEnabled:
-        typeof item.purchasingEnabled === "boolean"
-          ? item.purchasingEnabled
-          : undefined,
-      invoicingEnabled:
-        typeof item.invoicingEnabled === "boolean"
-          ? item.invoicingEnabled
-          : undefined,
-      paymentEnabled:
-        typeof item.paymentEnabled === "boolean"
-          ? item.paymentEnabled
-          : undefined,
-    }))
+    .map((item) => {
+      const relId =
+        getString(item.relationshipId) ||
+        getString(item.vendorEntityRelationshipId) ||
+        undefined;
+      const purposes = asArray(item.purposes)
+        .map((p) => getString(p))
+        .filter(Boolean);
+      return {
+        legalEntityId: getString(item.legalEntityId) || getString(item.id),
+        legalName:
+          pickString(item, "legalName", "displayName", "name") || "Legal Entity",
+        relationshipId: relId,
+        vendorEntityRelationshipId:
+          getString(item.vendorEntityRelationshipId) || relId,
+        relationshipStatus:
+          getString(item.relationshipStatus) ||
+          getString(item.status) ||
+          undefined,
+        lifecycleStatus: getString(item.lifecycleStatus) || undefined,
+        onboardingStatus: getString(item.onboardingStatus) || undefined,
+        purposes: purposes.length > 0 ? purposes : undefined,
+        assignments: normalizeSiteAssignmentsList(item.assignments),
+        purchasingEnabled:
+          typeof item.purchasingEnabled === "boolean"
+            ? item.purchasingEnabled
+            : undefined,
+        invoicingEnabled:
+          typeof item.invoicingEnabled === "boolean"
+            ? item.invoicingEnabled
+            : undefined,
+        paymentEnabled:
+          typeof item.paymentEnabled === "boolean"
+            ? item.paymentEnabled
+            : undefined,
+      };
+    })
     .filter((item) => Boolean(item.legalEntityId));
 
   const relationshipEntities =
@@ -317,20 +419,32 @@ export function normalizeConnectedLegalEntities(
           .filter(isRecord)
           .map((rel) => {
             const le = asRecord(rel.legalEntity);
+            const relId =
+              getString(rel.relationshipId) ||
+              getString(rel.vendorEntityRelationshipId) ||
+              undefined;
+            const purposes = asArray(rel.purposes)
+              .map((p) => getString(p))
+              .filter(Boolean);
             return {
               legalEntityId:
                 getString(le.legalEntityId) || getString(rel.legalEntityId),
               legalName:
                 pickString(le, "legalName", "displayName", "name") ||
                 "Legal Entity",
+              relationshipId: relId,
               vendorEntityRelationshipId:
-                getString(rel.vendorEntityRelationshipId) || undefined,
+                getString(rel.vendorEntityRelationshipId) || relId,
               relationshipStatus:
                 getString(rel.relationshipStatus) ||
                 getString(rel.status) ||
                 undefined,
               lifecycleStatus: getString(rel.lifecycleStatus) || undefined,
               onboardingStatus: getString(rel.onboardingStatus) || undefined,
+              purposes: purposes.length > 0 ? purposes : undefined,
+              assignments: normalizeSiteAssignmentsList(
+                rel.assignments ?? rel.siteAssignments,
+              ),
               purchasingEnabled:
                 typeof rel.purchasingEnabled === "boolean"
                   ? rel.purchasingEnabled
@@ -362,6 +476,9 @@ export function normalizeVendorSite(rawInput: unknown): VendorSiteV2 {
   const raw = asRecord(rawInput);
   const { legalEntityCount, legalEntities } = normalizeConnectedLegalEntities(raw);
   const statusRaw = getString(raw.status).toLowerCase();
+  const sitePurposes = asArray(raw.sitePurposes)
+    .map((p) => getString(p))
+    .filter(Boolean);
 
   return {
     vendorSiteId: getString(raw.vendorSiteId) || getString(raw.siteId) || getString(raw.id),
@@ -386,9 +503,115 @@ export function normalizeVendorSite(rawInput: unknown): VendorSiteV2 {
       raw.isAssignedToLegalEntity ?? raw.isAttachedToEntity ?? false,
     ),
     legalEntityCount,
+    relationshipId: getString(raw.relationshipId) || null,
+    sitePurposes: sitePurposes.length > 0 ? sitePurposes : undefined,
+    purchasingEnabled:
+      typeof raw.purchasingEnabled === "boolean"
+        ? raw.purchasingEnabled
+        : undefined,
+    invoicingEnabled:
+      typeof raw.invoicingEnabled === "boolean"
+        ? raw.invoicingEnabled
+        : undefined,
+    paymentEnabled:
+      typeof raw.paymentEnabled === "boolean" ? raw.paymentEnabled : undefined,
     legalEntities,
     inactivationReason: getString(raw.inactivationReason) || null,
   };
+}
+
+function formatDocumentTypeLabel(value: string): string {
+  return value
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function normalizeVendorDocument(rawInput: unknown): VendorDocumentV2 {
+  const raw = asRecord(rawInput);
+  const legalEntities: VendorDocumentLegalEntityLink[] = asArray(raw.legalEntities)
+    .filter(isRecord)
+    .map((item) => ({
+      legalEntityId: getString(item.legalEntityId) || getString(item.id),
+      legalName:
+        pickString(item, "legalName", "displayName", "name") || "Legal Entity",
+      relationshipId:
+        getString(item.relationshipId) ||
+        getString(item.vendorEntityRelationshipId) ||
+        undefined,
+    }))
+    .filter((item) => Boolean(item.legalEntityId));
+
+  const rawCount = Number(raw.legalEntityCount);
+  const legalEntityCount = Number.isFinite(rawCount)
+    ? rawCount
+    : legalEntities.length;
+  const rawSize = Number(raw.fileSize);
+  const documentType = getString(raw.documentType) || null;
+  const requestKey = getString(raw.requestKey) || null;
+  const rawLabel = getString(raw.label);
+  const derivedLabel =
+    rawLabel ||
+    (documentType ? formatDocumentTypeLabel(documentType) : "") ||
+    (requestKey ? formatDocumentTypeLabel(requestKey) : "") ||
+    pickString(raw, "originalName", "fileName", "name") ||
+    "Document";
+
+  return {
+    documentId:
+      getString(raw.documentId) ||
+      getString(raw.vendorDocumentId) ||
+      getString(raw.id),
+    scope: getString(raw.scope) || "onboarding",
+    requestKey,
+    documentType,
+    label: derivedLabel,
+    originalName: pickString(raw, "originalName", "fileName") || null,
+    mimeType: getString(raw.mimeType) || null,
+    fileSize: Number.isFinite(rawSize) && rawSize > 0 ? rawSize : null,
+    fileUrl: pickString(raw, "fileUrl", "url") || null,
+    uploadedAt: pickString(raw, "uploadedAt", "createdAt") || null,
+    relationshipId: getString(raw.relationshipId) || null,
+    companyId: getString(raw.companyId) || null,
+    vendorId: getString(raw.vendorId) || null,
+    legalEntityCount,
+    legalEntities,
+  };
+}
+
+/**
+ * Canonical deduplication key per document type (§7 & §13):
+ * a document type cannot be selected twice for the same entity invitation.
+ */
+export function getVendorDocumentDedupeKey(doc: VendorDocumentV2): string {
+  return (
+    doc.requestKey ||
+    doc.documentType ||
+    doc.label ||
+    doc.documentId
+  )
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Checks whether a master vendor is eligible to be invited to another legal entity (§4.1).
+ * Uses `entityInvitationEligible` when provided, otherwise checks active + approved + completed.
+ */
+export function isVendorEligibleForEntityInvitation(
+  raw: Record<string, unknown>,
+): boolean {
+  if (typeof raw.entityInvitationEligible === "boolean") {
+    return raw.entityInvitationEligible;
+  }
+  const lifecycle = resolveVendorLifecycleStatus(raw);
+  if (lifecycle !== "active") return false;
+  const approvalStatus = getString(raw.approvalStatus).toLowerCase().trim();
+  const onboardingStatus = getString(raw.onboardingStatus).toLowerCase().trim();
+  if (approvalStatus && approvalStatus !== "approved") return false;
+  if (onboardingStatus && onboardingStatus !== "completed") return false;
+  return true;
 }
 
 function normalizeListPayload(
@@ -476,10 +699,7 @@ function buildListSearchParams(params: VendorNetworkListParams): URLSearchParams
 }
 
 /**
- * `/vendor-network/vendors` and `/vendor-network/administration/vendors` use a
- * whitelist-validated DTO: unknown query properties (view, lifecycleStatus,
- * fromDate...) are rejected with HTTP 400. Only send what the API accepts and
- * filter the remainder client-side.
+ * `/vendor-network/vendors` uses a whitelist-validated DTO.
  */
 function buildStrictNetworkParams(
   params: VendorNetworkListParams,
@@ -493,14 +713,104 @@ function buildStrictNetworkParams(
   return query;
 }
 
-export function isLegalEntitySelectionRequiredError(error: unknown): boolean {
-  if (!isAxiosError(error)) return false;
+/**
+ * `/vendor-network/administration/vendors` supports canonical §4.1 filters.
+ */
+export function buildMasterListParams(
+  params: VendorNetworkListParams,
+): URLSearchParams {
+  const query = new URLSearchParams();
+  if (params.page) query.set("page", String(params.page));
+  if (params.limit) query.set("limit", String(params.limit));
+  if (params.search?.trim()) query.set("search", params.search.trim());
+  if (params.status) query.set("status", params.status);
+  if (params.onboardingStatus)
+    query.set("onboardingStatus", params.onboardingStatus);
+  if (params.approvalStatus)
+    query.set("approvalStatus", params.approvalStatus);
+  if (params.isPaymentEnabled !== undefined)
+    query.set("isPaymentEnabled", String(params.isPaymentEnabled));
+  if (params.entityInvitationEligible !== undefined)
+    query.set(
+      "entityInvitationEligible",
+      String(params.entityInvitationEligible),
+    );
+  return query;
+}
+
+export function getVendorApiErrorCode(
+  error: unknown,
+): VendorNetworkErrorCode | string | null {
+  if (!isAxiosError(error)) return null;
   const payload = asRecord(error.response?.data);
   const nested = asRecord(payload.data);
   const code =
     getString(payload.code) ||
     getString(payload.errorCode) ||
-    getString(nested.code);
+    getString(nested.code) ||
+    getString(nested.errorCode);
+  return code || null;
+}
+
+const VENDOR_ERROR_MESSAGES: Record<VendorNetworkErrorCode, string> = {
+  LEGAL_ENTITY_SELECTION_REQUIRED:
+    "Select a specific legal entity before continuing.",
+  LEGAL_ENTITY_CONTEXT_CONFLICT:
+    "Your selected legal-entity workspace changed. Refresh and try again.",
+  VENDOR_ENTITY_INVITATION_NOT_ELIGIBLE:
+    "Only active, approved, and fully onboarded vendors can be invited to another legal entity.",
+  VENDOR_ENTITY_RELATIONSHIP_EXISTS:
+    "This vendor already has a relationship with the selected legal entity.",
+  VENDOR_DOCUMENT_SELECTION_INVALID:
+    "One or more selected documents are no longer valid. Refresh the document library and retry.",
+  VENDOR_DOCUMENT_SELECTION_DUPLICATE_TYPE:
+    "Only one canonical document can be selected per document type.",
+  REQUIRED_DOCUMENTS_MISSING:
+    "Required documents are still missing for this invitation.",
+  VENDOR_SITE_BATCH_DUPLICATE:
+    "Duplicate site code, name, or address detected. Nothing was saved.",
+  VENDOR_SITE_ALREADY_EXISTS:
+    "A matching site already exists. Refresh sites to resolve the conflict.",
+  VENDOR_PRIMARY_SITE_REPLACEMENT_REQUIRED:
+    "Select or create a replacement primary site before removing this primary site.",
+  VENDOR_ENTITY_SITE_DUPLICATE:
+    "Duplicate site rows were included in the request. Remove duplicates and retry.",
+  VENDOR_SITE_ASSIGNMENT_EXISTS:
+    "This site assignment already exists.",
+  VENDOR_SITE_ASSIGNMENT_REQUIRED:
+    "Add a replacement site assignment or confirm putting purchasing on hold.",
+  VENDOR_ENTITY_BENEFICIARY_REQUIRED:
+    "Configure an active beneficiary for this legal entity before enabling payment.",
+  VENDOR_REOPEN_NOT_ALLOWED:
+    "Reopen and reinvite are available only for company-rejected vendors.",
+};
+
+export function getVendorApiErrorGuidance(
+  error: unknown,
+  fallback = "Something went wrong. Please try again.",
+): { code: string | null; message: string } {
+  const code = getVendorApiErrorCode(error);
+  if (code && code in VENDOR_ERROR_MESSAGES) {
+    return {
+      code,
+      message: VENDOR_ERROR_MESSAGES[code as VendorNetworkErrorCode],
+    };
+  }
+  if (isAxiosError(error)) {
+    const payload = asRecord(error.response?.data);
+    const serverMsg = getString(payload.message);
+    if (serverMsg) return { code, message: serverMsg };
+  }
+  if (error instanceof Error && error.message) {
+    return { code, message: error.message };
+  }
+  return { code, message: fallback };
+}
+
+export function isLegalEntitySelectionRequiredError(error: unknown): boolean {
+  if (!isAxiosError(error)) return false;
+  const code = getVendorApiErrorCode(error);
+  const payload = asRecord(error.response?.data);
   const message = getString(payload.message).toUpperCase();
   return (
     code === "LEGAL_ENTITY_SELECTION_REQUIRED" ||
@@ -586,13 +896,20 @@ export const useMasterVendorList = (
     queryKey: workspaceQueryKey([
       "vendor-network",
       "master-list",
-      { page: params.page, limit: params.limit, search: params.search },
+      {
+        page: params.page,
+        limit: params.limit,
+        search: params.search,
+        status: params.status,
+        onboardingStatus: params.onboardingStatus,
+        approvalStatus: params.approvalStatus,
+        isPaymentEnabled: params.isPaymentEnabled,
+        entityInvitationEligible: params.entityInvitationEligible,
+      },
     ]),
     enabled,
     queryFn: async () => {
-      const queryStr = buildStrictNetworkParams(params, {
-        allowSearch: true,
-      }).toString();
+      const queryStr = buildMasterListParams(params).toString();
       try {
         const response = await axiosInstance.get(
           `/vendor-network/administration/vendors${queryStr ? `?${queryStr}` : ""}`,
@@ -607,6 +924,157 @@ export const useMasterVendorList = (
         }
         throw error;
       }
+    },
+    staleTime: STALE_TIMES.NORMAL,
+  });
+};
+
+/**
+ * Reopen a company-rejected vendor so they can correct their profile/documents
+ * without sending a new invitation email (`POST /vendor-network/administration/vendors/:vendorId/reopen`).
+ */
+export const useReopenRejectedVendor = (vendorId?: string) => {
+  const axiosInstance = useAxios();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: { vendorId?: string; reason: string }) => {
+      const targetId = payload.vendorId || vendorId;
+      if (!targetId) {
+        throw new Error("Vendor ID is required to reopen a rejected vendor.");
+      }
+      const trimmedReason = payload.reason.trim();
+      if (!trimmedReason) {
+        throw new Error("Please provide a reason for reopening this vendor.");
+      }
+      const response = await axiosInstance.post(
+        `/vendor-network/administration/vendors/${targetId}/reopen`,
+        { reason: trimmedReason },
+      );
+      return response.data;
+    },
+    onSuccess: () => {
+      void invalidateVendorManagement(queryClient);
+    },
+  });
+};
+
+/**
+ * Reinvite a company-rejected vendor with a fresh invitation delivery
+ * (`POST /vendor-network/administration/vendors/:vendorId/reinvite`).
+ */
+export const useReinviteRejectedVendor = (vendorId?: string) => {
+  const axiosInstance = useAxios();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: { vendorId?: string; reason: string }) => {
+      const targetId = payload.vendorId || vendorId;
+      if (!targetId) {
+        throw new Error("Vendor ID is required to reinvite a rejected vendor.");
+      }
+      const trimmedReason = payload.reason.trim();
+      if (!trimmedReason) {
+        throw new Error("Please provide a reason for reinviting this vendor.");
+      }
+      const response = await axiosInstance.post(
+        `/vendor-network/administration/vendors/${targetId}/reinvite`,
+        { reason: trimmedReason },
+      );
+      return response.data;
+    },
+    onSuccess: () => {
+      void invalidateVendorManagement(queryClient);
+    },
+  });
+};
+
+/**
+ * Reusable document library for a vendor (`GET /vendor-network/vendor/company/:vendorId/documents`).
+ * Supports optional `legalEntityId` filtering and handles both `{ data: { documents: [...] } }`
+ * and paginated `{ data: { data: [...], meta: {...} } }` response shapes.
+ */
+export const useVendorDocumentsV2 = (
+  vendorId: string | null | undefined,
+  params?: {
+    page?: number;
+    limit?: number;
+    legalEntityId?: string | null;
+  },
+  enabled = true,
+) => {
+  const axiosInstance = useAxios();
+  const page = params?.page ?? 1;
+  const limit = params?.limit ?? 20;
+  const entityFilter =
+    params?.legalEntityId && params.legalEntityId !== "all"
+      ? params.legalEntityId
+      : undefined;
+
+  return useQuery<VendorDocumentsResponse>({
+    queryKey: workspaceQueryKey([
+      "vendor-network",
+      "documents-v2",
+      vendorId,
+      page,
+      limit,
+      entityFilter || "all",
+    ]),
+    enabled: enabled && Boolean(vendorId),
+    queryFn: async () => {
+      const query = new URLSearchParams();
+      if (entityFilter) {
+        query.set("legalEntityId", entityFilter);
+      }
+      const queryStr = query.toString();
+      const response = await axiosInstance.get(
+        `/vendor-network/vendor/company/${vendorId}/documents${queryStr ? `?${queryStr}` : ""}`,
+      );
+      const body = asRecord(response.data);
+      const inner = isRecord(body.data) ? body.data : body;
+      const rawDocs = Array.isArray(inner.documents)
+        ? inner.documents
+        : Array.isArray(inner.data)
+        ? inner.data
+        : Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(response.data)
+        ? response.data
+        : [];
+      const allDocs = rawDocs.map(normalizeVendorDocument);
+
+      const rawMeta = isRecord(inner.meta)
+        ? inner.meta
+        : isRecord(body.meta)
+        ? body.meta
+        : null;
+
+      if (rawMeta) {
+        const totalCount =
+          Number(rawMeta.totalCount ?? rawMeta.total ?? allDocs.length) || 0;
+        const metaLimit = Number(rawMeta.limit ?? limit) || limit;
+        const currentPage =
+          Number(rawMeta.currentPage ?? rawMeta.page ?? page) || page;
+        const totalPages =
+          Number(rawMeta.totalPages) ||
+          Math.max(1, Math.ceil(totalCount / metaLimit));
+        return {
+          data: allDocs,
+          meta: { totalCount, currentPage, limit: metaLimit, totalPages },
+        };
+      }
+
+      const totalCount = allDocs.length;
+      const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+      const safePage = Math.min(page, totalPages);
+      const pagedDocs = allDocs.slice(
+        (safePage - 1) * limit,
+        safePage * limit,
+      );
+      return {
+        data: pagedDocs,
+        meta: { totalCount, currentPage: safePage, limit, totalPages },
+      };
     },
     staleTime: STALE_TIMES.NORMAL,
   });
@@ -784,6 +1252,11 @@ export const useInviteVendorToEntityV2 = () => {
       const response = await axiosInstance.post(
         "/vendor-network/v2/entity-invitations",
         payload,
+        {
+          headers: {
+            "X-Villeto-Legal-Entity": payload.legalEntityId,
+          },
+        },
       );
       return response.data;
     },
@@ -913,6 +1386,9 @@ export const useVendorSitesV2 = (
       if (params?.isPrimary !== undefined)
         query.set("isPrimary", String(params.isPrimary));
       if (params?.assignment) query.set("assignment", params.assignment);
+      if (effectiveEntityHeader && effectiveEntityHeader !== "all") {
+        query.set("legalEntityId", effectiveEntityHeader);
+      }
 
       const queryStr = query.toString();
       const headers: Record<string, string> = {};

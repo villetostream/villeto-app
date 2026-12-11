@@ -1,11 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { format } from "date-fns";
 import {
+  ArrowLeft,
+  ArrowRight,
   CalendarClock,
+  Check,
+  CheckCircle2,
   FileSignature,
+  FileText,
+  Landmark,
+  Layers,
   Pause,
   Play,
   Plus,
@@ -14,6 +22,22 @@ import {
   SkipForward,
   SlidersHorizontal,
 } from "lucide-react";
+import {
+  APPROVAL_WORKFLOW_OPTIONS,
+  NEXT_BILL_TIMING_OPTIONS,
+  RECURRING_WIZARD_STEPS,
+  computeNextGenerationDate,
+  computeUpcomingScheduledCycles,
+  formatAmountWithCommas,
+  getApprovalWorkflowLabel,
+  getNextBillTimingLabel,
+  stripAmountCommas,
+  sumOptionalLineItems,
+  type NextBillTiming,
+  type RecurringOptionalLineItem,
+  type RecurringWizardStep,
+} from "@/components/bill-pay/recurring-schedule-helpers";
+import { RecurringLineItemsSection } from "@/components/bill-pay/RecurringLineItemsSection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -70,7 +94,15 @@ export function DemoRecurringBillsTab({
 
   const isReadOnlyAll = activeLegalEntityId === "all";
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createStep, setCreateStep] = useState<1 | 2>(1);
+  const [createStep, setCreateStep] = useState<RecurringWizardStep>(1);
+  const [optionalLineItems, setOptionalLineItems] = useState<RecurringOptionalLineItem[]>([]);
+  const [nextBillTiming, setNextBillTiming] = useState<NextBillTiming>("on_billing_date");
+  const [approvalWorkflow, setApprovalWorkflow] = useState<string>(
+    APPROVAL_WORKFLOW_OPTIONS[0].value,
+  );
+  const [autoApproveLimit, setAutoApproveLimit] = useState("");
+  const [settlementAccount, setSettlementAccount] = useState("primary_operating_account");
+  const [settlementConfirmed, setSettlementConfirmed] = useState(true);
   const [agreementMode, setAgreementMode] = useState<"none" | "existing" | "create_new">(
     "none",
   );
@@ -101,7 +133,7 @@ export function DemoRecurringBillsTab({
       setNeverEnds(false);
       setEndDate(agr.endDate);
     }
-    setExpectedAmount(String(agr.expectedPeriodAmount));
+    setExpectedAmount(formatAmountWithCommas(String(agr.expectedPeriodAmount)));
     setTolerancePercent(agr.varianceTolerancePercent);
     setAmountType(agr.variableChargesEnabled ? "variable" : "fixed");
     setInvoiceRequired(agr.automationMode === "expected_invoice");
@@ -123,7 +155,7 @@ export function DemoRecurringBillsTab({
   const [extAccountNumber, setExtAccountNumber] = useState("");
   const [amountType, setAmountType] = useState<"fixed" | "variable">("variable");
   const [tolerancePercent, setTolerancePercent] = useState(10);
-  const [expectedAmount, setExpectedAmount] = useState("150000");
+  const [expectedAmount, setExpectedAmount] = useState("150,000");
   const [invoiceRequired, setInvoiceRequired] = useState(true);
   const [showAdvancedCoding, setShowAdvancedCoding] = useState(false);
   const [vendorSearchQuery, setVendorSearchQuery] = useState("");
@@ -190,14 +222,34 @@ export function DemoRecurringBillsTab({
     }
   }
 
+  const demoLineItemsSubtotal = useMemo(
+    () => sumOptionalLineItems(optionalLineItems),
+    [optionalLineItems],
+  );
+  const parsedStartDate = useMemo(
+    () => (startDate ? new Date(`${startDate}T00:00:00`) : undefined),
+    [startDate],
+  );
+  const demoNextGenerationDate = useMemo(
+    () => computeNextGenerationDate(parsedStartDate, nextBillTiming),
+    [parsedStartDate, nextBillTiming],
+  );
+  const demoUpcomingCycles = useMemo(
+    () => computeUpcomingScheduledCycles(parsedStartDate, frequency, 3),
+    [parsedStartDate, frequency],
+  );
+
   function handleCreate() {
-    const amt = Number(expectedAmount);
-    if (!name.trim() || Number.isNaN(amt) || amt <= 0) {
+    const rawAmt = stripAmountCommas(expectedAmount);
+    const resolvedAmt = rawAmt ? Number(rawAmt) : demoLineItemsSubtotal;
+    if (!name.trim() || Number.isNaN(resolvedAmt) || resolvedAmt <= 0) {
       toast.error("Please enter a valid schedule name and expected amount.");
+      setCreateStep(1);
       return;
     }
     if (vendorMode === "external" && !externalVendorName.trim()) {
       toast.error("Enter the external vendor name.");
+      setCreateStep(1);
       return;
     }
     const chosenAgr =
@@ -210,11 +262,14 @@ export function DemoRecurringBillsTab({
       vendorId: vendorMode === "existing" ? vendorId : `vnd_ext_${nextSeq}`,
       vendorName: vendorMode === "external" ? externalVendorName.trim() : undefined,
       department,
-      category: lineDescription.trim() || "Recurring Service",
+      category:
+        optionalLineItems[0]?.description.trim() ||
+        lineDescription.trim() ||
+        "Recurring Service",
       glAccount,
       frequency,
       amountType,
-      expectedAmount: amt,
+      expectedAmount: resolvedAmt,
       invoiceRequired,
       approvalMode: autoApprove ? "auto_within_tolerance" : "each_occurrence",
       tolerancePercent: amountType === "fixed" ? 0 : tolerancePercent,
@@ -232,10 +287,11 @@ export function DemoRecurringBillsTab({
       });
       toast.success(`Recurring bill schedule created and linked to ${chosenAgr.agreementCode}`);
     } else {
-      toast.success("Standalone recurring bill template created");
+      toast.success("Recurring bill schedule created");
     }
     setAgreementMode("none");
     setSelectedAgreementId("");
+    setOptionalLineItems([]);
     setShowCreateModal(false);
     setCreateStep(1);
   }
@@ -1180,7 +1236,7 @@ export function DemoRecurringBillsTab({
         </DialogContent>
       </Dialog>
 
-      {/* Create Schedule Modal (2-Step Template Setup) */}
+      {/* Create Schedule Modal (3-Step Recurring Bill Wizard — Matches Standard Bill) */}
       <Dialog
         open={showCreateModal}
         onOpenChange={(open) => {
@@ -1188,508 +1244,818 @@ export function DemoRecurringBillsTab({
           if (!open) setCreateStep(1);
         }}
       >
-        <DialogContent className="max-w-xl rounded-2xl">
-          <DialogHeader>
+        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col rounded-2xl p-0 overflow-hidden gap-0">
+          <DialogHeader className="px-6 pt-5 pb-4 border-b border-gray-100 shrink-0">
             <DialogTitle className="text-base font-bold text-[#10231d]">
               Set Up Recurring Bill
             </DialogTitle>
             <DialogDescription className="text-xs text-[#68726d]">
-              Configure a recurring bill template that generates individual Standard Bills on schedule.
+              Set up a recurring bill to automatically manage ongoing payments to a vendor.
             </DialogDescription>
           </DialogHeader>
 
-          {/* 2-Step Indicator */}
-          <div className="flex items-center gap-4 border-b border-gray-100 pb-3 text-xs">
-            {[
-              { id: 1 as const, label: "Billing Information" },
-              { id: 2 as const, label: "Schedule & Payment" },
-            ].map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setCreateStep(s.id)}
-                className={`flex items-center gap-2 font-semibold ${
-                  createStep === s.id ? "text-[#087f70]" : "text-gray-400"
-                }`}
-              >
-                <span
-                  className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold ${
-                    createStep === s.id
-                      ? "bg-[#087f70] text-white"
-                      : "bg-gray-100 text-gray-500"
-                  }`}
-                >
-                  {s.id}
-                </span>
-                {s.label}
-              </button>
-            ))}
+          {/* 3-Step Indicator Bar matching Standard Bill */}
+          <div className="border-b border-black/[0.06] bg-[#f9fbfa] px-6 py-3.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-5 text-[13px]">
+              {RECURRING_WIZARD_STEPS.map((s) => {
+                const isActive = createStep === s.num;
+                const isDone = createStep > s.num;
+                return (
+                  <button
+                    key={s.num}
+                    type="button"
+                    onClick={() => setCreateStep(s.num)}
+                    className={`flex items-center gap-2 transition-colors cursor-pointer ${
+                      isActive
+                        ? "font-bold text-[#087f70]"
+                        : isDone
+                          ? "font-semibold text-[#10231d] hover:text-[#087f70]"
+                          : "font-medium text-[#52605b] hover:text-[#10231d]"
+                    }`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-full shrink-0 inline-flex items-center justify-center text-[11px] font-bold ${
+                        isActive
+                          ? "bg-[#087f70] text-white"
+                          : isDone
+                            ? "bg-[#e7f6f2] text-[#087f70]"
+                            : "bg-[#eef1f0] text-[#68726d]"
+                      }`}
+                    >
+                      {isDone ? <Check className="w-3.5 h-3.5" /> : s.num}
+                    </span>
+                    <span>{s.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {createStep === 1 ? (
-            <div className="space-y-4 py-2 text-xs">
-              {/* Optional Vendor Agreement Relationship (Section 3) */}
-              <div className="p-3 rounded-xl border border-black/[0.08] bg-[#f8fbfa] space-y-2">
-                <p className="font-semibold text-[#10231d] flex items-center gap-1.5">
-                  <FileSignature className="w-3.5 h-3.5 text-[#087f70]" />
-                  Associate with a Vendor Agreement? (Optional)
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAgreementMode("none");
-                      setSelectedAgreementId("");
-                    }}
-                    className={`p-2 rounded-xl border text-left cursor-pointer ${
-                      agreementMode === "none"
-                        ? "border-[#087f70] bg-white shadow-2xs"
-                        : "border-gray-200 bg-white/60"
-                    }`}
-                  >
-                    <p className="font-bold text-[#10231d]">No formal agreement</p>
-                    <p className="text-[10px] text-[#68726d]">Standalone schedule.</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAgreementMode("existing")}
-                    className={`p-2 rounded-xl border text-left cursor-pointer ${
-                      agreementMode === "existing"
-                        ? "border-[#087f70] bg-white shadow-2xs"
-                        : "border-gray-200 bg-white/60"
-                    }`}
-                  >
-                    <p className="font-bold text-[#10231d]">Existing agreement</p>
-                    <p className="text-[10px] text-[#68726d]">Link &amp; pre-fill terms.</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAgreementMode("create_new");
-                      setShowInlineAgreementWizard(true);
-                    }}
-                    className={`p-2 rounded-xl border text-left cursor-pointer ${
-                      agreementMode === "create_new"
-                        ? "border-[#087f70] bg-white shadow-2xs"
-                        : "border-gray-200 bg-white/60"
-                    }`}
-                  >
-                    <p className="font-bold text-[#087f70]">+ New agreement</p>
-                    <p className="text-[10px] text-[#68726d]">Create inline &amp; link.</p>
-                  </button>
-                </div>
-
-                {agreementMode === "existing" && (
-                  <Select
-                    value={selectedAgreementId}
-                    onValueChange={(id) => {
-                      const agr = activeAgreements.find((a) => a.id === id);
-                      if (agr) applyAgreementToSchedule(agr);
-                    }}
-                  >
-                    <SelectTrigger className="h-9 rounded-xl bg-white text-xs">
-                      <SelectValue placeholder="Select an existing vendor agreement…" />
-                    </SelectTrigger>
-                    <SelectContent className="rounded-xl text-xs">
-                      {activeAgreements.map((a) => (
-                        <SelectItem key={a.id} value={a.id} className="text-xs">
-                          {a.agreementCode} · {a.agreementName} ({a.commitmentTermMonths}m
-                          commit)
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-gray-700">Schedule Name *</label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Lagos HQ Fiber Internet"
-                    className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-gray-700">Expected Amount per Cycle (₦) *</label>
-                  <input
-                    type="number"
-                    value={expectedAmount}
-                    onChange={(e) => setExpectedAmount(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#087f70]"
-                  />
-                </div>
-              </div>
-
-              {/* Single Hybrid Vendor Combobox */}
-              <div className="space-y-1.5 relative">
-                <label className="font-semibold text-gray-700">Vendor (Select or Type New) *</label>
-                <input
-                  type="text"
-                  value={
-                    vendorComboOpen
-                      ? vendorSearchQuery
-                      : vendorMode === "external"
-                      ? externalVendorName
-                      : vendors.find((v) => v.id === vendorId)?.name || ""
-                  }
-                  onFocus={() => {
-                    setVendorSearchQuery(
-                      vendorMode === "external"
-                        ? externalVendorName
-                        : vendors.find((v) => v.id === vendorId)?.name || "",
-                    );
-                    setVendorComboOpen(true);
-                  }}
-                  onChange={(e) => {
-                    setVendorSearchQuery(e.target.value);
-                    setVendorComboOpen(true);
-                  }}
-                  placeholder="Search approved vendors or type a new external vendor…"
-                  className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70]"
-                />
-                {vendorComboOpen && (
-                  <div className="absolute z-50 left-0 right-0 mt-1 rounded-xl border border-gray-200 bg-white shadow-lg max-h-44 overflow-y-auto p-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
-                    {vendors
-                      .filter((v) =>
-                        v.name.toLowerCase().includes(vendorSearchQuery.trim().toLowerCase()),
-                      )
-                      .map((v) => (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() => {
-                            setVendorMode("existing");
-                            setVendorId(v.id);
-                            setExternalVendorName("");
-                            setVendorComboOpen(false);
-                          }}
-                          className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#f0faf8] text-left"
-                        >
-                          <span className="font-semibold text-[#10231d]">{v.name}</span>
-                          <span className="text-[10px] text-[#68726d] font-mono">
-                            {v.verifiedBankName} {maskAccountNumber(v.verifiedAccountNumber)}
-                          </span>
-                        </button>
-                      ))}
-                    {vendorSearchQuery.trim() &&
-                      !vendors.some(
-                        (v) => v.name.toLowerCase() === vendorSearchQuery.trim().toLowerCase(),
-                      ) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVendorMode("external");
-                            setExternalVendorName(vendorSearchQuery.trim());
-                            setVendorComboOpen(false);
-                          }}
-                          className="w-full px-3 py-2 rounded-lg bg-[#f0faf8] text-[#087f70] font-semibold text-left hover:bg-[#e2f5f0]"
-                        >
-                          + Use &ldquo;{vendorSearchQuery.trim()}&rdquo; as External Vendor
-                        </button>
-                      )}
+          {/* Scrollable Step Content */}
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
+            {/* ── STEP 1: Schedule & Billing Info ── */}
+            {createStep === 1 && (
+              <div className="space-y-4">
+                {/* Optional Vendor Agreement Relationship */}
+                <div className="p-3 rounded-xl border border-black/[0.08] bg-[#f8fbfa] space-y-2">
+                  <p className="font-semibold text-[#10231d] flex items-center gap-1.5">
+                    <FileSignature className="w-3.5 h-3.5 text-[#087f70]" />
+                    Associate with a Vendor Agreement? (Optional)
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgreementMode("none");
+                        setSelectedAgreementId("");
+                      }}
+                      className={`p-2 rounded-xl border text-left cursor-pointer ${
+                        agreementMode === "none"
+                          ? "border-[#087f70] bg-white shadow-2xs"
+                          : "border-gray-200 bg-white/60"
+                      }`}
+                    >
+                      <p className="font-bold text-[#10231d]">No formal agreement</p>
+                      <p className="text-[10px] text-[#68726d]">Standalone schedule.</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAgreementMode("existing")}
+                      className={`p-2 rounded-xl border text-left cursor-pointer ${
+                        agreementMode === "existing"
+                          ? "border-[#087f70] bg-white shadow-2xs"
+                          : "border-gray-200 bg-white/60"
+                      }`}
+                    >
+                      <p className="font-bold text-[#10231d]">Existing agreement</p>
+                      <p className="text-[10px] text-[#68726d]">Link &amp; pre-fill terms.</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgreementMode("create_new");
+                        setShowInlineAgreementWizard(true);
+                      }}
+                      className={`p-2 rounded-xl border text-left cursor-pointer ${
+                        agreementMode === "create_new"
+                          ? "border-[#087f70] bg-white shadow-2xs"
+                          : "border-gray-200 bg-white/60"
+                      }`}
+                    >
+                      <p className="font-bold text-[#087f70]">+ New agreement</p>
+                      <p className="text-[10px] text-[#68726d]">Create inline &amp; link.</p>
+                    </button>
                   </div>
-                )}
-              </div>
 
-              {/* Clean 2-Card Invoice Mode Selector */}
-              <div className="space-y-1.5">
-                <label className="font-semibold text-gray-700">How Bills Generate Each Cycle</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceRequired(true)}
-                    className={`p-3 rounded-xl border text-left transition-all ${
-                      invoiceRequired
-                        ? "border-[#087f70] bg-[#f0faf8]"
-                        : "border-gray-200 bg-white hover:border-gray-300"
-                    }`}
-                  >
-                    <p className="font-bold text-[#10231d]">Wait for Supplier Invoice</p>
-                    <p className="text-[11px] text-[#68726d] mt-0.5">
-                      Match incoming utility/usage bills within variance tolerance.
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInvoiceRequired(false);
-                      setAmountType("fixed");
-                    }}
-                    className={`p-3 rounded-xl border text-left transition-all ${
-                      !invoiceRequired
-                        ? "border-[#087f70] bg-[#f0faf8]"
-                        : "border-gray-200 bg-white hover:border-gray-300"
-                    }`}
-                  >
-                    <p className="font-bold text-[#10231d]">Auto-Generate from Contract</p>
-                    <p className="text-[11px] text-[#68726d] mt-0.5">
-                      Fixed obligations (e.g. rent) — no monthly invoice needed.
-                    </p>
-                  </button>
+                  {agreementMode === "existing" && (
+                    <Select
+                      value={selectedAgreementId}
+                      onValueChange={(id) => {
+                        const agr = activeAgreements.find((a) => a.id === id);
+                        if (agr) applyAgreementToSchedule(agr);
+                      }}
+                    >
+                      <SelectTrigger className="h-9 rounded-xl bg-white text-xs">
+                        <SelectValue placeholder="Select an existing vendor agreement…" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-xl text-xs">
+                        {activeAgreements.map((a) => (
+                          <SelectItem key={a.id} value={a.id} className="text-xs">
+                            {a.agreementCode} · {a.agreementName} ({a.commitmentTermMonths}m
+                            commit)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                 </div>
-              </div>
 
-              {/* Collapsible Accounting Coding (Declutters Step 1) */}
-              <div className="border-t border-gray-100 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvancedCoding((v) => !v)}
-                  className="text-[11px] font-semibold text-[#087f70] hover:underline"
-                >
-                  {showAdvancedCoding
-                    ? "− Hide Expense Category & Department"
-                    : `+ Expense Category & Department (${department} · ${glAccount.split("·")[1]?.trim() || glAccount})`}
-                </button>
-                {showAdvancedCoding && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 p-3 rounded-xl bg-gray-50 border border-gray-100">
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="font-semibold text-gray-700">Default Line Item Description</label>
+                {/* 1. Basic Information */}
+                <div className="space-y-3.5 rounded-xl border border-black/[0.07] bg-white p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#087f70]">
+                    1. Basic Information
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Schedule Name *</label>
                       <input
                         type="text"
-                        value={lineDescription}
-                        onChange={(e) => setLineDescription(e.target.value)}
-                        className="w-full h-9 px-3 rounded-xl border border-gray-200 bg-white text-xs"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="e.g. Lagos HQ Fiber Internet"
+                        className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70]"
                       />
                     </div>
-                    <div className="space-y-1">
-                      <label className="font-semibold text-gray-700">GL Expense Account</label>
-                      <Select value={glAccount} onValueChange={setGlAccount}>
-                        <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Expected Amount per Cycle (₦) *</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={expectedAmount}
+                        onChange={(e) =>
+                          setExpectedAmount(formatAmountWithCommas(e.target.value))
+                        }
+                        placeholder={
+                          demoLineItemsSubtotal > 0
+                            ? formatAmountWithCommas(String(demoLineItemsSubtotal))
+                            : "0"
+                        }
+                        className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#087f70]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Single Hybrid Vendor Combobox */}
+                  <div className="space-y-1.5 relative">
+                    <label className="font-semibold text-gray-700">Select Vendor (or Type New) *</label>
+                    <input
+                      type="text"
+                      value={
+                        vendorComboOpen
+                          ? vendorSearchQuery
+                          : vendorMode === "external"
+                          ? externalVendorName
+                          : vendors.find((v) => v.id === vendorId)?.name || ""
+                      }
+                      onFocus={() => {
+                        setVendorSearchQuery(
+                          vendorMode === "external"
+                            ? externalVendorName
+                            : vendors.find((v) => v.id === vendorId)?.name || "",
+                        );
+                        setVendorComboOpen(true);
+                      }}
+                      onChange={(e) => {
+                        setVendorSearchQuery(e.target.value);
+                        setVendorComboOpen(true);
+                      }}
+                      placeholder="Search approved vendors or type a new external vendor…"
+                      className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70]"
+                    />
+                    {vendorComboOpen && (
+                      <div className="absolute z-50 left-0 right-0 mt-1 rounded-xl border border-gray-200 bg-white shadow-lg max-h-44 overflow-y-auto p-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300/80 [&::-webkit-scrollbar-track]:bg-transparent">
+                        {vendors
+                          .filter((v) =>
+                            v.name.toLowerCase().includes(vendorSearchQuery.trim().toLowerCase()),
+                          )
+                          .map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => {
+                                setVendorMode("existing");
+                                setVendorId(v.id);
+                                setExternalVendorName("");
+                                setVendorComboOpen(false);
+                              }}
+                              className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#f0faf8] text-left"
+                            >
+                              <span className="font-semibold text-[#10231d]">{v.name}</span>
+                              <span className="text-[10px] text-[#68726d] font-mono">
+                                {v.verifiedBankName} {maskAccountNumber(v.verifiedAccountNumber)}
+                              </span>
+                            </button>
+                          ))}
+                        {vendorSearchQuery.trim() &&
+                          !vendors.some(
+                            (v) => v.name.toLowerCase() === vendorSearchQuery.trim().toLowerCase(),
+                          ) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVendorMode("external");
+                                setExternalVendorName(vendorSearchQuery.trim());
+                                setVendorComboOpen(false);
+                              }}
+                              className="w-full px-3 py-2 rounded-lg bg-[#f0faf8] text-[#087f70] font-semibold text-left hover:bg-[#e2f5f0]"
+                            >
+                              + Use &ldquo;{vendorSearchQuery.trim()}&rdquo; as External Vendor
+                            </button>
+                          )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Collapsible Accounting Coding */}
+                  <div className="border-t border-gray-100 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedCoding((v) => !v)}
+                      className="text-[11px] font-semibold text-[#087f70] hover:underline cursor-pointer"
+                    >
+                      {showAdvancedCoding
+                        ? "− Hide Expense Category & Department"
+                        : `+ Expense Category & Department (${department} · ${glAccount.split("·")[1]?.trim() || glAccount})`}
+                    </button>
+                    {showAdvancedCoding && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2.5 p-3 rounded-xl bg-gray-50 border border-gray-100">
+                        <div className="space-y-1 sm:col-span-2">
+                          <label className="font-semibold text-gray-700">Default Line Item Description</label>
+                          <input
+                            type="text"
+                            value={lineDescription}
+                            onChange={(e) => setLineDescription(e.target.value)}
+                            className="w-full h-9 px-3 rounded-xl border border-gray-200 bg-white text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-semibold text-gray-700">GL Expense Account</label>
+                          <Select value={glAccount} onValueChange={setGlAccount}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-xl">
+                              {DEMO_LEDGER_ACCOUNTS.map((gl) => (
+                                <SelectItem key={gl.id} value={gl.label} className="text-xs">
+                                  {gl.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-semibold text-gray-700">Department</label>
+                          <Select value={department} onValueChange={setDepartment}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-xl">
+                              <SelectItem value="Engineering">Engineering</SelectItem>
+                              <SelectItem value="Operations">Operations</SelectItem>
+                              <SelectItem value="Administration">Administration</SelectItem>
+                              <SelectItem value="Finance">Finance</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Bill Generation */}
+                <div className="space-y-2.5 rounded-xl border border-black/[0.07] bg-[#f8fafa]/80 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#087f70]">
+                    2. Bill Generation
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceRequired(true)}
+                      className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        invoiceRequired
+                          ? "border-[#087f70] bg-white shadow-2xs"
+                          : "border-gray-200 bg-white/70 hover:border-gray-300"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                          invoiceRequired ? "border-[#087f70]" : "border-gray-300"
+                        }`}
+                      >
+                        {invoiceRequired && <span className="h-2 w-2 rounded-full bg-[#087f70]" />}
+                      </span>
+                      <div>
+                        <p className="font-bold text-[#10231d]">Wait for supplier invoice</p>
+                        <p className="text-[11px] text-[#68726d] mt-0.5">
+                          Receive and create bill when the supplier submits their invoice.
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvoiceRequired(false);
+                        setAmountType("fixed");
+                      }}
+                      className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        !invoiceRequired
+                          ? "border-[#087f70] bg-white shadow-2xs"
+                          : "border-gray-200 bg-white/70 hover:border-gray-300"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                          !invoiceRequired ? "border-[#087f70]" : "border-gray-300"
+                        }`}
+                      >
+                        {!invoiceRequired && <span className="h-2 w-2 rounded-full bg-[#087f70]" />}
+                      </span>
+                      <div>
+                        <p className="font-bold text-[#10231d]">Auto-generate bills</p>
+                        <p className="text-[11px] text-[#68726d] mt-0.5">
+                          Create on schedule automatically for fixed obligations (e.g. rent).
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Recurrence Configuration */}
+                <div className="space-y-3.5 rounded-xl border border-black/[0.07] bg-white p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#087f70]">
+                    3. Recurrence Configuration
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Frequency</label>
+                      <Select
+                        value={frequency}
+                        onValueChange={(v) => setFrequency(v as typeof frequency)}
+                      >
+                        <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="rounded-xl">
-                          {DEMO_LEDGER_ACCOUNTS.map((gl) => (
-                            <SelectItem key={gl.id} value={gl.label} className="text-xs">
-                              {gl.label}
+                          <SelectItem value="monthly" className="text-xs">Monthly</SelectItem>
+                          <SelectItem value="quarterly" className="text-xs">Quarterly</SelectItem>
+                          <SelectItem value="yearly" className="text-xs">Yearly</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Start Date *</label>
+                      <DatePicker
+                        date={parsedStartDate}
+                        setDate={(d) => {
+                          if (d) setStartDate(format(d, "yyyy-MM-dd"));
+                        }}
+                        placeholder="Select start date"
+                        className="h-10 rounded-xl border-gray-200 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="font-semibold text-gray-700">End Date</label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-600 cursor-pointer">
+                          <Checkbox
+                            checked={neverEnds}
+                            onCheckedChange={(ch) => setNeverEnds(Boolean(ch))}
+                            className="border-[#087f70] data-[state=checked]:bg-[#087f70] data-[state=checked]:border-[#087f70]"
+                          />
+                          Never ends
+                        </label>
+                      </div>
+                      {!neverEnds ? (
+                        <DatePicker
+                          date={endDate ? new Date(`${endDate}T00:00:00`) : undefined}
+                          setDate={(d) => {
+                            if (d) setEndDate(format(d, "yyyy-MM-dd"));
+                          }}
+                          placeholder="Select end date"
+                          className="h-10 rounded-xl border-gray-200 text-xs"
+                        />
+                      ) : (
+                        <div className="h-10 px-3 rounded-xl border border-gray-200 bg-gray-50 flex items-center text-gray-500">
+                          Never ends (ongoing)
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">
+                        When the Next Bill Should Be Generated
+                      </label>
+                      <Select
+                        value={nextBillTiming}
+                        onValueChange={(v) => setNextBillTiming(v as NextBillTiming)}
+                      >
+                        <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-xl">
+                          {NEXT_BILL_TIMING_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                              {opt.label}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      {demoNextGenerationDate && (
+                        <p className="text-[11px] text-[#087f70] flex items-center gap-1.5">
+                          <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                          Generates{" "}
+                          <strong>{format(demoNextGenerationDate, "dd MMM yyyy")}</strong>
+                        </p>
+                      )}
                     </div>
-                    <div className="space-y-1">
-                      <label className="font-semibold text-gray-700">Department</label>
-                      <Select value={department} onValueChange={setDepartment}>
-                        <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Amount Type</label>
+                      <div className="flex items-center gap-2 h-10">
+                        {(["fixed", "variable"] as const).map((t) => {
+                          const active = amountType === t;
+                          const isDisabled = t === "variable" && !invoiceRequired;
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              disabled={isDisabled}
+                              onClick={() => setAmountType(t)}
+                              className={`flex-1 h-10 rounded-xl border px-3 flex items-center justify-center gap-2 font-semibold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${
+                                active
+                                  ? "border-[#087f70] bg-[#f0faf8] text-[#087f70]"
+                                  : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                              }`}
+                            >
+                              <span
+                                className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center ${
+                                  active ? "border-[#087f70]" : "border-gray-300"
+                                }`}
+                              >
+                                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#087f70]" />}
+                              </span>
+                              <span className="capitalize">{t}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {amountType === "variable" && (
+                      <div className="space-y-1.5">
+                        <label className="font-semibold text-gray-700">Amount Tolerance</label>
+                        <Select
+                          value={String(tolerancePercent)}
+                          onValueChange={(v) => setTolerancePercent(Number(v))}
+                        >
+                          <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="rounded-xl">
+                            <SelectItem value="5" className="text-xs">±5%</SelectItem>
+                            <SelectItem value="10" className="text-xs">±10%</SelectItem>
+                            <SelectItem value="15" className="text-xs">±15%</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── STEP 2: Line Items (Optional — Standard Bill Pattern) ── */}
+            {createStep === 2 && (
+              <RecurringLineItemsSection
+                lineItems={optionalLineItems}
+                onChangeLineItems={setOptionalLineItems}
+                currency="NGN"
+                expectedAmount={stripAmountCommas(expectedAmount)}
+                onSyncExpectedAmount={(val) =>
+                  setExpectedAmount(formatAmountWithCommas(val))
+                }
+              />
+            )}
+
+            {/* ── STEP 3: Payment & Review ── */}
+            {createStep === 3 && (
+              <div className="space-y-4">
+                {/* 1. Approval Configuration */}
+                <div className="space-y-3 rounded-xl border border-black/[0.07] bg-white p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#087f70]">
+                    1. Approval Configuration
+                  </p>
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-gray-700">Select Approval Workflow</label>
+                    <Select value={approvalWorkflow} onValueChange={setApprovalWorkflow}>
+                      <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-xl">
+                        {APPROVAL_WORKFLOW_OPTIONS.map((wf) => (
+                          <SelectItem key={wf.value} value={wf.value} className="text-xs">
+                            {wf.label} — {wf.description}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] space-y-3">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <Checkbox
+                        checked={autoApprove}
+                        onCheckedChange={(ch) => setAutoApprove(Boolean(ch))}
+                        className="mt-0.5 border-[#087f70] data-[state=checked]:bg-[#087f70] data-[state=checked]:border-[#087f70]"
+                      />
+                      <div>
+                        <p className="font-bold text-[#10231d]">Configure Auto-Approval</p>
+                        <p className="text-[11px] text-[#065f55]">
+                          Automatically approve generated bills within expected amount, tolerance,
+                          and optional limit. Bills outside route to{" "}
+                          <strong>{getApprovalWorkflowLabel(approvalWorkflow)}</strong>.
+                        </p>
+                      </div>
+                    </label>
+
+                    {autoApprove && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#c8ece4]">
+                        <div className="space-y-1">
+                          <label className="font-semibold text-[#10231d]">
+                            Auto-Approval Amount Limit (₦, optional)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={autoApproveLimit}
+                            onChange={(e) =>
+                              setAutoApproveLimit(formatAmountWithCommas(e.target.value))
+                            }
+                            placeholder={expectedAmount || "e.g. 250,000"}
+                            className="w-full h-9 px-3 rounded-xl border border-[#087f70]/25 bg-white text-xs"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2 rounded-xl bg-white/80 border border-[#087f70]/15 px-3 py-2 text-[11px] text-[#065f55]">
+                          <ShieldCheck className="w-4 h-4 text-[#087f70] shrink-0" />
+                          <span>
+                            Auto-approves up to{" "}
+                            <strong>
+                              {formatNgn(
+                                Number(
+                                  stripAmountCommas(autoApproveLimit) ||
+                                    stripAmountCommas(expectedAmount) ||
+                                    demoLineItemsSubtotal ||
+                                    0,
+                                ),
+                              )}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Payment Details */}
+                <div className="space-y-3 rounded-xl border border-black/[0.07] bg-white p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#087f70]">
+                    2. Payment Details
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Payment Method</label>
+                      <Select
+                        value={paymentMethod}
+                        onValueChange={(v) => setPaymentMethod(v as "bank_transfer" | "card")}
+                      >
+                        <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="rounded-xl">
-                          <SelectItem value="Engineering">Engineering</SelectItem>
-                          <SelectItem value="Operations">Operations</SelectItem>
-                          <SelectItem value="Administration">Administration</SelectItem>
-                          <SelectItem value="Finance">Finance</SelectItem>
+                          <SelectItem value="bank_transfer" className="text-xs">
+                            Bank Transfer (Vendor verified remittance account)
+                          </SelectItem>
+                          <SelectItem
+                            value="card"
+                            disabled={!companyCardCapabilityEnabled}
+                            className="text-xs"
+                          >
+                            Company Card{" "}
+                            {!companyCardCapabilityEnabled ? "(Disabled in Capabilities)" : ""}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Settlement / Funding Account</label>
+                      <Select value={settlementAccount} onValueChange={setSettlementAccount}>
+                        <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-xl">
+                          <SelectItem value="primary_operating_account" className="text-xs">
+                            GTBank Corporate Operating (NGN)
+                          </SelectItem>
+                          <SelectItem value="ap_treasury_account" className="text-xs">
+                            Zenith Treasury AP Settlement (NGN)
+                          </SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 py-2 text-xs">
-              <div className="space-y-1.5 sm:col-span-2">
-                <label className="font-semibold text-gray-700">Payment Method</label>
-                <Select
-                  value={paymentMethod}
-                  onValueChange={(v) => setPaymentMethod(v as "bank_transfer" | "card")}
-                >
-                  <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-xl">
-                    <SelectItem value="bank_transfer" className="text-xs">
-                      Bank Transfer (Vendor verified remittance account)
-                    </SelectItem>
-                    <SelectItem
-                      value="card"
-                      disabled={!companyCardCapabilityEnabled}
-                      className="text-xs"
-                    >
-                      Company Card {!companyCardCapabilityEnabled ? "(Disabled in Capabilities)" : ""}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                {paymentMethod === "bank_transfer" && vendorMode === "existing" && (
-                  <p className="text-[11px] text-[#087f70]">
-                    Remits to verified account on file:{" "}
-                    <strong>
-                      {vendors.find((v) => v.id === vendorId)?.verifiedBankName}{" "}
-                      {maskAccountNumber(
-                        vendors.find((v) => v.id === vendorId)?.verifiedAccountNumber || "",
-                      )}
-                    </strong>
-                  </p>
-                )}
-                {paymentMethod === "bank_transfer" && vendorMode === "external" && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
-                    <div className="sm:col-span-3 text-[11px] font-semibold text-amber-950">
-                      New External Vendor — Enter Bank Remittance Details (verified before first payout)
+
+                  {paymentMethod === "bank_transfer" && vendorMode === "existing" && (
+                    <div className="rounded-xl border border-[#c8ece4] bg-[#f0faf8]/70 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[#087f70]">
+                          <Landmark className="w-4 h-4" />
+                          Vendor Payment Details
+                        </span>
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                          Verified Account
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <p className="text-[10px] text-[#68726d]">Vendor</p>
+                          <p className="font-semibold text-[#10231d]">
+                            {vendors.find((v) => v.id === vendorId)?.name || "—"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[#68726d]">Bank</p>
+                          <p className="font-semibold text-[#10231d]">
+                            {vendors.find((v) => v.id === vendorId)?.verifiedBankName || "—"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[#68726d]">Account Number</p>
+                          <p className="font-mono font-semibold text-[#10231d]">
+                            {maskAccountNumber(
+                              vendors.find((v) => v.id === vendorId)?.verifiedAccountNumber || "",
+                            )}
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                    <input
-                      value={extBeneficiaryName}
-                      onChange={(e) => setExtBeneficiaryName(e.target.value)}
-                      placeholder="Beneficiary Name"
-                      className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs"
-                    />
-                    <input
-                      value={extBeneficiaryBank}
-                      onChange={(e) => setExtBeneficiaryBank(e.target.value)}
-                      placeholder="Bank Name"
-                      className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs"
-                    />
-                    <input
-                      value={extAccountNumber}
-                      onChange={(e) => setExtAccountNumber(e.target.value)}
-                      placeholder="10-Digit Account #"
-                      className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs font-mono"
-                    />
-                  </div>
-                )}
-              </div>
+                  )}
 
-              <div className="space-y-1.5">
-                <label className="font-semibold text-gray-700">Frequency</label>
-                <Select
-                  value={frequency}
-                  onValueChange={(v) => setFrequency(v as typeof frequency)}
-                >
-                  <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-xl">
-                    <SelectItem value="monthly" className="text-xs">Monthly</SelectItem>
-                    <SelectItem value="quarterly" className="text-xs">Quarterly</SelectItem>
-                    <SelectItem value="yearly" className="text-xs">Yearly</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                  {paymentMethod === "bank_transfer" && vendorMode === "external" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+                      <div className="sm:col-span-3 text-[11px] font-semibold text-amber-950">
+                        New External Vendor — Enter Bank Remittance Details (verified before first payout)
+                      </div>
+                      <input
+                        value={extBeneficiaryName}
+                        onChange={(e) => setExtBeneficiaryName(e.target.value)}
+                        placeholder="Beneficiary Name"
+                        className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs"
+                      />
+                      <input
+                        value={extBeneficiaryBank}
+                        onChange={(e) => setExtBeneficiaryBank(e.target.value)}
+                        placeholder="Bank Name"
+                        className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs"
+                      />
+                      <input
+                        value={extAccountNumber}
+                        onChange={(e) => setExtAccountNumber(e.target.value)}
+                        placeholder="10-Digit Account #"
+                        className="h-9 px-2.5 rounded-xl border border-gray-200 bg-white text-xs font-mono"
+                      />
+                    </div>
+                  )}
 
-              <div className="space-y-1.5">
-                <label className="font-semibold text-gray-700">Start Date *</label>
-                <DatePicker
-                  date={startDate ? new Date(`${startDate}T00:00:00`) : undefined}
-                  setDate={(d) => {
-                    if (d) setStartDate(d.toISOString().slice(0, 10));
-                  }}
-                  placeholder="Select start date"
-                  className="h-10 rounded-xl border-gray-200 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <div className="flex items-center justify-between">
-                  <label className="font-semibold text-gray-700">End Date</label>
-                  <label className="inline-flex items-center gap-2 text-[11px] text-gray-600 cursor-pointer">
+                  <label className="flex items-start gap-2.5 rounded-xl border border-black/[0.08] bg-[#f9fbfa] p-3 cursor-pointer">
                     <Checkbox
-                      checked={neverEnds}
-                      onCheckedChange={(ch) => setNeverEnds(Boolean(ch))}
-                      className="border-[#087f70] data-[state=checked]:bg-[#087f70] data-[state=checked]:border-[#087f70]"
+                      checked={settlementConfirmed}
+                      onCheckedChange={(ch) => setSettlementConfirmed(Boolean(ch))}
+                      className="mt-0.5 border-[#087f70] data-[state=checked]:bg-[#087f70] data-[state=checked]:border-[#087f70]"
                     />
-                    Never ends (ongoing)
+                    <div>
+                      <p className="font-semibold text-[#10231d]">Confirm settlement account</p>
+                      <p className="text-[11px] text-[#68726d]">
+                        I confirm the vendor payment details and settlement account for ongoing
+                        payments in this schedule.
+                      </p>
+                    </div>
                   </label>
                 </div>
-                {!neverEnds ? (
-                  <DatePicker
-                    date={endDate ? new Date(`${endDate}T00:00:00`) : undefined}
-                    setDate={(d) => {
-                      if (d) setEndDate(d.toISOString().slice(0, 10));
-                    }}
-                    placeholder="Select end date"
-                    className="h-10 rounded-xl border-gray-200 text-xs"
-                  />
-                ) : (
-                  <div className="h-10 px-3 rounded-xl border border-gray-200 bg-gray-50 flex items-center text-gray-500">
-                    Never (runs indefinitely until paused or cancelled)
-                  </div>
-                )}
-              </div>
 
-              <div className="space-y-1.5">
-                <label className="font-semibold text-gray-700">Amount Type</label>
-                <div className="flex items-center gap-2 h-10">
-                  {(["fixed", "variable"] as const).map((t) => {
-                    const active = amountType === t;
-                    const isDisabled = t === "variable" && !invoiceRequired;
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        disabled={isDisabled}
-                        onClick={() => setAmountType(t)}
-                        className={`flex-1 h-10 rounded-xl border px-3 flex items-center justify-center gap-2 font-semibold transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
-                          active
-                            ? "border-[#087f70] bg-[#f0faf8] text-[#087f70]"
-                            : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
-                        }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center ${
-                            active ? "border-[#087f70]" : "border-gray-300"
-                          }`}
-                        >
-                          {active && <span className="w-1.5 h-1.5 rounded-full bg-[#087f70]" />}
+                {/* 3. Review Summary & What happens next? */}
+                <div className="rounded-xl border border-black/[0.06] bg-[#f8fafa] p-4 space-y-3">
+                  <p className="font-bold text-[#10231d]">Recurring Bill Summary</p>
+                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
+                    <div>
+                      <dt className="text-[#68726d]">Schedule</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d] truncate">{name || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Vendor</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d] truncate">
+                        {vendorMode === "external"
+                          ? externalVendorName || "—"
+                          : vendors.find((v) => v.id === vendorId)?.name || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Generation</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d]">
+                        {invoiceRequired ? "Wait for invoice" : "Auto-generate"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Frequency</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d] capitalize">
+                        {frequency} ({amountType})
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Start / End</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d]">
+                        {startDate} → {neverEnds ? "Never ends" : endDate}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Next Bill Timing</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d]">
+                        {getNextBillTimingLabel(nextBillTiming)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Line Items</dt>
+                      <dd className="mt-0.5 font-semibold text-[#10231d]">
+                        {optionalLineItems.length > 0
+                          ? `${optionalLineItems.length} item(s)`
+                          : "None (optional)"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#68726d]">Expected / Cycle</dt>
+                      <dd className="mt-0.5 font-bold text-[#087f70]">
+                        {formatNgn(
+                          Number(
+                            stripAmountCommas(expectedAmount) ||
+                              demoLineItemsSubtotal ||
+                              0,
+                          ),
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* What happens next? Preview */}
+                  <div className="rounded-xl border border-[#c8ece4] bg-[#f0faf8]/70 p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-[#087f70] shrink-0" />
+                      <p className="font-bold text-[#10231d]">
+                        What happens next?{" "}
+                        <span className="font-normal text-[#52605b]">
+                          Villeto manages the schedule and creates individual bills over time.
                         </span>
-                        <span className="capitalize">{t}</span>
-                      </button>
-                    );
-                  })}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {demoUpcomingCycles.map((cycle, index) => (
+                        <div key={cycle.dateLabel} className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 rounded-xl border border-black/[0.07] bg-white px-3 py-1.5 shadow-2xs">
+                            <FileText className="h-3.5 w-3.5 text-[#087f70]" />
+                            <div>
+                              <p className="text-[11px] font-bold text-[#10231d]">{cycle.label}</p>
+                              <span className="inline-flex rounded-full bg-[#e7f6f2] px-1.5 py-0.5 text-[10px] font-semibold text-[#087f70]">
+                                Scheduled
+                              </span>
+                            </div>
+                          </div>
+                          {index < demoUpcomingCycles.length - 1 && (
+                            <ArrowRight className="h-3.5 w-3.5 text-[#84908a]" />
+                          )}
+                        </div>
+                      ))}
+                      <span className="text-xs font-bold text-[#84908a] pl-1">&hellip;</span>
+                    </div>
+                  </div>
                 </div>
-                {!invoiceRequired && (
-                  <p className="text-[11px] text-[#087f70]">
-                    Locked to <strong>Fixed</strong> because contract auto-generation uses the agreed fixed amount (no incoming supplier invoice to vary).
-                  </p>
-                )}
               </div>
+            )}
+          </div>
 
-              {amountType === "variable" && (
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-gray-700">Amount Tolerance</label>
-                  <Select
-                    value={String(tolerancePercent)}
-                    onValueChange={(v) => setTolerancePercent(Number(v))}
-                  >
-                    <SelectTrigger className="h-10 rounded-xl text-xs bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="rounded-xl">
-                      <SelectItem value="5" className="text-xs">±5%</SelectItem>
-                      <SelectItem value="10" className="text-xs">±10%</SelectItem>
-                      <SelectItem value="15" className="text-xs">±15%</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              <label className="sm:col-span-2 flex items-start gap-2.5 p-3.5 rounded-xl bg-[#f0faf8] border border-[#c8ece4] cursor-pointer">
-                <Checkbox
-                  checked={autoApprove}
-                  onCheckedChange={(ch) => setAutoApprove(Boolean(ch))}
-                  className="mt-0.5 border-[#087f70] data-[state=checked]:bg-[#087f70] data-[state=checked]:border-[#087f70]"
-                />
-                <div>
-                  <p className="font-bold text-[#10231d]">Enable Auto-Approval</p>
-                  <p className="text-[11px] text-[#065f55]">
-                    Automatically approve generated bills that stay within this schedule&apos;s expected amount and tolerance. Bills outside tolerance route to manual approval.
-                  </p>
-                </div>
-              </label>
-            </div>
-          )}
-
-          <DialogFooter className="flex items-center justify-between gap-2">
-            {createStep === 2 ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateStep(1)}
-                className="rounded-xl text-xs"
-              >
-                Back
-              </Button>
-            ) : (
+          <DialogFooter className="flex items-center justify-between gap-2 px-6 py-4 border-t border-gray-100 bg-white shrink-0">
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -1698,22 +2064,40 @@ export function DemoRecurringBillsTab({
               >
                 Cancel
               </Button>
-            )}
-            {createStep === 1 ? (
+              {createStep > 1 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setCreateStep((prev) => (prev - 1) as RecurringWizardStep)
+                  }
+                  className="rounded-xl text-xs gap-1"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Previous
+                </Button>
+              )}
+            </div>
+
+            {createStep < 3 ? (
               <Button
                 type="button"
-                onClick={() => setCreateStep(2)}
-                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+                onClick={() =>
+                  setCreateStep((prev) => (prev + 1) as RecurringWizardStep)
+                }
+                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold gap-1.5"
               >
-                Continue to Schedule &amp; Payment
+                Next: {createStep === 1 ? "Line Items" : "Payment & Review"}
+                <ArrowRight className="w-3.5 h-3.5" />
               </Button>
             ) : (
               <Button
                 type="button"
                 onClick={handleCreate}
-                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold gap-1.5"
               >
-                Create Recurring Template
+                <CheckCircle2 className="w-4 h-4" />
+                Create Recurring Bill
               </Button>
             )}
           </DialogFooter>

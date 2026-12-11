@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ChevronDown,
   FilePlus2,
+  FileText,
   Loader2,
   MapPin,
   Plus,
@@ -31,15 +32,18 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
+  getVendorApiErrorGuidance,
+  getVendorDocumentDedupeKey,
   useInviteVendorToEntityV2,
+  useVendorDocumentsV2,
   useVendorLegalEntityOptions,
   useVendorSitesV2,
   type ConnectedLegalEntity,
   type EntityInvitationAttachmentRequestInput,
+  type VendorDocumentV2,
   type VendorSitePurposeV2,
 } from "@/queries/vendors/vendor-network";
 import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
-import { getApiErrorMessage } from "@/lib/types/api-error";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
 
@@ -108,6 +112,9 @@ export function ConnectToEntityDialog({
     Record<string, VendorSitePurposeV2[]>
   >({});
 
+  // Optional reusable document IDs (at most one per canonical document type)
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>([]);
+
   const [attachmentRequests, setAttachmentRequests] = useState<
     EntityInvitationAttachmentRequestInput[]
   >([]);
@@ -120,6 +127,15 @@ export function ConnectToEntityDialog({
       { status: "active", assignment: "all", legalEntityId: "all" },
       open,
     );
+  const documentsQuery = useVendorDocumentsV2(
+    vendorId,
+    { page: 1, limit: 50 },
+    open,
+  );
+  const reusableDocuments = useMemo(
+    () => documentsQuery.data?.data ?? [],
+    [documentsQuery.data],
+  );
 
   const orderedSites = useMemo(() => {
     return [...vendorSites].sort((a, b) => {
@@ -161,6 +177,7 @@ export function ConnectToEntityDialog({
         setRequestSeparatePaymentTerms(false);
         setRequestSeparateBankDetails(false);
         setSelectedSitePurposes({});
+        setSelectedDocumentIds([]);
         setAttachmentRequests([]);
         setCustomDocLabel("");
         setSelectedEntityId("");
@@ -243,6 +260,29 @@ export function ConnectToEntityDialog({
       ? workspaceSelection
       : "");
 
+  const toggleDocumentSelection = (doc: VendorDocumentV2, checked: boolean) => {
+    setSelectedDocumentIds((prev) => {
+      if (!checked) {
+        return prev.filter((id) => id !== doc.documentId);
+      }
+      const targetKey = getVendorDocumentDedupeKey(doc);
+      // Enforce §7 / §13: at most one canonical document per document type
+      const filtered = prev.filter((existingId) => {
+        const existingDoc = reusableDocuments.find(
+          (d) => d.documentId === existingId,
+        );
+        if (!existingDoc) return true;
+        return getVendorDocumentDedupeKey(existingDoc) !== targetKey;
+      });
+      if (filtered.length < prev.length) {
+        toast.info(
+          `Replaced previously selected "${doc.label}" document (only one per type is allowed).`,
+        );
+      }
+      return [...filtered, doc.documentId];
+    });
+  };
+
   const handleConnect = async () => {
     if (!targetLegalEntityId) {
       toast.error("Select the legal entity to connect with this vendor.");
@@ -263,6 +303,9 @@ export function ConnectToEntityDialog({
         vendorId,
         legalEntityId: targetLegalEntityId,
         ...(message.trim() ? { message: message.trim() } : {}),
+        ...(selectedDocumentIds.length > 0
+          ? { documentIds: selectedDocumentIds }
+          : {}),
         ...(requestSeparatePaymentTerms
           ? { requestSeparatePaymentTerms: true }
           : {}),
@@ -278,12 +321,15 @@ export function ConnectToEntityDialog({
       onClose();
     } catch (err) {
       logger.error("Failed to connect entity:", err);
-      toast.error(
-        getApiErrorMessage(
-          err,
-          "Failed to send connection request. Please try again.",
-        ),
+      const { code, message: guidance } = getVendorApiErrorGuidance(
+        err,
+        "Failed to send connection request. Please try again.",
       );
+      if (code === "VENDOR_DOCUMENT_SELECTION_INVALID") {
+        setSelectedDocumentIds([]);
+        void documentsQuery.refetch();
+      }
+      toast.error(guidance);
     }
   };
 
@@ -499,6 +545,105 @@ export function ConnectToEntityDialog({
                                 </button>
                               )}
                             </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Reusable Vendor Documents — directly visible (§6.1 & §7) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="text-[13px] font-medium text-[#0b100e]">
+                  Reusable Vendor Documents{" "}
+                  <span className="text-[#84908a] font-normal">(optional)</span>
+                </label>
+                {selectedDocumentIds.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#e7f6f2] text-[#087f70] text-[10px] font-bold">
+                    {selectedDocumentIds.length} selected
+                  </span>
+                )}
+              </div>
+              {selectedDocumentIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDocumentIds([])}
+                  className="text-[12px] font-semibold text-[#00a389] hover:underline cursor-pointer"
+                >
+                  Clear selection
+                </button>
+              )}
+            </div>
+
+            <p className="text-[11px] text-[#68726d]">
+              Leave unchecked to automatically link onboarding documents, or pick
+              specific documents to reuse (one per document type).
+            </p>
+
+            {documentsQuery.isLoading ? (
+              <div className="flex items-center gap-2 rounded-[10px] border border-black/[0.08] bg-[#f9faf9] p-3.5 text-[12px] text-[#68726d]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#087f70]" />
+                <span>Loading vendor documents...</span>
+              </div>
+            ) : reusableDocuments.length === 0 ? (
+              <p className="rounded-[10px] border border-dashed border-black/[0.1] bg-[#f9faf9]/60 p-3.5 text-[12px] text-[#68726d]">
+                No reusable documents on file yet. Any onboarding documents will
+                be linked automatically.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {reusableDocuments.map((doc) => {
+                  const isSelected = selectedDocumentIds.includes(doc.documentId);
+                  return (
+                    <div
+                      key={doc.documentId}
+                      className={`rounded-[10px] border p-3 transition-colors ${
+                        isSelected
+                          ? "border-[#00a389]/60 bg-[#f0faf8]/50"
+                          : "border-black/[0.08] bg-white hover:border-black/[0.14]"
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <Checkbox
+                          id={`reusable-doc-${doc.documentId}`}
+                          checked={isSelected}
+                          onCheckedChange={(checked) =>
+                            toggleDocumentSelection(doc, checked === true)
+                          }
+                          className="mt-0.5"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <label
+                            htmlFor={`reusable-doc-${doc.documentId}`}
+                            className="flex flex-wrap items-center gap-1.5 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+                            <span className="text-[13px] font-semibold text-[#0b100e] truncate">
+                              {doc.label}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-[#f5f7f6] text-[#68726d] text-[10px] font-medium capitalize">
+                              {doc.scope === "legal_entity"
+                                ? "Entity doc"
+                                : "Onboarding"}
+                            </span>
+                            {doc.legalEntityCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#e7f6f2] text-[#087f70] text-[10px] font-medium">
+                                Linked to {doc.legalEntityCount}{" "}
+                                {doc.legalEntityCount === 1
+                                  ? "entity"
+                                  : "entities"}
+                              </span>
+                            )}
+                          </label>
+                          {doc.originalName && (
+                            <p className="text-[11px] text-[#68726d] truncate mt-0.5">
+                              {doc.originalName}
+                            </p>
                           )}
                         </div>
                       </div>

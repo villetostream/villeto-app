@@ -1559,9 +1559,20 @@ function NewPurchaseRequestPage() {
                   return;
                 }
                 try {
-                  await submitPR.mutateAsync();
+                  const res = await submitPR.mutateAsync();
                   useEntityWorkspaceStore.getState().setDirty(false);
-                  toast.success("Purchase request submitted for review!");
+                  const prData = (res as any)?.data ?? res;
+                  const submittedStatus = String(prData?.status ?? "").toLowerCase();
+                  const approvalStatus = String(prData?.approvalStatus ?? "").toLowerCase();
+                  if (
+                    submittedStatus === "approved" ||
+                    approvalStatus === "approved" ||
+                    Boolean(prData?.approvedAt)
+                  ) {
+                    toast.success("Purchase request submitted and auto-approved!");
+                  } else {
+                    toast.success("Purchase request submitted for review!");
+                  }
                   router.push("/procurement/purchase-request");
                 } catch (err: unknown) {
                   if (isProcurementPolicyViolationError(err)) {
@@ -1696,12 +1707,23 @@ function NewPurchaseRequestPage() {
           onProceedWithWarnings={async (justification) => {
             if (!purchaseRequestId) return;
             try {
-              await submitPR.mutateAsync({ 
+              const res = await submitPR.mutateAsync({ 
                 policyJustification: justification || undefined,
                 spendProgramJustification: justification || undefined,
                 spendProgramWarningsAccepted: true,
               });
-              toast.success("Purchase request submitted for review!");
+              const prData = (res as any)?.data ?? res;
+              const submittedStatus = String(prData?.status ?? "").toLowerCase();
+              const approvalStatus = String(prData?.approvalStatus ?? "").toLowerCase();
+              if (
+                submittedStatus === "approved" ||
+                approvalStatus === "approved" ||
+                Boolean(prData?.approvedAt)
+              ) {
+                toast.success("Purchase request submitted and auto-approved!");
+              } else {
+                toast.success("Purchase request submitted for review!");
+              }
               setPolicyViolations(null);
               setIsPolicyModalOpen(false);
               router.push("/procurement/purchase-request");

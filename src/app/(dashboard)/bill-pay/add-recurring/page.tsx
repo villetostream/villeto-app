@@ -1,28 +1,29 @@
 "use client";
 
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { RecurringBillForm } from "@/components/bill-pay/RecurringBillForm";
 import withPermissions from "@/components/permissions/permission-protected-routes";
+import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 
 function AddRecurringBillPage() {
   const router = useRouter();
+  const { setBackHandler, clearBackHandler } = useHeaderBackStore();
+
+  useEffect(() => {
+    setBackHandler(() => router.push("/bill-pay"));
+    return () => clearBackHandler();
+  }, [setBackHandler, clearBackHandler, router]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 pb-12">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-xl font-semibold text-[#10231d]">Set Up Recurring Bill</h1>
-        <p className="mt-1 text-xs text-[#68726d]">
-          Set up scheduled vendor invoices or company card subscriptions to track expected expenses and review variances.
-        </p>
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-1 flex-col px-1">
+        <RecurringBillForm
+          fullHeight
+          onSaved={(id) => router.push(`/bill-pay/recurring/${id}`)}
+          onCancel={() => router.push("/bill-pay")}
+        />
       </div>
-
-      {/* Form */}
-      <RecurringBillForm
-        onSaved={(id) => router.push(`/bill-pay/recurring/${id}`)}
-        onCardSaved={(id) => router.push(`/bill-pay/recurring-card-subscriptions/${id}`)}
-        onCancel={() => router.push("/bill-pay")}
-      />
     </div>
   );
 }

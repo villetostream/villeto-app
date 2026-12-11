@@ -14,6 +14,8 @@ import {
   FileText,
   Loader2,
   MapPin,
+  RefreshCw,
+  RotateCcw,
 } from "lucide-react";
 import {
   Dialog,
@@ -40,6 +42,7 @@ import {
   useVendorNetworkDetail,
   useMasterVendorDetail,
   useVendorSitesV2,
+  useVendorDocumentsV2,
   useVendorEntityRelationships,
   useVendorReview,
   useApproveEntityRelationshipV2,
@@ -49,12 +52,17 @@ import {
   resolveVendorLifecycleStatus,
   normalizeConnectedLegalEntities,
   deriveVendorRelationshipState,
+  isVendorEligibleForEntityInvitation,
   type VendorPaymentTerm,
   type RawEntityRelationship,
 } from "@/queries/vendors/vendor-network";
 import { VendorSummary } from "@/components/vendors/VendorSummary";
 import { ConnectToEntityDialog } from "@/components/vendors/ConnectToEntityDialog";
 import { DeactivateVendorOrgDialog } from "@/components/vendors/DeactivateVendorOrgDialog";
+import {
+  RejectedVendorActionDialog,
+  type RejectedVendorRecoveryMode,
+} from "@/components/vendors/RejectedVendorActionDialog";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 
 import Link from "next/link";
@@ -130,9 +138,13 @@ function VendorDetailsPage() {
   >(null);
   const [connectModalOpen, setConnectModalOpen] = useState(false);
   const [deactivateOrgModalOpen, setDeactivateOrgModalOpen] = useState(false);
+  const [recoveryMode, setRecoveryMode] =
+    useState<RejectedVendorRecoveryMode | null>(null);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [approveWithTerms, setApproveWithTerms] = useState(true);
+  const [docPage, setDocPage] = useState(1);
+  const [docEntityFilter, setDocEntityFilter] = useState<string>("all");
 
   const [previewDocUrl, setPreviewDocUrl] = useState<string | null>(null);
   const [previewDocName, setPreviewDocName] = useState<string | null>(null);
@@ -143,6 +155,11 @@ function VendorDetailsPage() {
     useMasterVendorDetail(vendorId, fromMaster && canManageMasterList);
   const { data: vendorSites = [], isLoading: isSitesLoading } =
     useVendorSitesV2(vendorId);
+  const v2DocumentsQuery = useVendorDocumentsV2(vendorId, {
+    page: docPage,
+    limit: 10,
+    legalEntityId: docEntityFilter === "all" ? null : docEntityFilter,
+  });
   const {
     data: entityRelationships = [],
     isLoading: isRelationshipsLoading,
@@ -514,6 +531,12 @@ function VendorDetailsPage() {
     relationshipApprovalMutation.isPending ||
     statusMutation.isPending;
 
+  const isEligibleForEntityInvite = isVendorEligibleForEntityInvitation(
+    Object.keys(rawMaster).length > 0 ? rawMaster : rawVendor,
+  );
+  const v2Documents = v2DocumentsQuery.data?.data ?? [];
+  const v2DocumentsMeta = v2DocumentsQuery.data?.meta;
+
   const configurationHref = fromMaster
     ? `/vendors/${vendorId}/configuration?from=master`
     : `/vendors/${vendorId}/configuration`;
@@ -589,11 +612,38 @@ function VendorDetailsPage() {
 
         {/* Action Buttons Top Right */}
         <div className="flex flex-wrap items-center gap-3">
-          {derivedRelationship === "not_connected" ? (
+          {derivedRelationship === "rejected" ? (
+            canManageMasterList && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRecoveryMode("reopen")}
+                  className="h-10 px-4 rounded-[8px] border border-[#00a389] text-[#00a389] hover:bg-[#f0faf8] text-[13px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reopen for correction
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecoveryMode("reinvite")}
+                  className="h-10 px-4 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Reinvite vendor
+                </button>
+              </>
+            )
+          ) : derivedRelationship === "not_connected" ? (
             <button
               type="button"
+              disabled={!isEligibleForEntityInvite}
+              title={
+                isEligibleForEntityInvite
+                  ? "Connect this vendor to a legal entity"
+                  : "Only active, approved, and fully onboarded vendors can be added to another legal entity"
+              }
               onClick={() => setConnectModalOpen(true)}
-              className="h-10 px-6 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
+              className="h-10 px-6 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Connect to Entity
             </button>
@@ -644,8 +694,14 @@ function VendorDetailsPage() {
               {canManageMasterList && workspaceSelection === "all" && (
                 <button
                   type="button"
+                  disabled={!isEligibleForEntityInvite}
+                  title={
+                    isEligibleForEntityInvite
+                      ? "Invite this vendor to another legal entity"
+                      : "Only active, approved, and fully onboarded vendors can be invited to another legal entity"
+                  }
                   onClick={() => setConnectModalOpen(true)}
-                  className="h-10 px-4 rounded-[8px] border border-[#00a389] text-[#00a389] hover:bg-[#f0faf8] text-[13px] font-semibold transition-colors cursor-pointer"
+                  className="h-10 px-4 rounded-[8px] border border-[#00a389] text-[#00a389] hover:bg-[#f0faf8] text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Connect Another Entity
                 </button>
@@ -829,8 +885,19 @@ function VendorDetailsPage() {
             ) : (
               <div className="space-y-3">
                 {vendorSites.map((site) => {
-                  const assignedPurposes =
+                  const mappedPurposes =
                     siteAssignmentMap.get(site.vendorSiteId) || [];
+                  const projectedEntity = activeEntityId
+                    ? site.legalEntities.find(
+                        (e) => e.legalEntityId === activeEntityId,
+                      )
+                    : undefined;
+                  const assignedPurposes =
+                    mappedPurposes.length > 0
+                      ? mappedPurposes
+                      : site.sitePurposes && site.sitePurposes.length > 0
+                      ? site.sitePurposes
+                      : projectedEntity?.purposes || [];
                   const isAssigned = assignedPurposes.length > 0;
 
                   return (
@@ -903,6 +970,26 @@ function VendorDetailsPage() {
                           .filter(Boolean)
                           .join(", ") || "—"}
                       </p>
+
+                      {/* Enriched per-entity assignments breakdown when multiple entities exist (§9.4) */}
+                      {fromMaster && site.legalEntities.length > 0 && (
+                        <div className="pl-6 flex flex-wrap gap-1.5">
+                          {site.legalEntities.map((le) => (
+                            <span
+                              key={`${site.vendorSiteId}-${le.legalEntityId}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#f5f7f6] border border-black/[0.06] text-[11px] text-[#4a544f]"
+                            >
+                              <Building2 className="w-3 h-3 text-[#087f70]" />
+                              <span className="font-medium">{le.legalName}</span>
+                              {le.purposes && le.purposes.length > 0 && (
+                                <span className="text-[#84908a]">
+                                  · {le.purposes.map((p) => PURPOSE_LABEL[p] || p).join(", ")}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -927,14 +1014,157 @@ function VendorDetailsPage() {
             )}
           </div>
 
-          {/* VERIFICATION DOCUMENTS */}
+          {/* VERIFICATION DOCUMENTS (Paginated V2 Reusable Document Library §6.1) */}
           <div className="bg-white rounded-[14px] border border-black/[0.06] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-            <h2 className="text-[12px] font-bold text-[#0b100e] uppercase tracking-wide mb-4">
-              VERIFICATION DOCUMENTS
-            </h2>
-            {documents.length === 0 ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <h2 className="text-[12px] font-bold text-[#0b100e] uppercase tracking-wide">
+                VERIFICATION DOCUMENTS
+              </h2>
+              {connectedLegalEntities.length > 0 && (
+                <select
+                  aria-label="Filter documents by legal entity"
+                  value={docEntityFilter}
+                  onChange={(e) => {
+                    setDocEntityFilter(e.target.value);
+                    setDocPage(1);
+                  }}
+                  className="h-8 rounded-[8px] border border-black/[0.1] bg-white px-2.5 text-[12px] text-[#0b100e] focus:outline-none focus:border-[#087f70]"
+                >
+                  <option value="all">All legal entities</option>
+                  {connectedLegalEntities.map((le) => (
+                    <option key={le.legalEntityId} value={le.legalEntityId}>
+                      {le.legalName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {v2DocumentsQuery.isLoading ? (
+              <div className="space-y-2.5">
+                <Skeleton className="h-12 w-full rounded-[8px]" />
+                <Skeleton className="h-12 w-full rounded-[8px]" />
+              </div>
+            ) : v2Documents.length > 0 ? (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-black/[0.06] text-[11px] font-semibold text-[#84908a]">
+                        <th className="py-2.5 px-2">Document</th>
+                        <th className="py-2.5 px-4">Scope &amp; Entities</th>
+                        <th className="py-2.5 px-4">Uploaded</th>
+                        <th className="py-2.5 px-2 text-right"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/[0.04]">
+                      {v2Documents.map((doc) => (
+                        <tr key={doc.documentId} className="text-[13px]">
+                          <td className="py-3 px-2 flex items-center gap-3">
+                            <FileText className="w-5 h-5 text-[#68726d] shrink-0" />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#0b100e] text-[13px] truncate">
+                                {doc.label}
+                              </p>
+                              {doc.originalName && (
+                                <p className="text-[11px] text-[#84908a] truncate">
+                                  {doc.originalName}
+                                </p>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded bg-[#f5f7f6] text-[#68726d] text-[10px] font-semibold">
+                                {doc.scope === "legal_entity"
+                                  ? "Entity"
+                                  : "Onboarding"}
+                              </span>
+                              {doc.legalEntities.length > 0 ? (
+                                doc.legalEntities.map((le) => (
+                                  <span
+                                    key={`${doc.documentId}-${le.legalEntityId}`}
+                                    className="px-2 py-0.5 rounded bg-[#e7f6f2] text-[#087f70] text-[10px] font-medium"
+                                  >
+                                    {le.legalName}
+                                  </span>
+                                ))
+                              ) : doc.legalEntityCount > 0 ? (
+                                <span className="px-2 py-0.5 rounded bg-[#e7f6f2] text-[#087f70] text-[10px] font-medium">
+                                  {doc.legalEntityCount}{" "}
+                                  {doc.legalEntityCount === 1
+                                    ? "entity"
+                                    : "entities"}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-[#68726d] text-[12px] whitespace-nowrap">
+                            {formatDocDate(doc.uploadedAt)}
+                          </td>
+                          <td className="py-3 px-2 text-right">
+                            {doc.fileUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewDocUrl(doc.fileUrl);
+                                  setPreviewDocName(
+                                    doc.originalName || doc.label,
+                                  );
+                                }}
+                                className="px-3.5 py-1 rounded-[6px] border border-[#00a389] text-[#00a389] hover:bg-[#e7f6f2] text-[12px] font-medium transition-colors cursor-pointer"
+                              >
+                                View
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-[#84908a]">
+                                —
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {v2DocumentsMeta && v2DocumentsMeta.totalPages > 1 && (
+                  <div className="mt-3 pt-3 border-t border-black/[0.06] flex items-center justify-between text-[12px] text-[#68726d]">
+                    <span>
+                      Page {v2DocumentsMeta.currentPage} of{" "}
+                      {v2DocumentsMeta.totalPages} ({v2DocumentsMeta.totalCount}{" "}
+                      total)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={docPage <= 1}
+                        onClick={() => setDocPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 h-7 rounded-[6px] border border-black/[0.1] disabled:opacity-40 cursor-pointer"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={docPage >= v2DocumentsMeta.totalPages}
+                        onClick={() =>
+                          setDocPage((p) =>
+                            Math.min(v2DocumentsMeta.totalPages, p + 1),
+                          )
+                        }
+                        className="px-2.5 h-7 rounded-[6px] border border-black/[0.1] disabled:opacity-40 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : docEntityFilter !== "all" || documents.length === 0 ? (
               <p className="rounded-[10px] border border-dashed border-black/[0.1] p-4 text-[13px] text-[#68726d]">
-                No verification documents uploaded yet.
+                {docEntityFilter !== "all"
+                  ? "No documents linked to the selected legal entity."
+                  : "No verification documents uploaded yet."}
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -1325,6 +1555,17 @@ function VendorDetailsPage() {
             </div>
           </Rnd>
         </div>
+      )}
+      {/* Reopen / Reinvite Rejected Vendor Dialog */}
+      {recoveryMode && (
+        <RejectedVendorActionDialog
+          open={Boolean(recoveryMode)}
+          mode={recoveryMode}
+          vendorId={vendorId}
+          vendorName={vendorDisplayName}
+          onClose={() => setRecoveryMode(null)}
+          onSuccess={() => setRelationshipOverride(null)}
+        />
       )}
     </div>
   );
