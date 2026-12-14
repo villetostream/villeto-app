@@ -20,8 +20,10 @@ const STATUSES: { value: InternalBillStatus; label: string }[] = [
 ];
 
 function InternalBillsPage() {
-  const entities = useTransactionLegalEntities("finance");
-  const options = entities.data?.data || [];
+  const financeEntities = useTransactionLegalEntities("finance");
+  const approverEntities = useTransactionLegalEntities("approver");
+  const options = [...(financeEntities.data?.data || []), ...(approverEntities.data?.data || [])]
+    .filter((entity, index, all) => all.findIndex((item) => item.legalEntityId === entity.legalEntityId) === index);
   const [selectedEntityId, setSelectedEntityId] = useState("");
   const legalEntityId = options.some(
     (entity) => entity.legalEntityId === selectedEntityId,
@@ -99,11 +101,11 @@ function InternalBillsPage() {
             </button>
           ))}
         </div>
-        {entities.isLoading || bills.isLoading ? (
+        {(financeEntities.isLoading && approverEntities.isLoading) || bills.isLoading ? (
           <div className="flex items-center gap-2 py-12 text-sm text-gray-500">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading internal bills…
           </div>
-        ) : entities.isError ? (
+        ) : financeEntities.isError && approverEntities.isError ? (
           <p className="py-12 text-sm text-red-600">Could not load legal entity access.</p>
         ) : !legalEntityId ? (
           <p className="py-12 text-sm text-gray-600">No eligible legal entity selected.</p>

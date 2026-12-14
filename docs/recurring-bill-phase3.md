@@ -15,7 +15,10 @@ deployed workflow.
   the current bill version and refreshes only that bill and receipt choices.
 - Finance editors can search bounded active expense/input-tax account choices
   and save 1–20 coding lines on each draft. The API validates account ownership
-  and exact decimal totals. This does not submit, approve or post the bill.
+  and exact decimal totals. Saving coding does not submit or post the bill.
+- Finance can submit a coded draft after receipt validation or void it with a
+  reason. An authorized entity approver can reject a pending bill with a
+  reason. The UI offers no approval or AP posting action yet.
 - There are no submit, approve, payment or invoice-disposition actions yet.
   Those require the remaining Phase 3 API and receipt decision.
 

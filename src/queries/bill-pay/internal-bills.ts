@@ -46,6 +46,9 @@ export interface InternalBillDetail extends InternalBillSummary {
   rejectedAt: string | null;
   rejectedById: string | null;
   rejectionReason: string | null;
+  voidedAt: string | null;
+  voidedById: string | null;
+  voidReason: string | null;
 }
 
 export interface InternalBillCodingLine {
@@ -174,6 +177,35 @@ export function useSaveInternalBillCoding() {
       await client.invalidateQueries({
         queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
       });
+    },
+  });
+}
+
+export function useInternalBillDecision() {
+  const axios = useAxios();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      action: "submit" | "reject" | "void";
+      expectedVersion: number;
+      reason?: string;
+    }) =>
+      unwrap<InternalBillDetail>(
+        (await axios.post(`/bill-pay/internal-bills/${input.id}/${input.action}`, {
+          expectedVersion: input.expectedVersion,
+          ...(input.reason ? { reason: input.reason } : {}),
+        })).data,
+      ),
+    onSuccess: async (bill) => {
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
+        }),
+        client.invalidateQueries({
+          queryKey: workspaceQueryKey(["bill-pay", "internal-bills"]),
+        }),
+      ]);
     },
   });
 }
