@@ -1,5 +1,6 @@
 "use client";
 
+import {InvoiceRecurringReview} from "@/features/bill-pay/recurring/InvoiceRecurringReview";
 import { BILL_TYPES } from "@/features/bill-pay/intake/manual/bill-details";
 
 import { useEffect } from "react";
@@ -182,6 +183,7 @@ function RegularBillDetailsPage() {
            {/* Main Content (Left) */}
            <div className="min-w-0 space-y-6">
               
+              {invoiceData.vendor && <InvoiceRecurringReview key={id} invoiceId={id} invoiceStatus={invoiceData.status} />}
               {/* Summary */}
               <Card className="rounded-[14px] shadow-sm border-black/[0.08] overflow-hidden">
                  <CardHeader className="p-6 border-b border-black/[0.04]">

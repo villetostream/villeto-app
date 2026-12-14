@@ -1,0 +1,166 @@
+"use client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { useRecurringEntity } from "@/features/bill-pay/recurring/use-recurring-entity";
+import { useEligibleInvoiceVendors } from "@/features/bill-pay/intake/manual/queries";
+import {
+  useCreateRecurring,
+  useUpdateRecurring,
+  type RecurringCadence,
+  type RecurringProfile,
+} from "@/queries/bill-pay/recurring";
+import { getApiErrorMessage } from "@/lib/types/api-error";
+export interface RecurringBillFormProps {
+  profile?: RecurringProfile;
+  lockSchedule?: boolean;
+  fullHeight?: boolean;
+  onSaved: (id: string) => void;
+  onCardSaved?: (id: string) => void;
+  onCancel?: () => void;
+}
+export const CADENCE_OPTIONS: Array<{
+  value: RecurringCadence;
+  label: string;
+}> = [
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "quarterly", label: "Quarterly" },
+  { value: "yearly", label: "Yearly" },
+];
+export function useRecurringSetupState({
+  profile,
+  lockSchedule = false,
+  onSaved,
+}: RecurringBillFormProps) {
+  const entity = useRecurringEntity(profile?.legalEntityId),
+    selectedEntityId = entity.id;
+  const vendors = useEligibleInvoiceVendors(selectedEntityId);
+  const [vendorId, setVendorId] = useState(profile?.vendorId || "");
+  const [poRequired, setPoRequired] = useState(
+    Boolean(profile?.purchaseOrderId),
+  );
+  const [purchaseOrderId, setPurchaseOrderId] = useState(
+    profile?.purchaseOrderId || "",
+  );
+  const previous = useRef(selectedEntityId);
+  useEffect(() => {
+    if (!profile && previous.current !== selectedEntityId) {
+      setVendorId("");
+      setPurchaseOrderId("");
+      setPoRequired(false);
+    }
+    previous.current = selectedEntityId;
+  }, [selectedEntityId, profile]);
+  const [description, setDescription] = useState(profile?.description || "");
+  const [billingReference, setBillingReference] = useState(
+    profile?.billingReference || "",
+  );
+  const [cadence, setCadence] = useState<RecurringCadence>(
+    profile?.cadence || "monthly",
+  );
+  const [firstDate, setFirstDate] = useState(
+    profile?.firstExpectedInvoiceDate || "",
+  );
+  const [endDate, setEndDate] = useState(profile?.endDate || "");
+  const [expectedAmount, setExpectedAmount] = useState(
+    profile?.expectedAmount || "",
+  );
+  const [variancePercent, setVariancePercent] = useState(
+    profile?.variancePercent || "",
+  );
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const create = useCreateRecurring(),
+    update = useUpdateRecurring(),
+    pending = create.isPending || update.isPending;
+  const isStep1Complete = Boolean(
+    selectedEntityId &&
+      vendorId &&
+      description.trim() &&
+      firstDate &&
+      (!poRequired || purchaseOrderId),
+  );
+  const canAccessStep = (target: number) => target === 1 || isStep1Complete;
+  const handleNextStep = () => {
+    if (!isStep1Complete)
+      return toast.error(
+        "Choose the supplier, schedule name, and first billing date.",
+      );
+    setStep((s) => (s === 1 ? 2 : 3));
+  };
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!isStep1Complete || pending) return;
+    if (endDate && endDate < firstDate)
+      return toast.error(
+        "End date must be on or after the first billing date.",
+      );
+    if (variancePercent && !expectedAmount)
+      return toast.error(
+        "Enter an expected amount before setting a tolerance.",
+      );
+    const input = {
+      legalEntityId: selectedEntityId,
+      vendorId,
+      description: description.trim(),
+      billingReference: billingReference.trim() || null,
+      purchaseOrderId: purchaseOrderId || null,
+      cadence,
+      firstExpectedInvoiceDate: firstDate,
+      endDate: endDate || null,
+      expectedAmount: expectedAmount || null,
+      variancePercent: variancePercent === "" ? null : Number(variancePercent),
+    };
+    try {
+      const saved = profile
+        ? await update.mutateAsync({
+            id: profile.recurringBillId,
+            expectedVersion: profile.version,
+            ...input,
+          })
+        : await create.mutateAsync(input);
+      toast.success(
+        profile ? "Draft agreement updated" : "Draft agreement saved",
+      );
+      onSaved(saved.recurringBillId);
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Could not save the recurring agreement."),
+      );
+    }
+  }
+  return {
+    profile,
+    lockSchedule,
+    entity,
+    selectedEntityId,
+    vendors,
+    vendorId,
+    setVendorId,
+    purchaseOrderId,
+    setPurchaseOrderId,
+    poRequired,
+    setPoRequired,
+    description,
+    setDescription,
+    billingReference,
+    setBillingReference,
+    cadence,
+    setCadence,
+    firstDate,
+    setFirstDate,
+    endDate,
+    setEndDate,
+    expectedAmount,
+    setExpectedAmount,
+    variancePercent,
+    setVariancePercent,
+    step,
+    setStep,
+    pending,
+    isStep1Complete,
+    canAccessStep,
+    handleNextStep,
+    submit,
+  };
+}
+export type RecurringSetupState = ReturnType<typeof useRecurringSetupState>;

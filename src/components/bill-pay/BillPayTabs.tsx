@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { StandardBillsTable } from "./StandardBillsTable";
 import { RecurringBillsTable } from "./RecurringBillsTable";
@@ -11,7 +12,12 @@ interface BillPayTabsProps {
   children?: ReactNode;
 }
 
-export function BillPayTabs({ activeTab, setActiveTab, periodFilter, children }: BillPayTabsProps) {
+export function BillPayTabs({
+  activeTab,
+  setActiveTab,
+  periodFilter,
+  children,
+}: BillPayTabsProps) {
   const isRecurring = activeTab === "recurring";
 
   return (
@@ -42,6 +48,15 @@ export function BillPayTabs({ activeTab, setActiveTab, periodFilter, children }:
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <div id="tab-actions" className="flex items-center gap-2" />
+          {isRecurring && (
+            <Link
+              prefetch={false}
+              href="/bill-pay/recurring-reviews"
+              className="text-xs font-semibold text-[#087f70] underline"
+            >
+              Finance matching reviews
+            </Link>
+          )}
           {periodFilter}
         </div>
       </div>
@@ -50,11 +65,7 @@ export function BillPayTabs({ activeTab, setActiveTab, periodFilter, children }:
 
       {/* Tab Content */}
       <div className="flex-1 min-h-0">
-        {isRecurring ? (
-          <RecurringBillsTable />
-        ) : (
-          <StandardBillsTable />
-        )}
+        {isRecurring ? <RecurringBillsTable /> : <StandardBillsTable />}
       </div>
     </div>
   );
