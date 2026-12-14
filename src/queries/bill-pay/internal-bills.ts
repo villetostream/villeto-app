@@ -27,6 +27,9 @@ export interface InternalBillSummary {
 }
 
 export interface InternalBillDetail extends InternalBillSummary {
+  accountingCoding: InternalBillCodingLine[] | null;
+  codingSetAt: string | null;
+  codingSetById: string | null;
   serviceReceiptId: string | null;
   serviceReceiptLinkedAt: string | null;
   serviceReceiptLinkedById: string | null;
@@ -43,6 +46,20 @@ export interface InternalBillDetail extends InternalBillSummary {
   rejectedAt: string | null;
   rejectedById: string | null;
   rejectionReason: string | null;
+}
+
+export interface InternalBillCodingLine {
+  ledgerAccountId: string;
+  amount: string;
+  description: string;
+}
+
+export interface InternalBillCodingAccount {
+  ledgerAccountId: string;
+  code: string;
+  name: string;
+  accountType: string;
+  purpose: string;
 }
 
 export interface AvailableServiceReceipt {
@@ -119,6 +136,44 @@ export function useAttachInternalBillReceipt() {
           queryKey: workspaceQueryKey(["bill-pay", "internal-bill-receipts", bill.internalBillId]),
         }),
       ]);
+    },
+  });
+}
+
+export function useInternalBillCodingAccounts(id: string, search: string, page: number) {
+  const axios = useAxios();
+  return useQuery({
+    queryKey: workspaceQueryKey(["bill-pay", "internal-bill-coding-accounts", id, search, page]),
+    queryFn: async ({ signal }) =>
+      unwrap<PaginatedResult<InternalBillCodingAccount>>(
+        (await axios.get(`/bill-pay/internal-bills/${id}/coding-accounts`, {
+          params: { search: search || undefined, page, limit: 20 },
+          signal,
+        })).data,
+      ),
+    enabled: Boolean(id),
+  });
+}
+
+export function useSaveInternalBillCoding() {
+  const axios = useAxios();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      lines: InternalBillCodingLine[];
+      expectedVersion: number;
+    }) =>
+      unwrap<InternalBillDetail>(
+        (await axios.put(`/bill-pay/internal-bills/${input.id}/accounting-coding`, {
+          lines: input.lines,
+          expectedVersion: input.expectedVersion,
+        })).data,
+      ),
+    onSuccess: async (bill) => {
+      await client.invalidateQueries({
+        queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
+      });
     },
   });
 }

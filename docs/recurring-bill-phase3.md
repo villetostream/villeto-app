@@ -13,6 +13,9 @@ deployed workflow.
 - A draft PO-backed bill shows its linked service receipt and, for Finance
   editors, a bounded page of unused confirmed service receipts. Linking uses
   the current bill version and refreshes only that bill and receipt choices.
+- Finance editors can search bounded active expense/input-tax account choices
+  and save 1–20 coding lines on each draft. The API validates account ownership
+  and exact decimal totals. This does not submit, approve or post the bill.
 - There are no submit, approve, payment or invoice-disposition actions yet.
   Those require the remaining Phase 3 API and receipt decision.
 

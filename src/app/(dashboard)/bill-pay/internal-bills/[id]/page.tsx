@@ -7,6 +7,7 @@ import withPermissions from "@/components/permissions/permission-protected-route
 import { formatCurrency, formatDate } from "@/features/bill-pay/recurring/format";
 import { useInternalBill } from "@/queries/bill-pay/internal-bills";
 import { InternalBillReceiptPicker } from "@/components/bill-pay/InternalBillReceiptPicker";
+import { InternalBillCodingEditor } from "@/components/bill-pay/InternalBillCodingEditor";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 
 function InternalBillDetailPage() {
@@ -53,6 +54,16 @@ function InternalBillDetailPage() {
           purchaseOrderId={bill.purchaseOrderId}
           version={bill.version}
           linkedReceiptId={bill.serviceReceiptId}
+        />
+      )}
+      {bill.status === "draft" && canEdit && (
+        <InternalBillCodingEditor
+          key={`${bill.internalBillId}-${bill.version}`}
+          billId={bill.internalBillId}
+          version={bill.version}
+          amount={bill.amount}
+          currency={bill.currency}
+          initialLines={bill.accountingCoding}
         />
       )}
     </div>
