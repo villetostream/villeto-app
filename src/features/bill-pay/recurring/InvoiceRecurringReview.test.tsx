@@ -7,6 +7,10 @@ const state = vi.hoisted(() => ({
   error: undefined as unknown,
   called: vi.fn(),
   mutation: vi.fn(),
+  invalidateQueries: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: state.invalidateQueries }),
 }));
 vi.mock("@/features/auth/use-authorization-policies", () => ({
   useAuthorizationPolicies: () => ({
@@ -27,7 +31,8 @@ vi.mock("./queries", () => ({
             status: state.status,
             version: 2,
             reasonCodes: ["verified_reference_missing"],
-            candidateOccurrenceIds: [],
+            candidateOccurrenceIds:
+              state.status === "linked" ? ["cycle-1"] : [],
             invoice: {
               invoiceNumber: "INV-1",
               status: state.invoiceStatus,
@@ -90,6 +95,7 @@ describe("invoice recurring review permission and lifecycle controls", () => {
     expect(html).not.toContain("Verify evidence and evaluate");
     expect(html).not.toContain("Dismiss recurring review");
     expect(html).toContain("Open invoice in Standard Bills");
+    expect(html).not.toContain("before manually confirming an exception");
   });
   it("requires the entire service period and a verification note", () => {
     expect(

@@ -152,6 +152,7 @@ export function RecurringBillForm({
           <div>
             {step < 3 ? (
               <Button
+                key="next-step"
                 type="button"
                 onClick={handleNextStep}
                 disabled={step === 1 && (!isStep1Complete || vendors.isError)}
@@ -162,6 +163,7 @@ export function RecurringBillForm({
               </Button>
             ) : (
               <Button
+                key="save-draft"
                 type="submit"
                 disabled={pending || !isStep1Complete || vendors.isError}
                 className="h-10 min-w-44 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"

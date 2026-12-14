@@ -201,7 +201,7 @@ function AmendmentForm({
             <input
               className={field}
               inputMode="decimal"
-              pattern="[0-9]+(\.[0-9]{1,2})?"
+              pattern="[0-9]+(\.[0-9]{1,4})?"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />

@@ -1,5 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useEntityWorkspaceStore,
+  workspaceQueryKey,
+} from "@/features/entity-workspace/store";
 import Link from "next/link";
 import { isAxiosError } from "axios";
 import { toast } from "sonner";
@@ -25,6 +30,16 @@ export function InvoiceRecurringReview({
   const [open, setOpen] = useState(initiallyOpen);
   const query = useRecurringReview(invoiceId, open),
     permissions = useAuthorizationPolicies().billPay;
+  const client = useQueryClient();
+  const generation = useEntityWorkspaceStore((s) => s.generation);
+  const status = query.data?.status;
+  const version = query.data?.version;
+  useEffect(() => {
+    if (status && status !== "pending")
+      void client.invalidateQueries({
+        queryKey: workspaceQueryKey(["bill-pay", "recurring-reviews", "list"]),
+      });
+  }, [client, generation, invoiceId, status, version]);
   const notAssessed =
     isAxiosError(query.error) && query.error.response?.status === 404;
   const blocked =
@@ -125,15 +140,16 @@ function ReviewEvidence({ value }: { value: ReviewDetail }) {
       >
         Open invoice in Standard Bills
       </Link>
-      {value.candidateOccurrenceIds.length > 0 && (
-        <p>
-          Review the proposed cycle in{" "}
-          <Link prefetch={false} className="underline" href="/bill-pay">
-            Bill Pay
-          </Link>{" "}
-          before manually confirming an exception.
-        </p>
-      )}
+      {value.status === "needs_review" &&
+        value.candidateOccurrenceIds.length > 0 && (
+          <p>
+            Review the proposed cycle in{" "}
+            <Link prefetch={false} className="underline" href="/bill-pay">
+              Bill Pay
+            </Link>{" "}
+            before manually confirming an exception.
+          </p>
+        )}
     </div>
   );
 }
