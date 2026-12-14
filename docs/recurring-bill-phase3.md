@@ -10,6 +10,9 @@ deployed workflow.
 - The detail page calls the separate internal-bill detail endpoint and shows
   amount, status, service period, reference, PO and approved agreement version.
   It links to the source recurring agreement.
+- A draft PO-backed bill shows its linked service receipt and, for Finance
+  editors, a bounded page of unused confirmed service receipts. Linking uses
+  the current bill version and refreshes only that bill and receipt choices.
 - There are no submit, approve, payment or invoice-disposition actions yet.
   Those require the remaining Phase 3 API and receipt decision.
 

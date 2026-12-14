@@ -6,11 +6,14 @@ import { Loader2 } from "lucide-react";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { formatCurrency, formatDate } from "@/features/bill-pay/recurring/format";
 import { useInternalBill } from "@/queries/bill-pay/internal-bills";
+import { InternalBillReceiptPicker } from "@/components/bill-pay/InternalBillReceiptPicker";
+import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 
 function InternalBillDetailPage() {
   const id = useParams().id as string;
   const query = useInternalBill(id);
   const bill = query.data;
+  const canEdit = useAuthorizationPolicies().billPay.canEditInvoice;
 
   if (query.isLoading) {
     return <p className="flex items-center gap-2 py-16 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading internal bill…</p>;
@@ -38,11 +41,20 @@ function InternalBillDetailPage() {
           <div><dt className="text-gray-500">Billing reference</dt><dd className="font-semibold">{bill.billingReference || "—"}</dd></div>
           <div><dt className="text-gray-500">Approved agreement version</dt><dd className="font-semibold">{bill.agreementVersionNumber}</dd></div>
           <div><dt className="text-gray-500">Purchase order</dt><dd className="break-all font-semibold">{bill.purchaseOrderId || "Standalone"}</dd></div>
+          {bill.purchaseOrderId && <div><dt className="text-gray-500">Confirmed service receipt</dt><dd className="break-all font-semibold">{bill.serviceReceiptId || "Awaiting a distinct confirmed receipt for this cycle"}</dd></div>}
           <div><dt className="text-gray-500">Status</dt><dd className="font-semibold capitalize">{bill.status.replaceAll("_", " ")}</dd></div>
         </dl>
         {bill.rejectionReason && <p className="mt-6 rounded-lg bg-red-50 p-3 text-sm text-red-700">Rejection reason: {bill.rejectionReason}</p>}
         <Link href={`/bill-pay/recurring/${bill.recurringBillId}`} className="mt-6 inline-block text-xs font-semibold text-[#087f70] underline">View recurring agreement</Link>
       </div>
+      {bill.status === "draft" && bill.purchaseOrderId && canEdit && (
+        <InternalBillReceiptPicker
+          billId={bill.internalBillId}
+          purchaseOrderId={bill.purchaseOrderId}
+          version={bill.version}
+          linkedReceiptId={bill.serviceReceiptId}
+        />
+      )}
     </div>
   );
 }

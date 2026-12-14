@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { unwrap } from "@/features/bill-pay/shared/query-utils";
@@ -27,6 +27,9 @@ export interface InternalBillSummary {
 }
 
 export interface InternalBillDetail extends InternalBillSummary {
+  serviceReceiptId: string | null;
+  serviceReceiptLinkedAt: string | null;
+  serviceReceiptLinkedById: string | null;
   agreementVersionId: string;
   agreementVersionNumber: number;
   periodStart: string;
@@ -40,6 +43,12 @@ export interface InternalBillDetail extends InternalBillSummary {
   rejectedAt: string | null;
   rejectedById: string | null;
   rejectionReason: string | null;
+}
+
+export interface AvailableServiceReceipt {
+  deliveryReceiptId: string;
+  receiptNumber: string;
+  receivedAt: string;
 }
 
 export function useInternalBills(params: {
@@ -68,5 +77,48 @@ export function useInternalBill(id: string) {
         (await axios.get(`/bill-pay/internal-bills/${id}`, { signal })).data,
       ),
     enabled: Boolean(id),
+  });
+}
+
+export function useAvailableServiceReceipts(id: string, page: number, enabled: boolean) {
+  const axios = useAxios();
+  return useQuery({
+    queryKey: workspaceQueryKey(["bill-pay", "internal-bill-receipts", id, page]),
+    queryFn: async ({ signal }) =>
+      unwrap<PaginatedResult<AvailableServiceReceipt>>(
+        (await axios.get(`/bill-pay/internal-bills/${id}/service-receipts`, {
+          params: { page, limit: 20 },
+          signal,
+        })).data,
+      ),
+    enabled: Boolean(id && enabled),
+  });
+}
+
+export function useAttachInternalBillReceipt() {
+  const axios = useAxios();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      serviceReceiptId: string;
+      expectedVersion: number;
+    }) =>
+      unwrap<InternalBillDetail>(
+        (await axios.put(`/bill-pay/internal-bills/${input.id}/service-receipt`, {
+          serviceReceiptId: input.serviceReceiptId,
+          expectedVersion: input.expectedVersion,
+        })).data,
+      ),
+    onSuccess: async (bill) => {
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
+        }),
+        client.invalidateQueries({
+          queryKey: workspaceQueryKey(["bill-pay", "internal-bill-receipts", bill.internalBillId]),
+        }),
+      ]);
+    },
   });
 }
