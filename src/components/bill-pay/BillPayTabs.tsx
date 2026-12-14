@@ -49,13 +49,22 @@ export function BillPayTabs({
         <div className="flex flex-wrap items-center justify-end gap-2">
           <div id="tab-actions" className="flex items-center gap-2" />
           {isRecurring && (
-            <Link
-              prefetch={false}
-              href="/bill-pay/recurring-reviews"
-              className="text-xs font-semibold text-[#087f70] underline"
-            >
-              Finance matching reviews
-            </Link>
+            <>
+              <Link
+                prefetch={false}
+                href="/bill-pay/internal-bills"
+                className="text-xs font-semibold text-[#087f70] underline"
+              >
+                Generated internal bills
+              </Link>
+              <Link
+                prefetch={false}
+                href="/bill-pay/recurring-reviews"
+                className="text-xs font-semibold text-[#087f70] underline"
+              >
+                Finance matching reviews
+              </Link>
+            </>
           )}
           {periodFilter}
         </div>
