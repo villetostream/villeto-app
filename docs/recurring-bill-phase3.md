@@ -1,7 +1,7 @@
-# Phase 3 internal bills: buyer read views
+# Phase 3 internal bills: buyer views and decisions
 
-Local source status, 14 December 2026. This is the first read-only UI slice for
-schedule-generated internal bills. It is not authenticated acceptance or a
+Local source status, 14 December 2026. This buyer slice covers review and
+decisions for schedule-generated internal bills. It is not authenticated acceptance or a
 deployed workflow.
 
 - Bill Pay's Recurring Bills view links to Generated internal bills.
@@ -9,7 +9,8 @@ deployed workflow.
   bounded server page (20 rows). It calls the lean summary endpoint only.
 - The detail page calls the separate internal-bill detail endpoint and shows
   amount, status, service period, reference, PO and approved agreement version.
-  It links to the source recurring agreement.
+  It links to the source recurring agreement and, after posting, shows the AP
+  journal, obligation and reversal journal identifiers and outstanding amount.
 - A draft PO-backed bill shows its linked service receipt and, for Finance
   editors, a bounded page of unused confirmed service receipts. Linking uses
   the current bill version and refreshes only that bill and receipt choices.
@@ -18,9 +19,9 @@ deployed workflow.
   and exact decimal totals. Saving coding does not submit or post the bill.
 - Finance can submit a coded draft after receipt validation or void it with a
   reason. An authorized entity approver can reject a pending bill with a
-  reason. The UI offers no approval or AP posting action yet.
-- There are no submit, approve, payment or invoice-disposition actions yet.
-  Those require the remaining Phase 3 API and receipt decision.
+  reason, approve and post it, or reverse an approved posting with a reason.
+  The backend rejects reversal if the obligation has payment activity. The UI
+  does not create a payment request or decide a later supplier invoice.
 
 `npm run typecheck`, changed-file ESLint, and `npm run build -- --webpack`
 passed. The default Turbopack build could not resolve `next/package.json`

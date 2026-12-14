@@ -46,6 +46,9 @@ function InternalBillDetailPage() {
           <div><dt className="text-gray-500">Purchase order</dt><dd className="break-all font-semibold">{bill.purchaseOrderId || "Standalone"}</dd></div>
           {bill.purchaseOrderId && <div><dt className="text-gray-500">Confirmed service receipt</dt><dd className="break-all font-semibold">{bill.serviceReceiptId || "Awaiting a distinct confirmed receipt for this cycle"}</dd></div>}
           <div><dt className="text-gray-500">Status</dt><dd className="font-semibold capitalize">{bill.status.replaceAll("_", " ")}</dd></div>
+          {bill.approvalJournalEntryId && <div><dt className="text-gray-500">AP journal</dt><dd className="break-all font-semibold">{bill.approvalJournalEntryId}</dd></div>}
+          {bill.reversalJournalEntryId && <div><dt className="text-gray-500">Reversal journal</dt><dd className="break-all font-semibold">{bill.reversalJournalEntryId}</dd></div>}
+          {bill.financialObligationId && <div><dt className="text-gray-500">Obligation</dt><dd className="break-all font-semibold">{bill.financialObligationId} · {bill.obligationStatus} · {formatCurrency(bill.outstandingAmount || "0", bill.currency)} outstanding</dd></div>}
         </dl>
         {bill.rejectionReason && <p className="mt-6 rounded-lg bg-red-50 p-3 text-sm text-red-700">Rejection reason: {bill.rejectionReason}</p>}
         {bill.voidReason && <p className="mt-6 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Void reason: {bill.voidReason}</p>}

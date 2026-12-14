@@ -43,6 +43,11 @@ export interface InternalBillDetail extends InternalBillSummary {
   submittedById: string | null;
   approvedAt: string | null;
   approvedById: string | null;
+  approvalJournalEntryId: string | null;
+  reversalJournalEntryId: string | null;
+  financialObligationId: string | null;
+  obligationStatus: string | null;
+  outstandingAmount: string | null;
   rejectedAt: string | null;
   rejectedById: string | null;
   rejectionReason: string | null;
@@ -187,7 +192,7 @@ export function useInternalBillDecision() {
   return useMutation({
     mutationFn: async (input: {
       id: string;
-      action: "submit" | "reject" | "void";
+      action: "submit" | "reject" | "void" | "approve" | "reverse-approval";
       expectedVersion: number;
       reason?: string;
     }) =>
