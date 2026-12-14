@@ -24,6 +24,8 @@ const reasons: Record<string, string> = {
   same_vendor_and_entity: "Same supplier and legal entity",
   verified_recurring_reference: "Verified recurring billing reference",
   amount_within_rule: "Amount within the approved tolerance",
+  supplier_invoice_after_internal_bill:
+    "A generated internal bill already claims this service cycle",
 };
 export const reasonLabel = (reason: string) =>
   reasons[reason] || reason.replaceAll("_", " ");

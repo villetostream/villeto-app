@@ -107,6 +107,9 @@ export function InvoiceRecurringReview({
   );
 }
 function ReviewEvidence({ value }: { value: ReviewDetail }) {
+  const activeInternalBill = value.internalBills?.some((bill) =>
+    ["draft", "pending_approval", "approved"].includes(bill.status),
+  );
   return (
     <div className="space-y-2 text-sm">
       <p className="font-medium">
@@ -127,6 +130,28 @@ function ReviewEvidence({ value }: { value: ReviewDetail }) {
           <li key={code}>{reasonLabel(code)}</li>
         ))}
       </ul>
+      {value.internalBills?.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+          <p className="font-medium">
+            {activeInternalBill ? "Internal bill correction required" : "Internal bill disposition recorded"}
+          </p>
+          <p className="mt-1">
+            {activeInternalBill
+              ? "Finance must resolve the existing bill before this supplier invoice can proceed. An approved bill requires AP reversal and obligation voiding; payment activity stays on manual hold."
+              : "The internal bill is no longer active. Continue the supplier invoice through Standard Bills after Finance review."}
+          </p>
+          {value.internalBills.map((bill) => (
+            <Link
+              key={bill.internalBillId}
+              prefetch={false}
+              href={`/bill-pay/internal-bills/${bill.internalBillId}`}
+              className="mt-2 block font-medium underline"
+            >
+              Open internal bill {bill.internalBillId.slice(0, 8)} · {bill.status.replaceAll("_", " ")}
+            </Link>
+          ))}
+        </div>
+      )}
       {value.status === "pending" && (
         <p role="status">
           Evaluation queued. This detail refreshes while processing.

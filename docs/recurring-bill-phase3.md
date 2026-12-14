@@ -22,6 +22,9 @@ deployed workflow.
   reason, approve and post it, or reverse an approved posting with a reason.
   The backend rejects reversal if the obligation has payment activity. The UI
   does not create a payment request or decide a later supplier invoice.
+- A late supplier-invoice review links to its existing internal bill, shows the
+  bill state, and explains the controlled correction and payment hold. The
+  supplier invoice remains in Standard Bills.
 
 `npm run typecheck`, changed-file ESLint, and `npm run build -- --webpack`
 passed. The default Turbopack build could not resolve `next/package.json`

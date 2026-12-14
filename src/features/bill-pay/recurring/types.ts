@@ -14,6 +14,11 @@ export interface ReviewSummary {
 }
 export interface ReviewDetail extends ReviewSummary {
   candidateOccurrenceIds: string[];
+  internalBills: {
+    internalBillId: string;
+    recurringBillOccurrenceId: string;
+    status: string;
+  }[];
   sourceRevision: number;
   attempts: number;
   processedAt: string | null;
