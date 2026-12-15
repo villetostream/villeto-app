@@ -10,8 +10,19 @@ import {
   type RecurringProfile,
 } from "@/queries/bill-pay/recurring";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+export interface RecurringSetupPrefill {
+  legalEntityId?: string;
+  vendorId?: string;
+  description?: string;
+  expectedAmount?: string;
+  firstDate?: string;
+  purchaseOrderId?: string;
+  billingReference?: string;
+  sourceInvoiceNumber?: string;
+}
 export interface RecurringBillFormProps {
   profile?: RecurringProfile;
+  initialValues?: RecurringSetupPrefill;
   lockSchedule?: boolean;
   fullHeight?: boolean;
   onSaved: (id: string) => void;
@@ -29,44 +40,51 @@ export const CADENCE_OPTIONS: Array<{
 ];
 export function useRecurringSetupState({
   profile,
+  initialValues,
   lockSchedule = false,
   onSaved,
 }: RecurringBillFormProps) {
-  const entity = useRecurringEntity(profile?.legalEntityId),
+  const entity = useRecurringEntity(
+      profile?.legalEntityId || initialValues?.legalEntityId,
+    ),
     selectedEntityId = entity.id;
   const vendors = useEligibleInvoiceVendors(selectedEntityId);
-  const [vendorId, setVendorId] = useState(profile?.vendorId || "");
+  const [vendorId, setVendorId] = useState(
+    profile?.vendorId || initialValues?.vendorId || "",
+  );
   const [billingMode, setBillingMode] = useState<
     "invoice_driven" | "schedule_generated"
   >(profile?.billingMode || "invoice_driven");
   const [poRequired, setPoRequired] = useState(
-    Boolean(profile?.purchaseOrderId),
+    Boolean(profile?.purchaseOrderId || initialValues?.purchaseOrderId),
   );
   const [purchaseOrderId, setPurchaseOrderId] = useState(
-    profile?.purchaseOrderId || "",
+    profile?.purchaseOrderId || initialValues?.purchaseOrderId || "",
   );
   const previous = useRef(selectedEntityId);
   useEffect(() => {
-    if (!profile && previous.current !== selectedEntityId) {
+    if (!profile && previous.current && previous.current !== selectedEntityId) {
       setVendorId("");
       setPurchaseOrderId("");
       setPoRequired(false);
     }
     previous.current = selectedEntityId;
   }, [selectedEntityId, profile]);
-  const [description, setDescription] = useState(profile?.description || "");
+  const [description, setDescription] = useState(
+    profile?.description || initialValues?.description || "",
+  );
   const [billingReference, setBillingReference] = useState(
-    profile?.billingReference || "",
+    profile?.billingReference || initialValues?.billingReference || "",
   );
   const [cadence, setCadence] = useState<RecurringCadence>(
     profile?.cadence || "monthly",
   );
   const [firstDate, setFirstDate] = useState(
-    profile?.firstExpectedInvoiceDate || "",
+    profile?.firstExpectedInvoiceDate || initialValues?.firstDate || "",
   );
   const [endDate, setEndDate] = useState(profile?.endDate || "");
   const [expectedAmount, setExpectedAmount] = useState(
-    profile?.expectedAmount || "",
+    profile?.expectedAmount || initialValues?.expectedAmount || "",
   );
   const [variancePercent, setVariancePercent] = useState(
     profile?.variancePercent || "",

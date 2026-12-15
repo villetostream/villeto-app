@@ -5,6 +5,7 @@ import { BILL_TYPES } from "@/features/bill-pay/intake/manual/bill-details";
 
 import { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -144,7 +145,28 @@ function RegularBillDetailsPage() {
             <p className="text-[13px] text-[#68726d]">Review the bill details and original invoice together.</p>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+             {invoiceData.vendor?.vendorId && policies.billPay.canCreateInvoice && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const qs = new URLSearchParams();
+                    if (invoiceData.vendor?.vendorId) qs.set("vendorId", invoiceData.vendor.vendorId);
+                    if (legalEntityId) qs.set("legalEntityId", legalEntityId);
+                    if (invoiceData.description) qs.set("description", invoiceData.description);
+                    if (invoiceData.totalAmount != null) qs.set("amount", String(invoiceData.totalAmount));
+                    if (invoiceData.invoiceDate) qs.set("firstDate", String(invoiceData.invoiceDate).slice(0, 10));
+                    if (relatedPoId) qs.set("poId", relatedPoId);
+                    if (invoiceData.invoiceNumber) qs.set("fromInvoice", invoiceData.invoiceNumber);
+                    router.push(`/bill-pay/add-recurring?${qs.toString()}`);
+                  }}
+                  className="h-10 gap-1.5 rounded-[8px] border-black/10 bg-white px-4 text-[13px] font-semibold text-[#10231d] hover:border-[#087f70]/40 hover:bg-[#f0faf8] hover:text-[#087f70]"
+                >
+                  <Repeat className="h-3.5 w-3.5 text-[#087f70]" />
+                  Create Recurring Agreement
+                </Button>
+             )}
              {isDraft && invoiceData?.intake?.source === "manual_entry" && policies.billPay.canEditInvoice && (
                 <Button variant="outline" onClick={() => router.push(`/bill-pay/${id}/edit`)} className="h-10 rounded-[8px] font-semibold text-[13px] px-6">
                    Edit Draft

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Building2, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import {
@@ -20,10 +20,10 @@ import {
 import {
   useVendorLookup,
   useInviteVendorV2,
-  useVendorLegalEntityOptions,
   normalizeConnectedLegalEntities,
   isLegalEntitySelectionRequiredError,
 } from "@/queries/vendors/vendor-network";
+import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
 import { useAuthStore } from "@/stores/auth-stores";
 import { toast } from "sonner";
@@ -43,7 +43,11 @@ export function AddVendorDialog({
 }: AddVendorDialogProps) {
   const router = useRouter();
   const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
-  const workspaceEnabled = useEntityWorkspaceStore((s) => s.snapshot?.enabled);
+  const {
+    data: transactionLegalEntitiesData,
+    workspaceEnabled,
+    isLoading: entitiesLoading,
+  } = useTransactionLegalEntities("vendor_administration", { enabled: open });
   const canManageMasterList = useAuthStore(
     (s) =>
       s.can("vendor.master_list", "manage") ||
@@ -54,16 +58,23 @@ export function AddVendorDialog({
   const [legalName, setLegalName] = useState("");
   const [debouncedEmail, setDebouncedEmail] = useState("");
   const [selectedEntityId, setSelectedEntityId] = useState<string>("");
-  const [requireEntityPicker, setRequireEntityPicker] = useState(false);
 
-  const needsEntitySelection =
-    requireEntityPicker ||
-    (Boolean(workspaceEnabled) &&
-      (!workspaceSelection || workspaceSelection === "all"));
-
-  const { data: legalEntities = [] } = useVendorLegalEntityOptions(
-    open && needsEntitySelection,
+  const eligibleLegalEntities = useMemo(
+    () =>
+      (transactionLegalEntitiesData?.data ?? []).filter(
+        (entity) =>
+          entity.legalEntityId &&
+          entity.legalEntityId !== "all" &&
+          entity.status === "active",
+      ),
+    [transactionLegalEntitiesData?.data],
   );
+
+  const showEntityPicker =
+    !workspaceEnabled && eligibleLegalEntities.length > 1;
+  const requiresWorkspaceSwitch =
+    workspaceEnabled &&
+    (!workspaceSelection || workspaceSelection === "all");
 
   useEffect(() => {
     if (!open) {
@@ -71,7 +82,6 @@ export function AddVendorDialog({
       setLegalName("");
       setDebouncedEmail("");
       setSelectedEntityId("");
-      setRequireEntityPicker(false);
     }
   }, [open]);
 
@@ -140,9 +150,13 @@ export function AddVendorDialog({
 
   const effectiveLegalEntityId =
     selectedEntityId ||
-    (workspaceSelection && workspaceSelection !== "all"
-      ? workspaceSelection
-      : undefined);
+    (workspaceEnabled
+      ? workspaceSelection && workspaceSelection !== "all"
+        ? workspaceSelection
+        : undefined
+      : eligibleLegalEntities.length === 1
+        ? eligibleLegalEntities[0].legalEntityId
+        : undefined);
 
   const handleContinueInvite = async () => {
     if (!isValidEmail) return;
@@ -152,7 +166,14 @@ export function AddVendorDialog({
       return;
     }
 
-    if (needsEntitySelection && !effectiveLegalEntityId) {
+    if (requiresWorkspaceSwitch) {
+      toast.error(
+        "Switch to an active legal entity workspace before inviting a vendor.",
+      );
+      return;
+    }
+
+    if (showEntityPicker && !effectiveLegalEntityId) {
       toast.error("Select the legal entity inviting this vendor.");
       return;
     }
@@ -180,8 +201,11 @@ export function AddVendorDialog({
       onClose();
     } catch (err) {
       if (isLegalEntitySelectionRequiredError(err)) {
-        setRequireEntityPicker(true);
-        toast.info("Select the legal entity that is inviting this vendor.");
+        toast.error(
+          requiresWorkspaceSwitch
+            ? "Switch to an active legal entity workspace before inviting a vendor."
+            : "No eligible legal entity is available for your account to invite this vendor.",
+        );
         return;
       }
       logger.error("Failed to send vendor invitation:", err);
@@ -295,7 +319,14 @@ export function AddVendorDialog({
                 />
               </div>
 
-              {needsEntitySelection && (
+              {requiresWorkspaceSwitch && (
+                <p className="rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+                  Switch to a single active legal entity in the workspace
+                  switcher to invite a vendor.
+                </p>
+              )}
+
+              {showEntityPicker && (
                 <div className="space-y-1.5">
                   <label className="text-[13px] font-medium text-[#0b100e] block">
                     Inviting Legal Entity
@@ -308,7 +339,7 @@ export function AddVendorDialog({
                       <SelectValue placeholder="Select legal entity..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {legalEntities.map((entity) => (
+                      {eligibleLegalEntities.map((entity) => (
                         <SelectItem
                           key={entity.legalEntityId}
                           value={entity.legalEntityId}
@@ -351,9 +382,10 @@ export function AddVendorDialog({
                   !isValidEmail ||
                   inviteMutation.isPending ||
                   isLookingUp ||
+                  entitiesLoading ||
                   (lookupCompletedNoMatch &&
-                    needsEntitySelection &&
-                    !effectiveLegalEntityId)
+                    (requiresWorkspaceSwitch ||
+                      (showEntityPicker && !effectiveLegalEntityId)))
                 }
                 className="h-10 px-6 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] disabled:bg-[#38d5bc]/50 disabled:cursor-not-allowed text-white text-[13px] font-semibold transition-colors shadow-sm flex items-center gap-2 cursor-pointer"
               >
