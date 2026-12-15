@@ -1,3 +1,4 @@
+import { buildUpstreamUrl } from "./bff-target";
 import {
   BFF_ACCESS_COOKIE_NAME,
   sealBffSession,
@@ -27,81 +28,7 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   "set-cookie",
 ]);
 
-/**
- * Resolves the upstream backend API URL from server environment and validates path segments
- * to prevent SSRF or path traversal.
- */
-export function buildUpstreamUrl(
-  pathSegments: string[],
-  search: string = "",
-  configuredBaseUrl?: string,
-): URL {
-  const rawBase = (
-    configuredBaseUrl ??
-    process.env.API_BASE_URL ??
-    process.env.NEXT_PUBLIC_API_BASE_URL ??
-    ""
-  ).trim();
-
-  if (!rawBase) {
-    throw new Error("Backend API base URL is not configured");
-  }
-
-  const baseUrl = new URL(rawBase);
-  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(
-    baseUrl.hostname.toLowerCase(),
-  );
-  if (
-    baseUrl.protocol !== "https:" &&
-    !(baseUrl.protocol === "http:" && isLoopback)
-  ) {
-    throw new Error("Upstream API base URL must use HTTPS");
-  }
-
-  const sanitizedSegments: string[] = [];
-  for (const segment of pathSegments) {
-    if (!segment) continue;
-
-    let decoded = segment;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      throw new Error("Malformed path segment");
-    }
-
-    if (
-      segment === "." ||
-      segment === ".." ||
-      decoded === "." ||
-      decoded === ".." ||
-      decoded.includes("/") ||
-      decoded.includes("\\") ||
-      decoded.includes("\0") ||
-      decoded.includes("..") ||
-      /[\r\n]/.test(decoded)
-    ) {
-      throw new Error("Unsafe path segment");
-    }
-
-    sanitizedSegments.push(encodeURIComponent(decoded));
-  }
-
-  const basePath = baseUrl.pathname.replace(/\/+$/, "");
-  const joinedPath = sanitizedSegments.length
-    ? `${basePath}/${sanitizedSegments.join("/")}`
-    : basePath || "/";
-
-  const upstream = new URL(joinedPath, baseUrl.origin);
-  if (upstream.origin !== baseUrl.origin) {
-    throw new Error("Upstream origin mismatch");
-  }
-
-  if (search) {
-    upstream.search = search.startsWith("?") ? search : `?${search}`;
-  }
-
-  return upstream;
-}
+export { buildUpstreamUrl } from "./bff-target";
 
 /**
  * Validates same-origin CSRF invariants for cookie-authenticated mutations.
@@ -147,10 +74,7 @@ export function isTrustedSameOriginRequest(
   if (origin) {
     try {
       const originUrl = new URL(origin);
-      if (
-        originUrl.protocol !== "http:" &&
-        originUrl.protocol !== "https:"
-      ) {
+      if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") {
         return false;
       }
       return allowedHosts.has(originUrl.host.toLowerCase());
@@ -269,7 +193,11 @@ export function stripAccessTokenFromPayload(payload: unknown): {
 
   for (const container of [nestedDataObj, dataObj, clone]) {
     if (!container) continue;
-    if (!accessToken && typeof container.accessToken === "string" && container.accessToken) {
+    if (
+      !accessToken &&
+      typeof container.accessToken === "string" &&
+      container.accessToken
+    ) {
       accessToken = container.accessToken;
     }
     if (
@@ -302,7 +230,9 @@ export function stripAccessTokenFromPayload(payload: unknown): {
   return { sanitized: clone, accessToken, expiresInMs };
 }
 
-function buildUpstreamCookieHeader(rawCookieHeader: string | null): string | null {
+function buildUpstreamCookieHeader(
+  rawCookieHeader: string | null,
+): string | null {
   if (!rawCookieHeader) return null;
 
   const filtered = rawCookieHeader
@@ -331,7 +261,10 @@ function getSetCookiesFromHeaders(headers: Headers): string[] {
   return single ? [single] : [];
 }
 
-function parseCookieValue(cookieHeader: string | null, name: string): string | null {
+function parseCookieValue(
+  cookieHeader: string | null,
+  name: string,
+): string | null {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(";")) {
     const trimmed = part.trim();
@@ -383,7 +316,9 @@ export async function handleBffProxyRequest(
   request: BffProxyRequestLike,
   pathSegments: string[],
 ): Promise<Response> {
-  if (!isTrustedSameOriginRequest(request.method, request.headers, request.url)) {
+  if (
+    !isTrustedSameOriginRequest(request.method, request.headers, request.url)
+  ) {
     return Response.json(
       { message: "Cross-origin state-changing request rejected" },
       { status: 403 },
@@ -416,6 +351,7 @@ export async function handleBffProxyRequest(
     "content-type",
     "x-villeto-legal-entity",
     "x-request-id",
+    "idempotency-key",
     "cache-control",
     "if-none-match",
     "if-modified-since",
@@ -468,7 +404,10 @@ export async function handleBffProxyRequest(
   );
 
   if (isLogout) {
-    responseHeaders.append("set-cookie", serializeClearAccessSessionCookie(isHttps));
+    responseHeaders.append(
+      "set-cookie",
+      serializeClearAccessSessionCookie(isHttps),
+    );
     responseHeaders.append("set-cookie", buildClearAuthMarkerCookie(isHttps));
     return new Response(upstreamResponse.body, {
       status: upstreamResponse.status,
