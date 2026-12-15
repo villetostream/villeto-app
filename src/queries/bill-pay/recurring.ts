@@ -16,6 +16,7 @@ export type OccurrenceState =
   | "upcoming"
   | "due"
   | "overdue"
+  | "generated"
   | "matched"
   | "skipped";
 
@@ -60,6 +61,8 @@ export interface RecurringOccurrence {
   status: OccurrenceState;
   skipReason: string | null;
   vendorInvoiceId: string | null;
+  internalBillId: string | null;
+  internalBillBlockReason?: string | null;
   linkedInvoice: {
     vendorInvoiceId: string;
     invoiceNumber: string;
@@ -88,6 +91,7 @@ export interface RecurringCandidate {
 export interface RecurringInput {
   legalEntityId: string;
   vendorId: string;
+  billingMode: "invoice_driven" | "schedule_generated";
   billingReference?: string | null;
   purchaseOrderId?: string | null;
   description: string;

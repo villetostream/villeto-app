@@ -13,7 +13,7 @@ export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
       <div>
         <h2 className="font-bold">Schedule and supplier</h2>
         <p className="mt-1 text-sm text-[#68726d]">
-          Track invoices expected under an approved recurring agreement.
+          Choose whether each period expects a supplier invoice or generates an internal bill.
         </p>
       </div>
       {s.entity.entities.isError && (
@@ -53,6 +53,21 @@ export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
         </p>
       )}
       <div className="grid gap-4 rounded-xl border p-4 sm:grid-cols-2">
+        <label className="text-sm font-semibold sm:col-span-2">
+          Billing mode
+          <select
+            className={input}
+            value={s.billingMode}
+            onChange={(e) =>
+              s.setBillingMode(
+                e.target.value as "invoice_driven" | "schedule_generated",
+              )
+            }
+          >
+            <option value="invoice_driven">Expect supplier invoices</option>
+            <option value="schedule_generated">Generate internal bills</option>
+          </select>
+        </label>
         <label className="text-sm font-semibold sm:col-span-2">
           Schedule name
           <input
@@ -95,8 +110,9 @@ export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
             placeholder="Supplier account or billing reference"
           />
           <span className="mt-1 block text-xs font-normal text-[#68726d]">
-            Approval confirms this reference. Finance verifies it on each
-            invoice before automatic linking.
+            {s.billingMode === "schedule_generated"
+              ? "Approval confirms this reference. Finance uses it to identify later supplier invoices for manual disposition."
+              : "Approval confirms this reference. Finance verifies it on each invoice before automatic linking."}
           </span>
         </label>
       </div>
