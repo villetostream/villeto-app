@@ -3,6 +3,12 @@ import type { RecurringSetupState } from "./use-recurring-setup";
 export function ReviewStep({ state: s }: { state: RecurringSetupState }) {
   const items = [
     ["Schedule", s.description],
+    [
+      "Billing mode",
+      s.billingMode === "schedule_generated"
+        ? "Generate internal bills"
+        : "Expect supplier invoices",
+    ],
     ["Legal entity", s.entity.entity?.legalName || s.selectedEntityId],
     [
       "Supplier",
@@ -19,7 +25,9 @@ export function ReviewStep({ state: s }: { state: RecurringSetupState }) {
         ? `${s.entity.entity?.baseCurrency || s.profile?.currency || ""} ${s.expectedAmount}`
         : "Variable",
     ],
-    ["Tolerance", s.variancePercent ? `${s.variancePercent}%` : "Exact amount"],
+    ...(s.billingMode === "invoice_driven"
+      ? [["Tolerance", s.variancePercent ? `${s.variancePercent}%` : "Exact amount"]]
+      : []),
     [
       "Authorization",
       s.purchaseOrderId ? "Issued purchase order" : "Standalone agreement",
@@ -39,8 +47,9 @@ export function ReviewStep({ state: s }: { state: RecurringSetupState }) {
         ))}
       </dl>
       <p className="rounded-xl bg-[#f0faf8] p-4 text-sm">
-        Save the draft, then submit it for agreement approval. Received invoices
-        remain in Standard Bills for review, approval, and payment.
+        {s.billingMode === "schedule_generated"
+          ? "Save the draft, then submit it for agreement approval. Each generated internal bill requires its own coding, submission, and approval. Supplier invoices remain in Standard Bills."
+          : "Save the draft, then submit it for agreement approval. Received invoices remain in Standard Bills for review, approval, and payment."}
       </p>
     </section>
   );

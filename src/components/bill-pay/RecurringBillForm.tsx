@@ -34,6 +34,7 @@ export function RecurringBillForm({
     setStep,
     pending,
     isStep1Complete,
+    isStep2Complete,
     canAccessStep,
     handleNextStep,
     submit,
@@ -155,7 +156,10 @@ export function RecurringBillForm({
                 key="next-step"
                 type="button"
                 onClick={handleNextStep}
-                disabled={step === 1 && (!isStep1Complete || vendors.isError)}
+                disabled={
+                  (step === 1 && (!isStep1Complete || vendors.isError)) ||
+                  (step === 2 && !isStep2Complete)
+                }
                 className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Next: {step === 1 ? "Amount rules" : "Review"}
@@ -165,7 +169,9 @@ export function RecurringBillForm({
               <Button
                 key="save-draft"
                 type="submit"
-                disabled={pending || !isStep1Complete || vendors.isError}
+                disabled={
+                  pending || !isStep1Complete || !isStep2Complete || vendors.isError
+                }
                 className="h-10 min-w-44 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {pending ? (

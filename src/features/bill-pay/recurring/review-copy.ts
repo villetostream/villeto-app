@@ -1,3 +1,5 @@
+import type { ReviewDetail } from './types';
+
 const reasons: Record<string, string> = {
   verified_reference_missing: "No verified recurring reference",
   linked_invoice_evidence_changed: "Linked invoice evidence changed",
@@ -24,9 +26,20 @@ const reasons: Record<string, string> = {
   same_vendor_and_entity: "Same supplier and legal entity",
   verified_recurring_reference: "Verified recurring billing reference",
   amount_within_rule: "Amount within the approved tolerance",
+  supplier_invoice_after_internal_bill:
+    "A generated internal bill already claims this service cycle",
 };
 export const reasonLabel = (reason: string) =>
   reasons[reason] || reason.replaceAll("_", " ");
+export const hasActiveInternalBillHold = (
+  review?: Pick<ReviewDetail, 'reasonCodes' | 'internalBills'>,
+) =>
+  Boolean(
+    review?.reasonCodes.includes('supplier_invoice_after_internal_bill') &&
+      review.internalBills.some((bill) =>
+        ['draft', 'pending_approval', 'approved'].includes(bill.status),
+      ),
+  );
 export function validateRecurringEvidence(
   reference: string,
   start: string,

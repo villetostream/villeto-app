@@ -19,9 +19,11 @@ import { reasonLabel } from "./review-copy";
 export function OccurrenceReview({
   occurrence,
   canReview,
+  billingMode,
 }: {
   occurrence: RecurringOccurrence;
   canReview: boolean;
+  billingMode: "invoice_driven" | "schedule_generated";
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -29,7 +31,7 @@ export function OccurrenceReview({
 
   const candidatesQuery = useRecurringCandidates(
     occurrence.recurringBillOccurrenceId,
-    open && occurrence.status !== "matched" && occurrence.status !== "skipped",
+    open && billingMode === "invoice_driven" && occurrence.status !== "matched" && occurrence.status !== "skipped",
   );
   const match = useMatchRecurring();
   const dismiss = useDismissRecurringMatch();
@@ -65,7 +67,7 @@ export function OccurrenceReview({
             <StatusBadge status={occurrence.status} />
           </div>
           <p className="text-xs text-[#68726d]">
-            Expected invoice date:{" "}
+            {billingMode === "schedule_generated" ? "Bill due date:" : "Expected invoice date:"}{" "}
             <span className="font-medium text-gray-800">
               {formatDate(occurrence.expectedDate)}
             </span>
@@ -73,7 +75,18 @@ export function OccurrenceReview({
         </div>
 
         <div>
-          {occurrence.vendorInvoiceId ? (
+          {occurrence.internalBillId ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                router.push(`/bill-pay/internal-bills/${occurrence.internalBillId}`)
+              }
+              className="rounded-xl border-[#087f70]/30 text-[#087f70] text-xs font-semibold h-9 px-3"
+            >
+              View generated bill
+            </Button>
+          ) : occurrence.vendorInvoiceId ? (
             <Button
               type="button"
               variant="outline"
@@ -88,6 +101,10 @@ export function OccurrenceReview({
           ) : occurrence.status === "skipped" ? (
             <span className="text-xs text-gray-500 italic bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-100">
               Skipped: {occurrence.skipReason || "No invoice expected"}
+            </span>
+          ) : billingMode === "schedule_generated" ? (
+            <span className="text-xs text-amber-800">
+              {occurrence.internalBillBlockReason || "Awaiting due-bill generation"}
             </span>
           ) : (
             <Button

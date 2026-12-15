@@ -36,6 +36,9 @@ export function useRecurringSetupState({
     selectedEntityId = entity.id;
   const vendors = useEligibleInvoiceVendors(selectedEntityId);
   const [vendorId, setVendorId] = useState(profile?.vendorId || "");
+  const [billingMode, setBillingMode] = useState<
+    "invoice_driven" | "schedule_generated"
+  >(profile?.billingMode || "invoice_driven");
   const [poRequired, setPoRequired] = useState(
     Boolean(profile?.purchaseOrderId),
   );
@@ -79,17 +82,23 @@ export function useRecurringSetupState({
       firstDate &&
       (!poRequired || purchaseOrderId),
   );
-  const canAccessStep = (target: number) => target === 1 || isStep1Complete;
+  const isStep2Complete = billingMode !== "schedule_generated" || Boolean(expectedAmount);
+  const canAccessStep = (target: number) =>
+    target === 1 || (isStep1Complete && (target === 2 || isStep2Complete));
   const handleNextStep = () => {
     if (!isStep1Complete)
       return toast.error(
         "Choose the supplier, schedule name, and first billing date.",
       );
+    if (step === 2 && !isStep2Complete)
+      return toast.error("Enter the amount for each generated internal bill.");
     setStep((s) => (s === 1 ? 2 : 3));
   };
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!isStep1Complete || pending) return;
+    if (!isStep2Complete)
+      return toast.error("Enter the amount for each generated internal bill.");
     if (endDate && endDate < firstDate)
       return toast.error(
         "End date must be on or after the first billing date.",
@@ -101,6 +110,7 @@ export function useRecurringSetupState({
     const input = {
       legalEntityId: selectedEntityId,
       vendorId,
+      billingMode,
       description: description.trim(),
       billingReference: billingReference.trim() || null,
       purchaseOrderId: purchaseOrderId || null,
@@ -108,7 +118,10 @@ export function useRecurringSetupState({
       firstExpectedInvoiceDate: firstDate,
       endDate: endDate || null,
       expectedAmount: expectedAmount || null,
-      variancePercent: variancePercent === "" ? null : Number(variancePercent),
+      variancePercent:
+        billingMode === "schedule_generated" || variancePercent === ""
+          ? null
+          : Number(variancePercent),
     };
     try {
       const saved = profile
@@ -136,6 +149,8 @@ export function useRecurringSetupState({
     vendors,
     vendorId,
     setVendorId,
+    billingMode,
+    setBillingMode,
     purchaseOrderId,
     setPurchaseOrderId,
     poRequired,
@@ -158,6 +173,7 @@ export function useRecurringSetupState({
     setStep,
     pending,
     isStep1Complete,
+    isStep2Complete,
     canAccessStep,
     handleNextStep,
     submit,

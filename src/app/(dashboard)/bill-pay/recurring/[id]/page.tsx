@@ -82,6 +82,7 @@ function RecurringBillDetailsPage() {
 
   const value = profileQuery.data;
   const history = value.occurrences;
+  const generatedMode = value.billingMode === "schedule_generated";
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
@@ -193,7 +194,7 @@ function RecurringBillDetailsPage() {
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                  Next Expected Invoice
+                  {generatedMode ? "Scheduled bill date" : "Next expected invoice"}
                 </p>
                 <p className="mt-1 font-semibold text-xs text-gray-900">
                   {formatDate(value.nextExpectedDate)}
@@ -201,12 +202,14 @@ function RecurringBillDetailsPage() {
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                  Amount Tolerance
+                  {generatedMode ? "Bill source" : "Amount tolerance"}
                 </p>
                 <p className="mt-1 font-semibold text-xs text-gray-900">
-                  {value.variancePercent
-                    ? `±${value.variancePercent}%`
-                    : "Exact amount required"}
+                  {generatedMode
+                    ? "Schedule-generated internal bill"
+                    : value.variancePercent
+                      ? `±${value.variancePercent}%`
+                      : "Exact amount required"}
                 </p>
               </div>
               <div>
@@ -225,10 +228,12 @@ function RecurringBillDetailsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-[#10231d]">
-                  Expected Invoice Periods
+                  {generatedMode ? "Billing periods" : "Expected invoice periods"}
                 </h2>
                 <p className="text-xs text-[#68726d]">
-                  Each billing period generated for this recurring schedule.
+                  {generatedMode
+                    ? "A draft internal bill is generated for each due period."
+                    : "Each billing period generated for this recurring schedule."}
                 </p>
               </div>
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700">
@@ -239,7 +244,7 @@ function RecurringBillDetailsPage() {
 
             {history.data.length === 0 ? (
               <div className="bg-white rounded-2xl border border-black/[0.06] p-8 text-center text-xs text-gray-500 shadow-sm">
-                No expected invoice periods generated yet.
+                No billing periods generated yet.
               </div>
             ) : (
               <div className="space-y-3">
@@ -248,6 +253,7 @@ function RecurringBillDetailsPage() {
                     key={occurrence.recurringBillOccurrenceId}
                     occurrence={occurrence}
                     canReview={canReview}
+                    billingMode={value.billingMode || "invoice_driven"}
                   />
                 ))}
               </div>
@@ -315,7 +321,7 @@ function RecurringBillDetailsPage() {
                 </div>
                 <div>
                   <p className="font-semibold text-xs text-white">
-                    Next Invoice
+                    {generatedMode ? "Scheduled bill cycle" : "Next invoice"}
                   </p>
                   <p className="text-[11px] text-gray-300">
                     Due {formatDate(value.nextExpectedDate)}
@@ -330,10 +336,12 @@ function RecurringBillDetailsPage() {
                 </div>
                 <div>
                   <p className="font-semibold text-xs text-white/70">
-                    Bill Matching
+                    {generatedMode ? "Bill review" : "Bill matching"}
                   </p>
                   <p className="text-[11px] text-gray-400">
-                    Received invoices held for review before release
+                    {generatedMode
+                      ? "Finance coding and separate bill approval"
+                      : "Received invoices held for review before release"}
                   </p>
                 </div>
               </div>
@@ -346,18 +354,19 @@ function RecurringBillDetailsPage() {
               Workflow Rules
             </h4>
             <div className="text-xs text-[#68726d] space-y-2">
-              <p>
-                • Automatic association requires a verified reference and
-                complete matching evidence.
-              </p>
-              <p>
-                • Amount tolerances flag unexpected price increases without
-                releasing payments automatically.
-              </p>
-              <p>
-                • All invoices stay in Standard Bills for review, approval, and
-                payment.
-              </p>
+              {generatedMode ? (
+                <>
+                  <p>• Each generated bill needs Finance coding and its own approval.</p>
+                  <p>• PO-backed bills need a distinct confirmed service receipt per cycle.</p>
+                  <p>• Later supplier invoices require Finance disposition. Payment initiation remains manual.</p>
+                </>
+              ) : (
+                <>
+                  <p>• Automatic association requires a verified reference and complete matching evidence.</p>
+                  <p>• Amount tolerances flag unexpected price increases without releasing payments automatically.</p>
+                  <p>• All invoices stay in Standard Bills for review, approval, and payment.</p>
+                </>
+              )}
             </div>
           </div>
         </div>
