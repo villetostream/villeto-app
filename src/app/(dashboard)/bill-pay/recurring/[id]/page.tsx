@@ -89,11 +89,14 @@ function RecurringBillDetailsPage() {
       {/* Header bar */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold text-[#10231d]">
               {value.vendorName || "Vendor Schedule"}
             </h1>
             <StatusBadge status={value.status} />
+            <span className="rounded-full border border-black/[0.08] bg-gray-100 px-2.5 py-0.5 text-[11px] font-bold text-[#52605b]">
+              v{value.version}
+            </span>
           </div>
           <p className="mt-1 text-xs text-[#68726d]">
             {value.description} · ID: {value.recurringBillId.slice(0, 8)}
@@ -127,6 +130,47 @@ function RecurringBillDetailsPage() {
             </Button>
           </div>
         )}
+      </div>
+
+      {/* 3 Separate Governance Controls (Agreement ≠ Bill ≠ Payment) */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="flex items-start gap-2.5 rounded-xl border border-black/[0.06] bg-white p-3.5 shadow-2xs">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-bold text-[#087f70]">
+            1
+          </div>
+          <div className="text-xs">
+            <p className="font-bold text-[#10231d]">Agreement Approval</p>
+            <p className="mt-0.5 text-[11px] text-[#68726d]">
+              {value.status === "active"
+                ? `Active (v${value.version}) · Governs schedule & terms`
+                : `Status: ${value.status.replace(/_/g, " ")} (v${value.version})`}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-2.5 rounded-xl border border-black/[0.06] bg-white p-3.5 shadow-2xs">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-700">
+            2
+          </div>
+          <div className="text-xs">
+            <p className="font-bold text-[#10231d]">Bill Approval (Per Cycle)</p>
+            <p className="mt-0.5 text-[11px] text-[#68726d]">
+              {generatedMode
+                ? "Finance coding & separate approval per internal bill"
+                : "Standard Bill review & approval per matched invoice"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-2.5 rounded-xl border border-black/[0.06] bg-white p-3.5 shadow-2xs">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-violet-50 text-[11px] font-bold text-violet-700">
+            3
+          </div>
+          <div className="text-xs">
+            <p className="font-bold text-[#10231d]">Payment Authorization</p>
+            <p className="mt-0.5 text-[11px] text-[#68726d]">
+              Maker-checker payment request &amp; bank reconciliation
+            </p>
+          </div>
+        </div>
       </div>
 
       <AgreementGovernance

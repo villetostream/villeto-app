@@ -951,11 +951,16 @@ function syncDownstreamForActiveAgreement(
   }
 
   const bpStore = useBillPayDemoStore.getState();
-  const scheduleId = `rec_agr_${agr.agreementCode.toLowerCase()}`;
-  bpStore.createRecurringSchedule({
+  const createdScheduleId = bpStore.createRecurringSchedule({
     name: `${agr.agreementName} (${agr.agreementCode})`,
     vendorId: agr.invoicingVendorId || `vnd_${Date.now().toString(36)}`,
     vendorName: agr.invoicingVendorName,
+    legalEntityId: agr.legalEntityId,
+    agreementId: agr.id,
+    agreementCode: agr.agreementCode,
+    poReference: agr.poReference || undefined,
+    commitmentSource: agr.poReference ? "purchase_order" : "contract",
+    authorizedCommitmentLimit: agr.totalCommittedExposure,
     department: agr.department,
     category: agr.items[0]?.productName || agr.agreementName,
     glAccount: agr.glAccount,
@@ -968,10 +973,11 @@ function syncDownstreamForActiveAgreement(
     paymentMethod: "bank_transfer",
     startDate: agr.firstBillingDate,
     endDate: agr.endDate,
+    initialStatus: "ACTIVE",
   });
   return {
     linkedCardSubscriptionId: null,
-    linkedRecurringScheduleId: scheduleId,
+    linkedRecurringScheduleId: createdScheduleId,
     downstreamNote: "Synced live to Bill Pay → Recurring Bills for invoice approval & bank payout.",
   };
 }
@@ -1309,6 +1315,17 @@ export const useVendorAgreementsDemoStore = create<VendorAgreementsDemoState>(
           status: "active",
           statusReason: `Amended via ${target.agreementCode} ${code} (${input.newQuantity} ${item.unitLabel})`,
         });
+      }
+
+      // Sync linked Bill Pay recurring schedule if applicable
+      if (target.linkedRecurringScheduleId) {
+        useBillPayDemoStore
+          .getState()
+          .updateRecurringScheduleSeries(
+            target.linkedRecurringScheduleId,
+            { expectedAmount: newPeriodAmount },
+            "series",
+          );
       }
 
       set((s) => ({
@@ -1707,11 +1724,16 @@ export const useVendorAgreementsDemoStore = create<VendorAgreementsDemoState>(
           });
         }
         const bpStore = useBillPayDemoStore.getState();
-        nextRecScheduleId = `rec_arr_${target.agreementCode.toLowerCase()}_${arrCode.toLowerCase()}`;
-        bpStore.createRecurringSchedule({
+        nextRecScheduleId = bpStore.createRecurringSchedule({
           name: `${target.agreementName} (${target.agreementCode} · ${arrCode})`,
           vendorId: target.invoicingVendorId || `vnd_${Date.now().toString(36)}`,
           vendorName: target.invoicingVendorName,
+          legalEntityId: target.legalEntityId,
+          agreementId: target.id,
+          agreementCode: target.agreementCode,
+          poReference: target.poReference || undefined,
+          commitmentSource: target.poReference ? "purchase_order" : "contract",
+          authorizedCommitmentLimit: target.totalCommittedExposure,
           department: target.department,
           category: target.items[0]?.productName || target.agreementName,
           glAccount: target.glAccount,
@@ -1724,6 +1746,7 @@ export const useVendorAgreementsDemoStore = create<VendorAgreementsDemoState>(
           paymentMethod: "bank_transfer",
           startDate: input.effectiveFrom,
           endDate: target.endDate,
+          initialStatus: "ACTIVE",
         });
         transitionNote =
           "Future periods now route to Bill Pay → Recurring Bills; prior card cycles remain reconciled in Card Transactions.";

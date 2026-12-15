@@ -86,6 +86,8 @@ export function DemoRecurringBillsTab({
     occurrences,
     vendors,
     createRecurringSchedule,
+    approveRecurringSchedule,
+    attachSupportingDocToOccurrence,
     toggleScheduleStatus,
     generateAndSimulateCycle,
     skipOccurrence,
@@ -160,7 +162,7 @@ export function DemoRecurringBillsTab({
   const [showAdvancedCoding, setShowAdvancedCoding] = useState(false);
   const [vendorSearchQuery, setVendorSearchQuery] = useState("");
   const [vendorComboOpen, setVendorComboOpen] = useState(false);
-  const [autoApprove, setAutoApprove] = useState(true);
+  const [autoApprove, setAutoApprove] = useState(false);
 
   const [internalSelectedScheduleId, setInternalSelectedScheduleId] = useState<string | null>(null);
 
@@ -185,6 +187,8 @@ export function DemoRecurringBillsTab({
   const [editScope, setEditScope] = useState<"series" | "this_occurrence">("series");
   const [editExpectedAmount, setEditExpectedAmount] = useState("");
   const [editTolerance, setEditTolerance] = useState("5");
+  const [editEffectiveDate, setEditEffectiveDate] = useState("2027-01-01");
+  const [editReason, setEditReason] = useState("Agreed vendor price update");
 
   function handleConfirmSkip() {
     if (!skippingOccurrence) return;
@@ -213,6 +217,9 @@ export function DemoRecurringBillsTab({
       { expectedAmount: numAmt, tolerancePercent: numTol },
       editScope,
       upcomingOcc?.id,
+      editScope === "series"
+        ? { effectiveDate: editEffectiveDate, reason: editReason }
+        : undefined,
     );
     if (res.ok) {
       toast.success(res.message);
@@ -257,10 +264,22 @@ export function DemoRecurringBillsTab({
         ? activeAgreements.find((a) => a.id === selectedAgreementId)
         : undefined;
     const nextSeq = schedules.length + 1;
-    createRecurringSchedule({
+    const createdScheduleId = createRecurringSchedule({
       name: name.trim(),
       vendorId: vendorMode === "existing" ? vendorId : `vnd_ext_${nextSeq}`,
       vendorName: vendorMode === "external" ? externalVendorName.trim() : undefined,
+      legalEntityId:
+        chosenAgr?.legalEntityId ||
+        (activeLegalEntityId !== "all" ? activeLegalEntityId : "le_ng"),
+      agreementId: chosenAgr?.id,
+      agreementCode: chosenAgr?.agreementCode,
+      poReference: chosenAgr?.poReference || undefined,
+      commitmentSource: chosenAgr
+        ? chosenAgr.poReference
+          ? "purchase_order"
+          : "contract"
+        : "standalone",
+      authorizedCommitmentLimit: chosenAgr?.totalCommittedExposure,
       department,
       category:
         optionalLineItems[0]?.description.trim() ||
@@ -276,18 +295,19 @@ export function DemoRecurringBillsTab({
       paymentMethod,
       startDate,
       endDate: neverEnds ? null : endDate,
+      initialStatus: chosenAgr ? "ACTIVE" : "PENDING_APPROVAL",
     });
     if (chosenAgr) {
       linkExternalRecordToAgreement({
         agreementId: chosenAgr.id,
         kind: "recurring_bill",
-        recordId: `rec_${chosenAgr.agreementCode.toLowerCase()}_${nextSeq}`,
+        recordId: createdScheduleId,
         label: name.trim(),
         actorName: "Finance Admin",
       });
       toast.success(`Recurring bill schedule created and linked to ${chosenAgr.agreementCode}`);
     } else {
-      toast.success("Recurring bill schedule created");
+      toast.success("Recurring agreement submitted for approval before activation");
     }
     setAgreementMode("none");
     setSelectedAgreementId("");
@@ -341,6 +361,9 @@ export function DemoRecurringBillsTab({
                 {selectedSchedule.name}
               </h2>
               <StatusBadge status={badge.status} label={badge.label} />
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 border border-gray-200">
+                v{selectedSchedule.version || 1}
+              </span>
               <span className="text-xs text-[#68726d]">
                 · {selectedSchedule.vendorName}
               </span>
@@ -360,34 +383,75 @@ export function DemoRecurringBillsTab({
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#087f70]" /> Edit Terms (Series / Cycle)
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => toggleScheduleStatus(selectedSchedule.id)}
-              className="rounded-xl border-gray-200 text-xs font-semibold h-9 px-4 gap-1.5"
-            >
-              {selectedSchedule.status === "ACTIVE" ? (
-                <>
-                  <Pause className="w-3.5 h-3.5" /> Pause Schedule
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5" /> Resume Schedule
-                </>
-              )}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                setCycleTarget(selectedSchedule);
-                setCycleAmount(String(selectedSchedule.expectedAmount));
-              }}
-              className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Generate Next Bill
-            </Button>
+            {selectedSchedule.status === "PENDING_APPROVAL" ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  const res = approveRecurringSchedule(selectedSchedule.id);
+                  if (res.ok) toast.success(res.message);
+                  else toast.error(res.message);
+                }}
+                className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" /> Approve &amp; Activate
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => toggleScheduleStatus(selectedSchedule.id)}
+                  className="rounded-xl border-gray-200 text-xs font-semibold h-9 px-4 gap-1.5"
+                >
+                  {selectedSchedule.status === "ACTIVE" ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" /> Pause Schedule
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" /> Resume Schedule
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={selectedSchedule.status !== "ACTIVE"}
+                  onClick={() => {
+                    setCycleTarget(selectedSchedule);
+                    setCycleAmount(String(selectedSchedule.expectedAmount));
+                  }}
+                  className="rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold h-9 px-4 gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Generate Next Bill
+                </Button>
+              </>
+            )}
           </div>
         </div>
+
+        {selectedSchedule.status === "PENDING_APPROVAL" && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950">
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                <strong>Pending Agreement Approval:</strong> This recurring agreement must be
+                approved before it activates, creates expected cycles, or allows bill generation.
+              </span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                const res = approveRecurringSchedule(selectedSchedule.id);
+                if (res.ok) toast.success(res.message);
+                else toast.error(res.message);
+              }}
+              className="rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold h-7 px-3"
+            >
+              Approve &amp; Activate
+            </Button>
+          </div>
+        )}
 
         {/* Contract Expiration & Auto-Renewal Policy Alert */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-xs text-emerald-950">
@@ -406,6 +470,51 @@ export function DemoRecurringBillsTab({
           >
             Manage in Vendors → Agreements &rarr;
           </Link>
+        </div>
+
+        {/* 3 Separate Governance Controls (Agreement ≠ Bill ≠ Payment) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-xl bg-white border border-black/[0.06] shadow-2xs flex items-start gap-2.5">
+            <div className="w-6 h-6 rounded-full bg-emerald-50 text-[#087f70] font-bold text-[11px] flex items-center justify-center shrink-0">
+              1
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-[#10231d]">Agreement Approval</p>
+              <p className="text-[11px] text-[#68726d] mt-0.5">
+                {selectedSchedule.status === "PENDING_APPROVAL"
+                  ? "Pending approval of commitment & schedule"
+                  : `Active (v${selectedSchedule.version || 1}) · Governs schedule only`}
+              </p>
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white border border-black/[0.06] shadow-2xs flex items-start gap-2.5">
+            <div className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 font-bold text-[11px] flex items-center justify-center shrink-0">
+              2
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-[#10231d]">Bill Approval (Per Cycle)</p>
+              <p className="text-[11px] text-[#68726d] mt-0.5">
+                {selectedSchedule.approvalMode === "each_occurrence"
+                  ? "Separate payable approval required each cycle"
+                  : `Auto-approve within ±${selectedSchedule.tolerancePercent}% tolerance`}
+              </p>
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white border border-black/[0.06] shadow-2xs flex items-start gap-2.5">
+            <div className="w-6 h-6 rounded-full bg-violet-50 text-violet-700 font-bold text-[11px] flex items-center justify-center shrink-0">
+              3
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-[#10231d]">Payment Authorization</p>
+              <p className="text-[11px] text-[#68726d] mt-0.5">
+                {selectedSchedule.settlementInitiator === "supplier"
+                  ? "Supplier collects · Reconcile-only (no transfer)"
+                  : selectedSchedule.settlementInitiator === "external"
+                  ? "Paid externally · Record evidence & reconcile"
+                  : "Company transfer · Dual-control release required"}
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* 4 Metric Summary Cards */}
@@ -503,7 +612,143 @@ export function DemoRecurringBillsTab({
                     ±{selectedSchedule.tolerancePercent}% variance threshold
                   </p>
                 </div>
+                <div>
+                  <p className="text-[#68726d]">Commitment Authority</p>
+                  <p className="font-semibold text-[#10231d] mt-1 capitalize">
+                    {selectedSchedule.commitmentSource === "purchase_order"
+                      ? `PO-Backed (${selectedSchedule.poReference || "PO Linked"})`
+                      : selectedSchedule.commitmentSource === "contract"
+                      ? `Contract-Backed (${selectedSchedule.agreementCode || "Contract"})`
+                      : "Standalone Agreement"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#68726d]">Settlement Initiator &amp; Method</p>
+                  <p className="font-semibold text-[#10231d] mt-1 capitalize">
+                    {(selectedSchedule.settlementInitiator || "company")} ·{" "}
+                    {(selectedSchedule.settlementMethod || "bank_transfer").replace(/_/g, " ")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#68726d]">Authorization Reference</p>
+                  <p className="font-semibold text-[#10231d] mt-1">
+                    {selectedSchedule.authorizationReference ||
+                      `${scheduleVendor?.verifiedBankName || "Zenith Bank PLC"} (${maskAccountNumber(scheduleVendor?.verifiedAccountNumber)})`}
+                  </p>
+                </div>
               </div>
+
+              {/* PO / Contract Commitment Consumption Bar */}
+              {selectedSchedule.authorizedCommitmentLimit != null && (
+                <div className="p-3.5 rounded-xl bg-gray-50 border border-black/[0.06] space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#10231d]">
+                      Authorized{" "}
+                      {selectedSchedule.commitmentSource === "purchase_order" ? "PO" : "Contract"}{" "}
+                      Commitment (Single Source of Truth)
+                    </span>
+                    <span className="font-bold text-[#087f70]">
+                      {formatNgn(selectedSchedule.cumulativeBilledAmount ?? 0)} /{" "}
+                      {formatNgn(selectedSchedule.authorizedCommitmentLimit)} billed
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-gray-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        (selectedSchedule.cumulativeBilledAmount ?? 0) >
+                        selectedSchedule.authorizedCommitmentLimit
+                          ? "bg-red-600"
+                          : "bg-[#087f70]"
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            ((selectedSchedule.cumulativeBilledAmount ?? 0) /
+                              Math.max(1, selectedSchedule.authorizedCommitmentLimit)) *
+                              100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#68726d]">
+                    Remaining authorized balance:{" "}
+                    <strong>
+                      {formatNgn(
+                        Math.max(
+                          0,
+                          selectedSchedule.authorizedCommitmentLimit -
+                            (selectedSchedule.cumulativeBilledAmount ?? 0),
+                        ),
+                      )}
+                    </strong>{" "}
+                    · Recurring schedule governs cadence only; commitment is not double-counted.
+                  </p>
+                </div>
+              )}
+
+              {/* Invoice-Free Accounting & Tax Rules Callout */}
+              {!selectedSchedule.invoiceRequired && (
+                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-1.5 text-xs text-amber-950">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-amber-700" />
+                    Invoice-Free Internal Payment Document — Accounting &amp; Tax Rules
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    <p>
+                      <strong>VAT Treatment:</strong>{" "}
+                      {selectedSchedule.invoiceFreeAccountingPolicy?.vatRecoverable
+                        ? "Recoverable"
+                        : "Not a supplier tax invoice (input VAT not recoverable)"}
+                    </p>
+                    <p>
+                      <strong>Withholding Tax:</strong>{" "}
+                      {selectedSchedule.invoiceFreeAccountingPolicy?.whtLabel ||
+                        "10% WHT — Rent / Service Schedule"}
+                    </p>
+                    <p>
+                      <strong>Required Evidence:</strong>{" "}
+                      {selectedSchedule.invoiceFreeAccountingPolicy?.requiredSupportingDoc ||
+                        "Signed Lease Agreement & Internal Payment Voucher"}
+                    </p>
+                    <p>
+                      <strong>Entity Policy:</strong>{" "}
+                      {selectedSchedule.invoiceFreeAccountingPolicy?.entityAllowed !== false
+                        ? "Permitted for this legal entity"
+                        : "Restricted"}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Versioned Amendments History */}
+              {selectedSchedule.versionHistory && selectedSchedule.versionHistory.length > 0 && (
+                <div className="pt-2 border-t border-gray-100 space-y-2">
+                  <p className="text-[11px] font-bold text-[#68726d] uppercase tracking-wider">
+                    Versioned Agreement History (Amendments apply to future cycles only)
+                  </p>
+                  <div className="space-y-1.5">
+                    {selectedSchedule.versionHistory.slice(0, 3).map((vh) => (
+                      <div
+                        key={vh.version}
+                        className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-3 py-2 rounded-lg bg-gray-50 border border-gray-100"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 font-bold text-[#10231d]">
+                            v{vh.version}
+                          </span>
+                          <span className="font-semibold text-[#10231d]">
+                            {formatNgn(vh.expectedAmount)} (±{vh.tolerancePercent}%)
+                          </span>
+                          <span className="text-[#68726d]">· Effective {vh.effectiveDate}</span>
+                        </div>
+                        <span className="text-[#68726d]">{vh.reason}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Generated Billing Cycles for this schedule */}
@@ -544,9 +789,17 @@ export function DemoRecurringBillsTab({
                         return (
                           <tr key={occ.id} className="hover:bg-gray-50/70">
                             <td className="py-3 px-4 font-semibold text-[#10231d]">
-                              {occ.periodLabel}
+                              <div className="flex items-center gap-1.5">
+                                <span>{occ.periodLabel}</span>
+                                <span className="px-1.5 py-0.2 rounded bg-gray-100 text-[10px] font-bold text-gray-600">
+                                  v{occ.agreementVersion || 1}
+                                </span>
+                              </div>
                               <span className="block text-[11px] font-normal text-[#68726d]">
                                 Due {occ.expectedDate}
+                                {occ.supportingDocuments && occ.supportingDocuments.length > 0
+                                  ? ` · ${occ.supportingDocuments.length} doc${occ.supportingDocuments.length > 1 ? "s" : ""}`
+                                  : ""}
                               </span>
                             </td>
                             <td className="py-3 px-4 font-medium text-gray-700">
@@ -558,9 +811,9 @@ export function DemoRecurringBillsTab({
                             <td className="py-3 px-4">
                               <span
                                 className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                                  Math.abs(vp) > 15
+                                  occ.variancePolicyOutcome === "renewed_approval"
                                     ? "bg-red-50 text-red-700"
-                                    : Math.abs(vp) > 5
+                                    : occ.variancePolicyOutcome === "finance_review"
                                     ? "bg-amber-50 text-amber-700"
                                     : "bg-emerald-50 text-emerald-700"
                                 }`}
@@ -576,19 +829,39 @@ export function DemoRecurringBillsTab({
                                 <span className="text-[11px] text-gray-500 italic">
                                   Skipped: {occ.skippedReason || "Fee waived"}
                                 </span>
-                              ) : occ.status === "UPCOMING" || occ.status === "VARIANCE_HOLD" ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setSkippingOccurrence(occ)}
-                                  className="rounded-lg text-[11px] h-7 px-2.5 border-gray-200 text-gray-700 hover:text-amber-800 hover:border-amber-300 gap-1 inline-flex"
-                                >
-                                  <SkipForward className="w-3 h-3 text-amber-600" />
-                                  <span>Skip Cycle</span>
-                                </Button>
                               ) : (
-                                <span className="text-[11px] text-gray-400">—</span>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {(occ.status === "BILL_CREATED" || occ.status === "VARIANCE_HOLD") && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        const docName = `SUPP-DOC-${Math.floor(100 + Math.random() * 899)}.pdf`;
+                                        const res = attachSupportingDocToOccurrence(occ.id, docName);
+                                        if (res.ok) toast.success(res.message);
+                                        else toast.error(res.message);
+                                      }}
+                                      className="rounded-lg text-[11px] h-7 px-2 border-gray-200 text-[#087f70] hover:bg-[#f0faf8] gap-1 inline-flex"
+                                      title="Attach additional supporting document without creating a second payable (1 occurrence → 1 bill)"
+                                    >
+                                      <FileText className="w-3 h-3" />
+                                      <span>+ Doc</span>
+                                    </Button>
+                                  )}
+                                  {(occ.status === "UPCOMING" || occ.status === "VARIANCE_HOLD") && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setSkippingOccurrence(occ)}
+                                      className="rounded-lg text-[11px] h-7 px-2.5 border-gray-200 text-gray-700 hover:text-amber-800 hover:border-amber-300 gap-1 inline-flex"
+                                    >
+                                      <SkipForward className="w-3 h-3 text-amber-600" />
+                                      <span>Skip</span>
+                                    </Button>
+                                  )}
+                                </div>
                               )}
                             </td>
                           </tr>
@@ -869,18 +1142,44 @@ export function DemoRecurringBillsTab({
               </div>
 
               {editScope === "series" && (
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-gray-700">Variance Tolerance (± %)</label>
-                  <input
-                    type="number"
-                    value={editTolerance}
-                    onChange={(e) => setEditTolerance(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs font-semibold"
-                  />
-                  <p className="text-[10px] text-[#68726d]">
-                    Deviations beyond ±{editTolerance}% will trigger a Variance Hold.
+                <>
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-gray-700">Variance Tolerance (± %)</label>
+                    <input
+                      type="number"
+                      value={editTolerance}
+                      onChange={(e) => setEditTolerance(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs font-semibold"
+                    />
+                    <p className="text-[10px] text-[#68726d]">
+                      Deviations beyond ±{editTolerance}% will trigger a Variance Hold.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Effective Date</label>
+                      <input
+                        type="date"
+                        value={editEffectiveDate}
+                        onChange={(e) => setEditEffectiveDate(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs font-semibold"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-gray-700">Amendment Reason</label>
+                      <input
+                        type="text"
+                        value={editReason}
+                        onChange={(e) => setEditReason(e.target.value)}
+                        placeholder="e.g. Annual price revision"
+                        className="w-full h-10 px-3 rounded-xl border border-gray-200 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-[#087f70] font-medium">
+                    Creates version v{(selectedSchedule.version || 1) + 1} for future unbilled cycles only; posted bills remain unchanged.
                   </p>
-                </div>
+                </>
               )}
             </div>
 
@@ -1114,9 +1413,11 @@ export function DemoRecurringBillsTab({
                         {occ.variancePercent != null && occ.variancePercent !== 0 && (
                           <span
                             className={`ml-1.5 text-[11px] font-bold ${
-                              Math.abs(occ.variancePercent) > 15
+                              occ.variancePolicyOutcome === "renewed_approval"
                                 ? "text-red-600"
-                                : "text-amber-700"
+                                : occ.variancePolicyOutcome === "finance_review"
+                                ? "text-amber-700"
+                                : "text-emerald-700"
                             }`}
                           >
                             ({occ.variancePercent > 0 ? "+" : ""}
