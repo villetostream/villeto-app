@@ -23,8 +23,11 @@ summary.
 
 On 15 December, the signed-in buyer created and submitted a NGN 1 request
 against an approved synthetic internal bill. The maker's authorization attempt
-was denied as expected. A second signed-in employee could view the request but
-lacked payment authorization permission, so checker approval and the downstream
-external-recording/reconciliation flow remain unverified. Production API still
-lacked the Phase 3 internal-bill route during the last verified check, so this
-buyer source must not be treated as a released payment flow.
+was denied as expected. After a user-approved, single-permission test role was
+assigned to a separate employee, checker authorization succeeded. External
+recording and reconciliation remain unverified. An attempt from the original
+maker tab received a permission denial after the checker signed in on another
+Chrome tab; the effective caller identity needs a fresh sign-in check.
+Production API still lacked the Phase 3 internal-bill route during the last
+verified check, so this buyer source must not be treated as a released payment
+flow.
