@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { isAxiosError } from "axios";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+import { useRecurringReview } from "@/features/bill-pay/recurring/queries";
+import { hasActiveInternalBillHold } from "@/features/bill-pay/recurring/review-copy";
 import { InvoiceRejectDialog } from "./InvoiceRejectDialog";
 import {
   useBillPayInvoiceReviewAction,
@@ -21,10 +24,17 @@ export function BillPayInvoiceReviewActions({
 }) {
   const policies = useAuthorizationPolicies();
   const review = useBillPayInvoiceReviewAction();
+  const recurring = useRecurringReview(invoiceId);
+  const activeInternalBillHold = hasActiveInternalBillHold(recurring.data);
+  const recurringCheckUnavailable =
+    recurring.isPending ||
+    (recurring.isError &&
+      !(isAxiosError(recurring.error) && recurring.error.response?.status === 404));
+  const approvalBlocked = activeInternalBillHold || recurringCheckUnavailable;
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
 
   const runAction = async (action: InvoiceReviewAction, reason?: string) => {
-    if (review.isPending) return;
+    if (review.isPending || (action === "approve" && approvalBlocked)) return;
     try {
       await review.mutateAsync({ invoiceId, action, reason });
       setDecision(null);
@@ -55,7 +65,8 @@ export function BillPayInvoiceReviewActions({
             </Button>
             <Button
               type="button"
-              disabled={review.isPending}
+              disabled={review.isPending || approvalBlocked}
+              title={activeInternalBillHold ? "Resolve the active internal bill first" : recurringCheckUnavailable ? "Checking recurring invoice review" : undefined}
               onClick={() => setDecision("approve")}
             >
               Approve invoice
@@ -63,7 +74,7 @@ export function BillPayInvoiceReviewActions({
           </>
         )}
       <ConfirmDialog
-        open={decision === "approve"}
+        open={decision === "approve" && !approvalBlocked}
         onOpenChange={(open) => {
           if (!open && !review.isPending) setDecision(null);
         }}

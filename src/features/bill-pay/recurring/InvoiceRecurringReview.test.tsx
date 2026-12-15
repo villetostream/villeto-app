@@ -54,7 +54,7 @@ vi.mock("./queries", () => ({
   }),
 }));
 import { InvoiceRecurringReview } from "./InvoiceRecurringReview";
-import { validateRecurringEvidence } from "./review-copy";
+import { hasActiveInternalBillHold, validateRecurringEvidence } from "./review-copy";
 describe("invoice recurring review permission and lifecycle controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -120,5 +120,20 @@ describe("invoice recurring review permission and lifecycle controls", () => {
         "Checked invoice",
       ),
     ).toBeNull();
+  });
+  it("holds Finance decisions while the same cycle has an active internal bill", () => {
+    const review = {
+      reasonCodes: ["supplier_invoice_after_internal_bill"],
+      internalBills: [
+        { internalBillId: "bill-1", recurringBillOccurrenceId: "cycle-1", status: "draft" },
+      ],
+    };
+    expect(hasActiveInternalBillHold(review)).toBe(true);
+    expect(
+      hasActiveInternalBillHold({
+        ...review,
+        internalBills: [{ ...review.internalBills[0], status: "voided" }],
+      }),
+    ).toBe(false);
   });
 });

@@ -16,7 +16,7 @@ import {
   useResolveRecurringReview,
   useVerifyRecurringEvidence,
 } from "./queries";
-import { reasonLabel, validateRecurringEvidence } from "./review-copy";
+import { hasActiveInternalBillHold, reasonLabel, validateRecurringEvidence } from "./review-copy";
 import type { ReviewDetail } from "./types";
 export function InvoiceRecurringReview({
   invoiceId,
@@ -273,6 +273,7 @@ function EvidenceForm({
 function ResolutionForm({ value }: { value: ReviewDetail }) {
   const [reason, setReason] = useState(""),
     mutation = useResolveRecurringReview();
+  const activeInternalBillHold = hasActiveInternalBillHold(value);
   async function resolve(action: "recheck" | "dismiss") {
     try {
       await mutation.mutateAsync({
@@ -314,7 +315,7 @@ function ResolutionForm({ value }: { value: ReviewDetail }) {
         <Button
           variant="outline"
           disabled={
-            mutation.isPending || !reason.trim() || value.status === "pending"
+            mutation.isPending || !reason.trim() || value.status === "pending" || activeInternalBillHold
           }
           onClick={() => void resolve("dismiss")}
         >
