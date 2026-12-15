@@ -21,7 +21,10 @@ The bill detail API returns the 20 most recent request states and each request's
 latest payment state. The generic payment-request list remains a paginated
 summary.
 
-This source has not been run through a signed-in maker/checker/reconciler
-workflow. Production API still lacked the Phase 3 internal-bill route during
-the last verified check, so this buyer source must not be treated as a released
-payment flow.
+On 15 December, the signed-in buyer created and submitted a NGN 1 request
+against an approved synthetic internal bill. The maker's authorization attempt
+was denied as expected. A second signed-in employee could view the request but
+lacked payment authorization permission, so checker approval and the downstream
+external-recording/reconciliation flow remain unverified. Production API still
+lacked the Phase 3 internal-bill route during the last verified check, so this
+buyer source must not be treated as a released payment flow.
