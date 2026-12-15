@@ -2,18 +2,21 @@ import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
-import type { PaymentRequest, PaginatedResult } from "@/features/bill-pay/shared/types";
+import type {
+  PaymentRequest,
+  PaginatedResult,
+} from "@/features/bill-pay/shared/types";
 
 // Payment Requests
 export interface CreatePaymentRequestPayload {
   legalEntityId: string;
   fundingAccountId: string;
   beneficiaryId: string;
-  vendorSiteId: string;
+  vendorSiteId?: string;
   currency: string;
   amount: string;
   paymentMethod: string;
-  requestedExecutionDate: string;
+  requestedExecutionDate?: string;
   idempotencyKey: string;
   allocations: {
     financialObligationId: string;
