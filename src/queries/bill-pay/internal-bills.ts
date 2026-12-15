@@ -48,6 +48,13 @@ export interface InternalBillDetail extends InternalBillSummary {
   financialObligationId: string | null;
   obligationStatus: string | null;
   outstandingAmount: string | null;
+  paymentRequests: {
+    paymentRequestId: string;
+    status: string;
+    amount: string;
+    paymentId: string | null;
+    paymentStatus: string | null;
+  }[];
   rejectedAt: string | null;
   rejectedById: string | null;
   rejectionReason: string | null;
@@ -74,6 +81,44 @@ export interface AvailableServiceReceipt {
   deliveryReceiptId: string;
   receiptNumber: string;
   receivedAt: string;
+}
+
+export interface InternalBillPaymentOption {
+  fundingAccountId?: string;
+  vendorBeneficiaryId?: string;
+  vendorSiteId?: string;
+  name: string;
+  maskedIdentifier?: string;
+  code?: string;
+  currency?: string;
+}
+
+export function useInternalBillPaymentOptions(
+  id: string,
+  kind: "funding" | "beneficiary" | "site",
+  page: number,
+  enabled: boolean,
+) {
+  const axios = useAxios();
+  return useQuery({
+    queryKey: workspaceQueryKey([
+      "bill-pay",
+      "internal-bill-payment-options",
+      id,
+      kind,
+      page,
+    ]),
+    queryFn: async ({ signal }) =>
+      unwrap<PaginatedResult<InternalBillPaymentOption>>(
+        (
+          await axios.get(`/bill-pay/internal-bills/${id}/payment-options`, {
+            params: { kind, page, limit: 20 },
+            signal,
+          })
+        ).data,
+      ),
+    enabled: Boolean(id && enabled),
+  });
 }
 
 export function useInternalBills(params: {
@@ -105,16 +150,27 @@ export function useInternalBill(id: string) {
   });
 }
 
-export function useAvailableServiceReceipts(id: string, page: number, enabled: boolean) {
+export function useAvailableServiceReceipts(
+  id: string,
+  page: number,
+  enabled: boolean,
+) {
   const axios = useAxios();
   return useQuery({
-    queryKey: workspaceQueryKey(["bill-pay", "internal-bill-receipts", id, page]),
+    queryKey: workspaceQueryKey([
+      "bill-pay",
+      "internal-bill-receipts",
+      id,
+      page,
+    ]),
     queryFn: async ({ signal }) =>
       unwrap<PaginatedResult<AvailableServiceReceipt>>(
-        (await axios.get(`/bill-pay/internal-bills/${id}/service-receipts`, {
-          params: { page, limit: 20 },
-          signal,
-        })).data,
+        (
+          await axios.get(`/bill-pay/internal-bills/${id}/service-receipts`, {
+            params: { page, limit: 20 },
+            signal,
+          })
+        ).data,
       ),
     enabled: Boolean(id && enabled),
   });
@@ -130,34 +186,59 @@ export function useAttachInternalBillReceipt() {
       expectedVersion: number;
     }) =>
       unwrap<InternalBillDetail>(
-        (await axios.put(`/bill-pay/internal-bills/${input.id}/service-receipt`, {
-          serviceReceiptId: input.serviceReceiptId,
-          expectedVersion: input.expectedVersion,
-        })).data,
+        (
+          await axios.put(
+            `/bill-pay/internal-bills/${input.id}/service-receipt`,
+            {
+              serviceReceiptId: input.serviceReceiptId,
+              expectedVersion: input.expectedVersion,
+            },
+          )
+        ).data,
       ),
     onSuccess: async (bill) => {
       await Promise.all([
         client.invalidateQueries({
-          queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
+          queryKey: workspaceQueryKey([
+            "bill-pay",
+            "internal-bill",
+            bill.internalBillId,
+          ]),
         }),
         client.invalidateQueries({
-          queryKey: workspaceQueryKey(["bill-pay", "internal-bill-receipts", bill.internalBillId]),
+          queryKey: workspaceQueryKey([
+            "bill-pay",
+            "internal-bill-receipts",
+            bill.internalBillId,
+          ]),
         }),
       ]);
     },
   });
 }
 
-export function useInternalBillCodingAccounts(id: string, search: string, page: number) {
+export function useInternalBillCodingAccounts(
+  id: string,
+  search: string,
+  page: number,
+) {
   const axios = useAxios();
   return useQuery({
-    queryKey: workspaceQueryKey(["bill-pay", "internal-bill-coding-accounts", id, search, page]),
+    queryKey: workspaceQueryKey([
+      "bill-pay",
+      "internal-bill-coding-accounts",
+      id,
+      search,
+      page,
+    ]),
     queryFn: async ({ signal }) =>
       unwrap<PaginatedResult<InternalBillCodingAccount>>(
-        (await axios.get(`/bill-pay/internal-bills/${id}/coding-accounts`, {
-          params: { search: search || undefined, page, limit: 20 },
-          signal,
-        })).data,
+        (
+          await axios.get(`/bill-pay/internal-bills/${id}/coding-accounts`, {
+            params: { search: search || undefined, page, limit: 20 },
+            signal,
+          })
+        ).data,
       ),
     enabled: Boolean(id),
   });
@@ -173,14 +254,23 @@ export function useSaveInternalBillCoding() {
       expectedVersion: number;
     }) =>
       unwrap<InternalBillDetail>(
-        (await axios.put(`/bill-pay/internal-bills/${input.id}/accounting-coding`, {
-          lines: input.lines,
-          expectedVersion: input.expectedVersion,
-        })).data,
+        (
+          await axios.put(
+            `/bill-pay/internal-bills/${input.id}/accounting-coding`,
+            {
+              lines: input.lines,
+              expectedVersion: input.expectedVersion,
+            },
+          )
+        ).data,
       ),
     onSuccess: async (bill) => {
       await client.invalidateQueries({
-        queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
+        queryKey: workspaceQueryKey([
+          "bill-pay",
+          "internal-bill",
+          bill.internalBillId,
+        ]),
       });
     },
   });
@@ -197,15 +287,24 @@ export function useInternalBillDecision() {
       reason?: string;
     }) =>
       unwrap<InternalBillDetail>(
-        (await axios.post(`/bill-pay/internal-bills/${input.id}/${input.action}`, {
-          expectedVersion: input.expectedVersion,
-          ...(input.reason ? { reason: input.reason } : {}),
-        })).data,
+        (
+          await axios.post(
+            `/bill-pay/internal-bills/${input.id}/${input.action}`,
+            {
+              expectedVersion: input.expectedVersion,
+              ...(input.reason ? { reason: input.reason } : {}),
+            },
+          )
+        ).data,
       ),
     onSuccess: async (bill) => {
       await Promise.all([
         client.invalidateQueries({
-          queryKey: workspaceQueryKey(["bill-pay", "internal-bill", bill.internalBillId]),
+          queryKey: workspaceQueryKey([
+            "bill-pay",
+            "internal-bill",
+            bill.internalBillId,
+          ]),
         }),
         client.invalidateQueries({
           queryKey: workspaceQueryKey(["bill-pay", "internal-bills"]),

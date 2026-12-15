@@ -11,7 +11,7 @@ export interface Beneficiary {
   name: string;
   maskedIdentifier: string;
   currency: string;
-  vendor?: { displayName?: string; legalName?: string };
+  vendor?: { vendorId?: string; displayName?: string; legalName?: string };
 }
 export interface Allocation {
   paymentRequestAllocationId: string;
@@ -19,6 +19,8 @@ export interface Allocation {
   financialObligation: {
     financialObligationId: string;
     outstandingAmount: string;
+    sourceType?: string;
+    sourceId?: string;
   };
 }
 export interface PaymentRequest {
@@ -26,11 +28,13 @@ export interface PaymentRequest {
   amount: string;
   currency: string;
   status: string;
+  legalEntity?: { legalEntityId: string; legalName?: string };
   fundingAccountId: string;
   destinationAccountId: string;
-  createdBy?: { firstName: string; lastName: string };
+  createdBy?: { userId?: string; firstName: string; lastName: string };
   vendor?: { displayName?: string; legalName?: string };
   allocations: Allocation[];
+  payments?: Payment[];
   vendorBeneficiary?: {
     vendorBeneficiaryId?: string;
     name?: string;
@@ -56,6 +60,8 @@ export interface BankTransaction {
   currency: string;
   reference: string;
   matchStatus: string;
+  fundingAccount?: { fundingAccountId: string; name?: string };
+  matchedPayment?: { paymentId: string } | null;
 }
 
 export interface PageMeta {
