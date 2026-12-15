@@ -12,6 +12,7 @@ import {
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { useExternalSupplierInvitation } from "../../external-payees/queries";
 import { ExternalSupplierDetailsRequest } from "../ExternalSupplierDetailsRequest";
+import { ManualBillAttachment } from "./ManualBillAttachment";
 import { BILL_TYPES } from "./bill-details";
 import type { ManualBillEditorState } from "./useManualBillEditor";
 
@@ -66,11 +67,11 @@ export function ManualBillPaymentStep({
           id="bill-payment-heading"
           className="text-[16px] font-bold text-[#10231d]"
         >
-          Payment Details &amp; Draft Summary
+          Payment Details &amp; Bill Summary
         </h2>
         <p className="mt-0.5 text-[12px] text-[#68726d]">
-          Review the settlement destination and bill summary before saving this
-          draft.
+          Review the bill and attach its invoice document, then submit for
+          review or save a draft.
         </p>
       </div>
 
@@ -210,6 +211,14 @@ export function ManualBillPaymentStep({
           Select a vendor or external supplier in Step 1 to view payment
           destination details.
         </div>
+      )}
+
+      <ManualBillAttachment
+        key={`${editor.legalEntityId}:${editor.vendorId}:${editor.externalPayee?.externalPayeeId || ""}`}
+        editor={editor}
+      />
+      {editor.submissionBlocker && (
+        <p className="text-[12px] text-[#68726d]">{editor.submissionBlocker}</p>
       )}
 
       {/* Bill Review Summary */}

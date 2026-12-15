@@ -40,9 +40,16 @@ describe("BFF sealed session cookies", () => {
 
     const parts = sealed.split(".");
     const flip = parts[3].endsWith("A") ? "B" : "A";
-    const tampered = [parts[0], parts[1], parts[2], `${parts[3].slice(0, -1)}${flip}`].join(".");
+    const tampered = [
+      parts[0],
+      parts[1],
+      parts[2],
+      `${parts[3].slice(0, -1)}${flip}`,
+    ].join(".");
     expect(unsealBffSession(tampered, now + 1000, TEST_SECRET)).toBeNull();
-    expect(unsealBffSession(sealed, now + 1000, "wrong-secret-0123456789abcdef")).toBeNull();
+    expect(
+      unsealBffSession(sealed, now + 1000, "wrong-secret-0123456789abcdef"),
+    ).toBeNull();
     expect(unsealBffSession(sealed, now + 60_001, TEST_SECRET)).toBeNull();
   });
 
@@ -127,18 +134,22 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
   });
 
   it("strips raw accessToken values from login/refresh JSON payloads", () => {
-    const { sanitized, accessToken, expiresInMs } = stripAccessTokenFromPayload({
-      status: 200,
-      data: {
-        accessToken: "secret-jwt-value",
-        accessTokenExpiresInMs: 1800000,
-        user: { userId: "u-1" },
+    const { sanitized, accessToken, expiresInMs } = stripAccessTokenFromPayload(
+      {
+        status: 200,
+        data: {
+          accessToken: "secret-jwt-value",
+          accessTokenExpiresInMs: 1800000,
+          user: { userId: "u-1" },
+        },
       },
-    });
+    );
     expect(accessToken).toBe("secret-jwt-value");
     expect(expiresInMs).toBe(1800000);
     expect(JSON.stringify(sanitized)).not.toContain("secret-jwt-value");
-    expect((sanitized as { data: { authenticated: boolean } }).data.authenticated).toBe(true);
+    expect(
+      (sanitized as { data: { authenticated: boolean } }).data.authenticated,
+    ).toBe(true);
   });
 
   it("seals login JWT into HttpOnly cookie and injects Bearer on subsequent proxy calls", async () => {
@@ -227,8 +238,46 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
     expect(upstreamCalls[1].headers.get("authorization")).toBe(
       "Bearer raw-backend-jwt",
     );
-    expect(upstreamCalls[1].headers.get("x-villeto-legal-entity")).toBe("ent-1");
+    expect(upstreamCalls[1].headers.get("x-villeto-legal-entity")).toBe(
+      "ent-1",
+    );
     expect(upstreamCalls[1].headers.get("cookie")).toBe("refresh_token=r123");
+  });
+
+  it("forwards multipart bodies, boundaries, entity scope and idempotency keys", async () => {
+    vi.stubEnv("API_BASE_URL", "http://127.0.0.1:3012");
+    const body = new Blob(["original multipart bytes"]).stream();
+    const fetchMock = vi.fn(async () => Response.json({ submitted: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await handleBffProxyRequest(
+      {
+        method: "POST",
+        url: "http://localhost:3006/api/bff/bill-pay/intakes/invoice/submit",
+        headers: new Headers({
+          host: "localhost:3006",
+          origin: "http://localhost:3006",
+          "content-type": "multipart/form-data; boundary=browser-boundary",
+          "idempotency-key": "attempt-123",
+          "x-villeto-legal-entity": "entity-1",
+        }),
+        body,
+      },
+      ["bill-pay", "intakes", "invoice", "submit"],
+    );
+    expect(response.status).toBe(200);
+    const [url, init] = (
+      fetchMock.mock.calls as unknown as [URL, RequestInit][]
+    )[0];
+    expect(url.toString()).toBe(
+      "http://127.0.0.1:3012/bill-pay/intakes/invoice/submit",
+    );
+    const headers = new Headers(init.headers);
+    expect(headers.get("content-type")).toBe(
+      "multipart/form-data; boundary=browser-boundary",
+    );
+    expect(headers.get("idempotency-key")).toBe("attempt-123");
+    expect(headers.get("x-villeto-legal-entity")).toBe("entity-1");
+    expect(init.body).toBe(body);
   });
 
   it("matches entity workspace routes cleanly through the /api/bff prefix", () => {

@@ -4,17 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useManualBillActions } from "./useManualBillActions";
 import {
   useTransactionLegalEntities,
   useWorkspaceUnsavedChanges,
 } from "@/features/entity-workspace/hooks";
-import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
-import {
-  useEligibleInvoiceVendors,
-  useSaveManualBillDraft,
-  useUpdateManualBillDraft,
-} from "./queries";
+import { useEligibleInvoiceVendors } from "./queries";
 import type {
   BillPayInvoiceDetail,
   ExternalPayeeBillSummary,
@@ -22,7 +18,6 @@ import type {
 import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useExternalPayees } from "../../external-payees/queries";
-import { prepareManualBillSave } from "./save";
 import { calculateBillDueDate, sameBillDate } from "./bill-details";
 import {
   useBillDepartments,
@@ -53,7 +48,7 @@ export function useManualBillEditor(
       ? new URLSearchParams(window.location.search).get("externalPayeeId") || ""
       : "",
   );
-  const prefillApplied = useRef(false);
+  const [prefillApplied, setPrefillApplied] = useState(false);
   const [vendorSelection, setRawVendorSelection] = useState<{
     entityId: string;
     vendorId: string;
@@ -144,11 +139,12 @@ export function useManualBillEditor(
     setRawVendorSelection(next);
   };
   const [saved, setSaved] = useState(false);
-  const submissionKey = useRef<{ signature: string; key: string } | null>(null);
+  const [attachment, setAttachment] = useState<{
+    scope: string;
+    file: File | null;
+  }>({ scope: "", file: null });
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
 
-  const saveDraft = useSaveManualBillDraft();
-  const updateDraft = useUpdateManualBillDraft();
   const financeEntities = useEligibleLegalEntities("finance");
   const {
     data: legalEntitiesData,
@@ -201,34 +197,26 @@ export function useManualBillEditor(
     { page: 1, limit: 100 },
   );
 
-  useEffect(() => {
-    if (
-      prefillApplied.current ||
-      !prefillExternalPayeeId ||
-      !legalEntityId ||
-      vendorId ||
-      externalPayee
-    ) {
-      return;
-    }
-    const match = prefillExternalPayees.data?.data.find(
-      (payee) => payee.externalPayeeId === prefillExternalPayeeId,
-    );
-    if (!match) return;
-    prefillApplied.current = true;
+  const prefillPayee = prefillExternalPayees.data?.data.find(
+    (payee) => payee.externalPayeeId === prefillExternalPayeeId,
+  );
+  if (
+    !prefillApplied &&
+    prefillExternalPayeeId &&
+    legalEntityId &&
+    !vendorId &&
+    !externalPayee &&
+    prefillPayee
+  ) {
+    // Resolve the async prefill once before committing the form to the screen.
+    setPrefillApplied(true);
     setRawVendorSelection({
       entityId: legalEntityId,
       vendorId: "",
       vendorSiteId: "",
-      externalPayee: match,
+      externalPayee: prefillPayee,
     });
-  }, [
-    prefillExternalPayeeId,
-    prefillExternalPayees.data?.data,
-    legalEntityId,
-    vendorId,
-    externalPayee,
-  ]);
+  }
 
   const selectedPo =
     poSelection?.entityId === legalEntityId &&
@@ -336,11 +324,16 @@ export function useManualBillEditor(
     dueDate: dueDate ? format(dueDate, "yyyy-MM-dd") : null,
     lineItems,
   });
+  const attachmentScope = `${legalEntityId}:${vendorId}:${externalPayee?.externalPayeeId || ""}`;
+  const invoiceFile =
+    attachment.scope === attachmentScope ? attachment.file : null;
+  const setInvoiceFile = (file: File | null) =>
+    setAttachment({ scope: attachmentScope, file });
   useWorkspaceUnsavedChanges(
     !saved &&
       (invoiceId
         ? draft?.legalEntity?.legalEntityId === legalEntityId &&
-          currentSignature !== initialSignature
+          (currentSignature !== initialSignature || Boolean(invoiceFile))
         : !!(
             billType ||
             departmentId ||
@@ -352,12 +345,13 @@ export function useManualBillEditor(
             description ||
             !sameBillDate(invoiceDate, defaultInvoiceDate) ||
             dueDateOverride ||
-            lineItems.length
+            lineItems.length ||
+            invoiceFile
           )),
   );
 
-  const handleSubmit = async () => {
-    const prepared = prepareManualBillSave({
+  const actions = useManualBillActions(
+    {
       financeEntityEligible,
       legalEntityId,
       vendorId,
@@ -379,40 +373,11 @@ export function useManualBillEditor(
       lineItems,
       invoiceId,
       draft,
-    });
-    if (!prepared.ok) {
-      toast.error(prepared.message);
-      return;
-    }
-
-    try {
-      let savedInvoiceId: string;
-      if (invoiceId) {
-        savedInvoiceId = await updateDraft.mutateAsync({
-          invoiceIntakeId: draft!.intake!.invoiceIntakeId,
-          vendorInvoiceId: invoiceId,
-          invoice: prepared.payload,
-        });
-      } else {
-        const signature =
-          legalEntityId + ":" + invoiceNumber.trim().toLowerCase();
-        if (submissionKey.current?.signature !== signature) {
-          submissionKey.current = { signature, key: crypto.randomUUID() };
-        }
-        savedInvoiceId = await saveDraft.mutateAsync({
-          legalEntityId,
-          ...prepared.payload,
-          idempotencyKey: submissionKey.current.key,
-        });
-      }
-      setSaved(true);
-      useEntityWorkspaceStore.getState().setDirty(false);
-      toast.success(invoiceId ? "Draft updated." : "Bill saved as a draft.");
-      router.push("/bill-pay/" + savedInvoiceId);
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to save bill."));
-    }
-  };
+    },
+    invoiceFile,
+    !externalPayee || externalPayee.canSubmitBill === true,
+    () => setSaved(true),
+  );
 
   useEffect(() => {
     setBackHandler(() =>
@@ -510,8 +475,10 @@ export function useManualBillEditor(
     lineSubtotal,
     addLineItem,
     updateLineItem,
-    handleSubmit,
-    isSaving: saveDraft.isPending || updateDraft.isPending || loadPo.isPending,
+    ...actions,
+    invoiceFile,
+    setInvoiceFile,
+    isSaving: actions.isSaving || loadPo.isPending,
     cancel: () =>
       router.push(invoiceId ? "/bill-pay/" + invoiceId : "/bill-pay"),
   };
