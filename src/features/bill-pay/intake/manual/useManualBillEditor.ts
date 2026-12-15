@@ -48,7 +48,7 @@ export function useManualBillEditor(
       ? new URLSearchParams(window.location.search).get("externalPayeeId") || ""
       : "",
   );
-  const prefillApplied = useRef(false);
+  const [prefillApplied, setPrefillApplied] = useState(false);
   const [vendorSelection, setRawVendorSelection] = useState<{
     entityId: string;
     vendorId: string;
@@ -197,34 +197,26 @@ export function useManualBillEditor(
     { page: 1, limit: 100 },
   );
 
-  useEffect(() => {
-    if (
-      prefillApplied.current ||
-      !prefillExternalPayeeId ||
-      !legalEntityId ||
-      vendorId ||
-      externalPayee
-    ) {
-      return;
-    }
-    const match = prefillExternalPayees.data?.data.find(
-      (payee) => payee.externalPayeeId === prefillExternalPayeeId,
-    );
-    if (!match) return;
-    prefillApplied.current = true;
+  const prefillPayee = prefillExternalPayees.data?.data.find(
+    (payee) => payee.externalPayeeId === prefillExternalPayeeId,
+  );
+  if (
+    !prefillApplied &&
+    prefillExternalPayeeId &&
+    legalEntityId &&
+    !vendorId &&
+    !externalPayee &&
+    prefillPayee
+  ) {
+    // Resolve the async prefill once before committing the form to the screen.
+    setPrefillApplied(true);
     setRawVendorSelection({
       entityId: legalEntityId,
       vendorId: "",
       vendorSiteId: "",
-      externalPayee: match,
+      externalPayee: prefillPayee,
     });
-  }, [
-    prefillExternalPayeeId,
-    prefillExternalPayees.data?.data,
-    legalEntityId,
-    vendorId,
-    externalPayee,
-  ]);
+  }
 
   const selectedPo =
     poSelection?.entityId === legalEntityId &&
