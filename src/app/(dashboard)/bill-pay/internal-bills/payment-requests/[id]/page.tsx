@@ -328,7 +328,7 @@ function InternalBillPaymentRequestPage() {
               </summary>
               <p className="mt-2">
                 Paste a bank export with
-                transactionDate,amount,currency,reference columns.
+                date,amount,currency,reference columns.
               </p>
               <textarea
                 value={bankCsv}

@@ -24,10 +24,15 @@ summary.
 On 15 December, the signed-in buyer created and submitted a NGN 1 request
 against an approved synthetic internal bill. The maker's authorization attempt
 was denied as expected. After a user-approved, single-permission test role was
-assigned to a separate employee, checker authorization succeeded. External
-recording and reconciliation remain unverified. An attempt from the original
-maker tab received a permission denial after the checker signed in on another
-Chrome tab; the effective caller identity needs a fresh sign-in check.
+assigned to a separate employee, checker authorization succeeded. An attempt
+from the original maker tab received a permission denial after the checker
+signed in on another Chrome tab. Lanre then signed in again and recorded the
+synthetic DO-NOT-PAY external payment, imported a matching test bank row, and
+reconciled it. The buyer showed a completed payment and NGN 0 outstanding;
+read-only test-ledger verification found the matched bank row and a balanced
+cash journal. No bank transfer or provider execution occurred. Authenticated
+correction and production acceptance remain unverified. The CSV helper now
+names the `date` column required by the existing API importer.
 Production API still lacked the Phase 3 internal-bill route during the last
 verified check, so this buyer source must not be treated as a released payment
 flow.
