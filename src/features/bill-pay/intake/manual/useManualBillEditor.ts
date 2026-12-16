@@ -13,6 +13,7 @@ import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 import {
   useEligibleInvoiceVendors,
   useSaveManualBillDraft,
+  useSubmitManualBill,
   useUpdateManualBillDraft,
 } from "./queries";
 import type {
@@ -22,7 +23,11 @@ import type {
 import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useExternalPayees } from "../../external-payees/queries";
-import { prepareManualBillSave } from "./save";
+import {
+  getManualBillSubmitEligibility,
+  prepareManualBillSave,
+  validateManualBillAttachment,
+} from "./save";
 import { calculateBillDueDate, sameBillDate } from "./bill-details";
 import {
   useBillDepartments,
@@ -144,11 +149,16 @@ export function useManualBillEditor(
     setRawVendorSelection(next);
   };
   const [saved, setSaved] = useState(false);
-  const submissionKey = useRef<{ signature: string; key: string } | null>(null);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const draftKey = useRef<{ signature: string; key: string } | null>(null);
+  const directSubmitKey = useRef<{ signature: string; key: string } | null>(
+    null,
+  );
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
 
   const saveDraft = useSaveManualBillDraft();
   const updateDraft = useUpdateManualBillDraft();
+  const submitBill = useSubmitManualBill();
   const financeEntities = useEligibleLegalEntities("finance");
   const {
     data: legalEntitiesData,
@@ -336,11 +346,37 @@ export function useManualBillEditor(
     dueDate: dueDate ? format(dueDate, "yyyy-MM-dd") : null,
     lineItems,
   });
+  const existingAttachment =
+    draft?.intake?.documents?.find(
+      (document) =>
+        document.documentType === "invoice" &&
+        document.malwareScanStatus === "clean",
+    ) ?? null;
+  const hasAttachment = Boolean(attachmentFile || existingAttachment);
+  const submitEligibility = getManualBillSubmitEligibility({
+    purchaseOrderId,
+    hasAttachment,
+    externalPayeeCanSubmitBill: externalPayee?.canSubmitBill,
+  });
+
+  const selectAttachmentFile = (file: File | null) => {
+    if (!file) {
+      setAttachmentFile(null);
+      return;
+    }
+    const validation = validateManualBillAttachment(file);
+    if (!validation.ok) {
+      toast.error(validation.message);
+      return;
+    }
+    setAttachmentFile(file);
+  };
+
   useWorkspaceUnsavedChanges(
     !saved &&
       (invoiceId
         ? draft?.legalEntity?.legalEntityId === legalEntityId &&
-          currentSignature !== initialSignature
+          (currentSignature !== initialSignature || Boolean(attachmentFile))
         : !!(
             billType ||
             departmentId ||
@@ -352,12 +388,13 @@ export function useManualBillEditor(
             description ||
             !sameBillDate(invoiceDate, defaultInvoiceDate) ||
             dueDateOverride ||
-            lineItems.length
+            lineItems.length ||
+            attachmentFile
           )),
   );
 
-  const handleSubmit = async () => {
-    const prepared = prepareManualBillSave({
+  const prepareBill = () =>
+    prepareManualBillSave({
       financeEntityEligible,
       legalEntityId,
       vendorId,
@@ -380,37 +417,115 @@ export function useManualBillEditor(
       invoiceId,
       draft,
     });
+
+  const handleSaveDraft = async () => {
+    const prepared = prepareBill();
     if (!prepared.ok) {
       toast.error(prepared.message);
       return;
     }
 
     try {
-      let savedInvoiceId: string;
+      let result: { vendorInvoiceId: string; attachmentFailed?: boolean };
       if (invoiceId) {
-        savedInvoiceId = await updateDraft.mutateAsync({
+        result = await updateDraft.mutateAsync({
           invoiceIntakeId: draft!.intake!.invoiceIntakeId,
           vendorInvoiceId: invoiceId,
           invoice: prepared.payload,
+          file: attachmentFile,
         });
       } else {
         const signature =
           legalEntityId + ":" + invoiceNumber.trim().toLowerCase();
-        if (submissionKey.current?.signature !== signature) {
-          submissionKey.current = { signature, key: crypto.randomUUID() };
+        if (draftKey.current?.signature !== signature) {
+          draftKey.current = { signature, key: crypto.randomUUID() };
         }
-        savedInvoiceId = await saveDraft.mutateAsync({
+        result = await saveDraft.mutateAsync({
           legalEntityId,
           ...prepared.payload,
-          idempotencyKey: submissionKey.current.key,
+          idempotencyKey: draftKey.current.key,
+          file: attachmentFile,
         });
       }
       setSaved(true);
       useEntityWorkspaceStore.getState().setDirty(false);
-      toast.success(invoiceId ? "Draft updated." : "Bill saved as a draft.");
-      router.push("/bill-pay/" + savedInvoiceId);
+      if (result.attachmentFailed) {
+        toast.warning(
+          invoiceId
+            ? "Draft updated, but the invoice attachment could not be uploaded. You can attach it from the bill page."
+            : "Bill saved as a draft, but the invoice attachment could not be uploaded. You can attach it from the bill page.",
+        );
+      } else {
+        toast.success(invoiceId ? "Draft updated." : "Bill saved as a draft.");
+      }
+      router.push("/bill-pay/" + result.vendorInvoiceId);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to save bill."));
+    }
+  };
+
+  const handleSubmitBill = async () => {
+    const prepared = prepareBill();
+    if (!prepared.ok) {
+      toast.error(prepared.message);
+      return;
+    }
+    if (!submitEligibility.canSubmit) {
+      toast.error(
+        submitEligibility.reason ||
+          "Complete all submission requirements before submitting.",
+      );
+      return;
+    }
+
+    try {
+      const invoiceIntakeId = invoiceId
+        ? draft?.intake?.invoiceIntakeId
+        : undefined;
+      let idempotencyKey: string | undefined;
+      if (!invoiceIntakeId) {
+        const signature =
+          legalEntityId + ":" + invoiceNumber.trim().toLowerCase();
+        if (directSubmitKey.current?.signature !== signature) {
+          directSubmitKey.current = { signature, key: crypto.randomUUID() };
+        }
+        idempotencyKey = directSubmitKey.current.key;
+      }
+
+      const result = await submitBill.mutateAsync({
+        legalEntityId,
+        invoiceIntakeId,
+        idempotencyKey,
+        invoice: prepared.payload,
+        file: attachmentFile,
+      });
+
+      const targetInvoiceId =
+        result.vendorInvoiceId ||
+        result.invoice?.vendorInvoiceId ||
+        invoiceId;
+
+      if (result.submitted === false) {
+        toast.error(
+          result.blockers?.[0]?.message ||
+            "Resolve the invoice blockers before submitting.",
+        );
+        if (targetInvoiceId) {
+          setSaved(true);
+          useEntityWorkspaceStore.getState().setDirty(false);
+          router.push("/bill-pay/" + targetInvoiceId);
+        }
+        return;
+      }
+
+      setSaved(true);
+      useEntityWorkspaceStore.getState().setDirty(false);
+      toast.success("Bill submitted for review.");
+      router.push(targetInvoiceId ? "/bill-pay/" + targetInvoiceId : "/bill-pay");
+    } catch (err) {
+      toast.error(
+        getApiErrorMessage(err, "Failed to submit bill for review."),
+      );
     }
   };
 
@@ -508,10 +623,22 @@ export function useManualBillEditor(
     vendorsLoadError,
     currency,
     lineSubtotal,
+    attachmentFile,
+    existingAttachment,
+    hasAttachment,
+    submitEligibility,
+    selectAttachmentFile,
     addLineItem,
     updateLineItem,
-    handleSubmit,
-    isSaving: saveDraft.isPending || updateDraft.isPending || loadPo.isPending,
+    handleSaveDraft,
+    handleSubmitBill,
+    isSavingDraft: saveDraft.isPending || updateDraft.isPending,
+    isSubmittingBill: submitBill.isPending,
+    isSaving:
+      saveDraft.isPending ||
+      updateDraft.isPending ||
+      submitBill.isPending ||
+      loadPo.isPending,
     cancel: () =>
       router.push(invoiceId ? "/bill-pay/" + invoiceId : "/bill-pay"),
   };

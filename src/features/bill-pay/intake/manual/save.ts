@@ -5,8 +5,67 @@ import type { EditableBillLineItem } from "./types";
 
 type InvoicePayload = Omit<
   ManualBillDraftInput,
-  "legalEntityId" | "idempotencyKey"
+  "legalEntityId" | "idempotencyKey" | "file"
 >;
+
+export const MANUAL_BILL_ATTACHMENT_ACCEPT =
+  ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+export const MANUAL_BILL_ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+]);
+
+export function validateManualBillAttachment(
+  file: Pick<File, "type" | "size">,
+): { ok: true } | { ok: false; message: string } {
+  if (
+    !ALLOWED_ATTACHMENT_MIME_TYPES.has(file.type) ||
+    file.size > MANUAL_BILL_ATTACHMENT_MAX_BYTES
+  ) {
+    return {
+      ok: false,
+      message: "Choose a PDF, JPG, or PNG invoice up to 15 MB.",
+    };
+  }
+  return { ok: true };
+}
+
+export interface ManualBillSubmitEligibility {
+  canSubmit: boolean;
+  requiresDocument: boolean;
+  reason?: string;
+}
+
+export function getManualBillSubmitEligibility({
+  purchaseOrderId,
+  hasAttachment,
+  externalPayeeCanSubmitBill,
+}: {
+  purchaseOrderId?: string | null;
+  hasAttachment: boolean;
+  externalPayeeCanSubmitBill?: boolean;
+}): ManualBillSubmitEligibility {
+  const requiresDocument = !Boolean(purchaseOrderId);
+  if (externalPayeeCanSubmitBill === false) {
+    return {
+      canSubmit: false,
+      requiresDocument,
+      reason:
+        "Confirm this external supplier's bank details before submitting.",
+    };
+  }
+  if (requiresDocument && !hasAttachment) {
+    return {
+      canSubmit: false,
+      requiresDocument,
+      reason:
+        "Attach an invoice document (PDF, JPG, or PNG) to submit this bill, or save it as a draft.",
+    };
+  }
+  return { canSubmit: true, requiresDocument };
+}
 
 interface ManualBillSaveInput {
   financeEntityEligible: boolean;

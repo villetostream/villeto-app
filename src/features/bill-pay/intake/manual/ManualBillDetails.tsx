@@ -1,7 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ShieldAlert } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  ArrowDown,
+  CheckCircle2,
+  FileText,
+  ShieldAlert,
+  Upload,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,13 +27,21 @@ import {
   BillProcurementBackingSection,
 } from "./BillCaptureFields";
 import { BillSupplierPicker } from "./BillSupplierPicker";
+import { MANUAL_BILL_ATTACHMENT_ACCEPT } from "./save";
 import type { ManualBillEditorState } from "./useManualBillEditor";
+
+function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function ManualBillDetails({
   editor,
 }: {
   editor: ManualBillEditorState;
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { billPay } = useAuthorizationPolicies();
   const {
     invoiceId,
@@ -52,6 +68,11 @@ export function ManualBillDetails({
     setDueDate,
     description,
     setDescription,
+    attachmentFile,
+    existingAttachment,
+    hasAttachment,
+    submitEligibility,
+    selectAttachmentFile,
   } = editor;
 
   const [poModeVendorId, setPoModeVendorId] = useState<string | null>(() =>
@@ -255,7 +276,113 @@ export function ManualBillDetails({
         </div>
       ) : (
         <>
-          {/* Section 2: Procurement Backing (Non-PO vs PO-backed) */}
+          {/* Section 2: Invoice Document */}
+          <div className="space-y-3 rounded-[12px] border border-black/[0.07] bg-white p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-[12px] font-bold uppercase tracking-wide text-[#087f70]">
+                    2. Invoice Document
+                  </p>
+                  {hasAttachment ? (
+                    <span className="rounded-full bg-[#e7f6f2] px-2.5 py-0.5 text-[10px] font-bold text-[#087f70]">
+                      Attached
+                    </span>
+                  ) : submitEligibility.requiresDocument ? (
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      Required to Submit
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-[#eef1f0] px-2.5 py-0.5 text-[10px] font-bold text-[#52605b]">
+                      Optional (PO-backed)
+                    </span>
+                  )}
+                </div>
+                <p className="text-[12px] text-[#68726d]">
+                  {submitEligibility.requiresDocument
+                    ? "Attach the invoice (PDF, JPG, or PNG up to 15 MB) to enable submission. Without it, you can only save as a draft."
+                    : "Optional for PO-backed bills. Attach a PDF, JPG, or PNG (up to 15 MB) if you have the invoice file."}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  id="manual-bill-attachment-input"
+                  type="file"
+                  accept={MANUAL_BILL_ATTACHMENT_ACCEPT}
+                  aria-label="Choose invoice document"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    event.target.value = "";
+                    if (file) selectAttachmentFile(file);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 rounded-[10px] border-black/[0.08] px-3.5 text-[12px] font-semibold text-[#10231d]"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  {attachmentFile ? "Replace File" : "Attach Invoice"}
+                </Button>
+              </div>
+            </div>
+
+            {attachmentFile ? (
+              <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[#c8ece4] bg-[#f0faf8]/70 px-3.5 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <FileText className="h-4 w-4 shrink-0 text-[#087f70]" />
+                  <div className="min-w-0">
+                    <p
+                      className="truncate text-[12px] font-semibold text-[#10231d]"
+                      title={attachmentFile.name}
+                    >
+                      {attachmentFile.name}
+                    </p>
+                    <p className="text-[11px] text-[#68726d]">
+                      {formatAttachmentSize(attachmentFile.size)} · Ready to
+                      upload
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Remove selected invoice document"
+                  onClick={() => selectAttachmentFile(null)}
+                  className="rounded-md p-1 text-[#68726d] hover:bg-black/[0.05] hover:text-[#10231d]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : existingAttachment ? (
+              <div className="flex items-center gap-2.5 rounded-[10px] border border-[#c8ece4] bg-[#f0faf8]/70 px-3.5 py-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#087f70]" />
+                <div className="min-w-0">
+                  <p
+                    className="truncate text-[12px] font-semibold text-[#10231d]"
+                    title={existingAttachment.filename}
+                  >
+                    {existingAttachment.filename}
+                  </p>
+                  <p className="text-[11px] text-[#68726d]">
+                    Already attached to this draft
+                  </p>
+                </div>
+              </div>
+            ) : submitEligibility.requiresDocument ? (
+              <div className="rounded-[10px] border border-dashed border-amber-200 bg-amber-50/60 px-3.5 py-2.5 text-[12px] text-amber-900">
+                No invoice attached yet — only <strong>Save Draft</strong> will
+                be available at the final step until you attach the invoice
+                document.
+              </div>
+            ) : null}
+          </div>
+
+          {/* Section 3: Procurement Backing (Non-PO vs PO-backed) */}
           <BillProcurementBackingSection
             editor={editor}
             isPoMode={isPoMode}
@@ -281,11 +408,11 @@ export function ManualBillDetails({
               </span>
             </div>
           ) : (
-            /* Section 3: Bill Details & Dates */
+            /* Section 4: Bill Details & Dates */
             <div className="space-y-4 rounded-[12px] border border-black/[0.07] bg-white p-4">
               <div>
                 <p className="text-[12px] font-bold uppercase tracking-wide text-[#087f70]">
-                  3. Bill Details &amp; Dates
+                  4. Bill Details &amp; Dates
                 </p>
                 <p className="mt-0.5 text-[12px] text-[#68726d]">
                   Classify the bill, set payment terms, and confirm the invoice

@@ -34,6 +34,10 @@ export function ManualBillPaymentStep({
     lineItems,
     lineSubtotal,
     currency,
+    attachmentFile,
+    existingAttachment,
+    hasAttachment,
+    submitEligibility,
   } = editor;
 
   const legalEntity = legalEntities.find(
@@ -66,11 +70,11 @@ export function ManualBillPaymentStep({
           id="bill-payment-heading"
           className="text-[16px] font-bold text-[#10231d]"
         >
-          Payment Details &amp; Draft Summary
+          Payment Details &amp; Summary
         </h2>
         <p className="mt-0.5 text-[12px] text-[#68726d]">
-          Review the settlement destination and bill summary before saving this
-          draft.
+          Review the settlement destination and bill summary before saving as
+          draft or submitting for review.
         </p>
       </div>
 
@@ -271,7 +275,25 @@ export function ManualBillPaymentStep({
               {editor.purchaseOrderId ? "PO-backed" : "Non-PO"}
             </dd>
           </div>
+          <div className="col-span-2 sm:col-span-4">
+            <dt className="text-[#68726d]">Invoice Document</dt>
+            <dd className="mt-0.5 font-semibold text-[#10231d]">
+              {attachmentFile?.name ||
+                existingAttachment?.filename ||
+                (submitEligibility.requiresDocument
+                  ? "Not attached (draft only — attach in Billing Information to submit)"
+                  : "Not attached (optional for PO-backed bills)")}
+            </dd>
+          </div>
         </dl>
+
+        {!hasAttachment && submitEligibility.requiresDocument && (
+          <p className="rounded-[8px] border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
+            Only <strong>Save Draft</strong> is available without an invoice
+            attachment. Go back to <strong>Billing Information</strong> to
+            attach the invoice if you want to submit now.
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
           <span className="text-[12px] text-[#68726d]">

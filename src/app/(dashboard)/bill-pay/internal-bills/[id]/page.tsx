@@ -58,12 +58,13 @@ function InternalBillDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68726d]">
-              Generated internal bill
+              Generated internal bill{bill.billNumber ? ` · ${bill.billNumber}` : ""}
             </p>
             <h1 className="mt-1 text-2xl font-bold text-[#10231d]">
-              {bill.description}
+              {bill.scheduleName || bill.description}
             </h1>
             <p className="mt-1 text-xs text-[#68726d]">
+              {bill.vendorName ? `${bill.vendorName} · ` : ""}
               ID: {bill.internalBillId}
             </p>
           </div>
@@ -99,7 +100,10 @@ function InternalBillDetailPage() {
           <div>
             <dt className="text-gray-500">Purchase order</dt>
             <dd className="break-all font-semibold">
-              {bill.purchaseOrderId || "Standalone"}
+              {bill.poNumber || bill.purchaseOrderId || "Standalone"}
+              {bill.poRemainingAmount != null
+                ? ` (${formatCurrency(bill.poRemainingAmount, bill.currency)} remaining)`
+                : ""}
             </dd>
           </div>
           {bill.purchaseOrderId && (

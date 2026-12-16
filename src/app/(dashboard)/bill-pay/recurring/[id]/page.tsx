@@ -83,6 +83,17 @@ function RecurringBillDetailsPage() {
   const value = profileQuery.data;
   const history = value.occurrences;
   const generatedMode = value.billingMode === "schedule_generated";
+  const versionLabel =
+    value.approvedVersionNumber != null
+      ? `v${value.approvedVersionNumber}`
+      : "Draft";
+  const poTotal = value.poTotalAmount != null ? Number(value.poTotalAmount) : null;
+  const poConsumed =
+    value.poConsumedAmount != null ? Number(value.poConsumedAmount) : 0;
+  const poRemaining =
+    value.poRemainingAmount != null ? Number(value.poRemainingAmount) : null;
+  const poPercent =
+    poTotal && poTotal > 0 ? Math.min(100, Math.round((poConsumed / poTotal) * 100)) : 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
@@ -95,11 +106,13 @@ function RecurringBillDetailsPage() {
             </h1>
             <StatusBadge status={value.status} />
             <span className="rounded-full border border-black/[0.08] bg-gray-100 px-2.5 py-0.5 text-[11px] font-bold text-[#52605b]">
-              v{value.version}
+              {versionLabel}
             </span>
           </div>
           <p className="mt-1 text-xs text-[#68726d]">
-            {value.description} · ID: {value.recurringBillId.slice(0, 8)}
+            {value.description}
+            {value.poNumber ? ` · ${value.poNumber}` : ""}
+            {` · ID: ${value.recurringBillId.slice(0, 8)}`}
           </p>
         </div>
 
@@ -142,8 +155,8 @@ function RecurringBillDetailsPage() {
             <p className="font-bold text-[#10231d]">Agreement Approval</p>
             <p className="mt-0.5 text-[11px] text-[#68726d]">
               {value.status === "active"
-                ? `Active (v${value.version}) · Governs schedule & terms`
-                : `Status: ${value.status.replace(/_/g, " ")} (v${value.version})`}
+                ? `Active (${versionLabel}) · Governs schedule & terms`
+                : `Status: ${value.status.replace(/_/g, " ")} (${versionLabel})`}
             </p>
           </div>
         </div>
@@ -166,8 +179,10 @@ function RecurringBillDetailsPage() {
           </div>
           <div className="text-xs">
             <p className="font-bold text-[#10231d]">Payment Authorization</p>
-            <p className="mt-0.5 text-[11px] text-[#68726d]">
-              Maker-checker payment request &amp; bank reconciliation
+            <p className="mt-0.5 text-[11px] text-[#68726d] capitalize">
+              {value.settlementMethod
+                ? `${value.settlementMethod.replace(/_/g, " ")} · Maker-checker release`
+                : "Maker-checker payment request & bank reconciliation"}
             </p>
           </div>
         </div>
@@ -265,6 +280,58 @@ function RecurringBillDetailsPage() {
                 </p>
               </div>
             </div>
+
+            {value.purchaseOrderId && poTotal !== null && (
+              <div className="space-y-2 rounded-xl border border-black/[0.06] bg-[#f9fbfa] p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[#10231d]">
+                    Authorized PO Commitment ·{" "}
+                    {value.poNumber || value.purchaseOrderId.slice(0, 8)}
+                  </span>
+                  <span
+                    className={
+                      poRemaining !== null && poRemaining <= 0
+                        ? "font-bold text-red-600"
+                        : "font-bold text-[#087f70]"
+                    }
+                  >
+                    {formatCurrency(poConsumed, value.currency)} /{" "}
+                    {formatCurrency(poTotal, value.currency)} consumed
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      poRemaining !== null && poRemaining <= 0
+                        ? "bg-red-600"
+                        : "bg-[#087f70]"
+                    }`}
+                    style={{ width: `${poPercent}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#68726d]">
+                  <span>
+                    Remaining available:{" "}
+                    <strong
+                      className={
+                        poRemaining !== null && poRemaining <= 0
+                          ? "text-red-600"
+                          : "text-[#10231d]"
+                      }
+                    >
+                      {formatCurrency(poRemaining ?? 0, value.currency)}
+                    </strong>
+                    {value.poReservedAmount && Number(value.poReservedAmount) > 0
+                      ? ` · Reserved: ${formatCurrency(value.poReservedAmount, value.currency)}`
+                      : ""}
+                  </span>
+                  <span>
+                    Invoiced:{" "}
+                    {formatCurrency(value.poInvoicedAmount ?? 0, value.currency)}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Expected Invoice Periods (Occurrences) */}

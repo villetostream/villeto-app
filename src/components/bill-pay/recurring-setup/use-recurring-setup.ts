@@ -10,6 +10,7 @@ import {
   type RecurringProfile,
 } from "@/queries/bill-pay/recurring";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+import type { PurchaseOrderChoice } from "@/features/bill-pay/recurring/types";
 export interface RecurringSetupPrefill {
   legalEntityId?: string;
   vendorId?: string;
@@ -61,11 +62,13 @@ export function useRecurringSetupState({
   const [purchaseOrderId, setPurchaseOrderId] = useState(
     profile?.purchaseOrderId || initialValues?.purchaseOrderId || "",
   );
+  const [selectedPo, setSelectedPo] = useState<PurchaseOrderChoice | null>(null);
   const previous = useRef(selectedEntityId);
   useEffect(() => {
     if (!profile && previous.current && previous.current !== selectedEntityId) {
       setVendorId("");
       setPurchaseOrderId("");
+      setSelectedPo(null);
       setPoRequired(false);
     }
     previous.current = selectedEntityId;
@@ -171,6 +174,8 @@ export function useRecurringSetupState({
     setBillingMode,
     purchaseOrderId,
     setPurchaseOrderId,
+    selectedPo,
+    setSelectedPo,
     poRequired,
     setPoRequired,
     description,

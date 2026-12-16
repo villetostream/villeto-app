@@ -13,11 +13,16 @@ export type InternalBillStatus =
 
 export interface InternalBillSummary {
   internalBillId: string;
+  billNumber?: string | null;
   legalEntityId: string;
   recurringBillId: string;
   recurringBillOccurrenceId: string;
+  scheduleName?: string | null;
   purchaseOrderId: string | null;
+  poNumber?: string | null;
+  poRemainingAmount?: string | null;
   vendorId: string;
+  vendorName?: string | null;
   description: string;
   amount: string;
   currency: string;

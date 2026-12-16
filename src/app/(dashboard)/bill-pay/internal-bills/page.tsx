@@ -161,12 +161,14 @@ function InternalBillsPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                  <th className="py-3 px-4">Bill</th>
+                  <th className="py-3 px-4">Supplier</th>
+                  <th className="py-3 px-4">Schedule / Description</th>
                   <th className="py-3 px-4">Due date</th>
-                  <th className="py-3 px-4">Description</th>
                   <th className="py-3 px-4">Amount</th>
                   <th className="py-3 px-4">PO</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Bill</th>
+                  <th className="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -175,19 +177,26 @@ function InternalBillsPage() {
                     key={bill.internalBillId}
                     className="transition-colors hover:bg-gray-50/70"
                   >
+                    <td className="py-3.5 px-4 font-semibold text-[#10231d] whitespace-nowrap">
+                      {bill.billNumber || bill.internalBillId.slice(0, 8)}
+                    </td>
+                    <td className="py-3.5 px-4 font-medium text-[#10231d]">
+                      {bill.vendorName || "—"}
+                    </td>
+                    <td className="py-3.5 px-4 text-[#52605b]">
+                      {bill.scheduleName || bill.description}
+                    </td>
                     <td className="py-3.5 px-4 whitespace-nowrap text-[#52605b]">
                       {formatDate(bill.dueDate)}
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-[#10231d]">
-                      {bill.description}
                     </td>
                     <td className="py-3.5 px-4 font-bold text-[#10231d] whitespace-nowrap">
                       {formatCurrency(bill.amount, bill.currency)}
                     </td>
-                    <td className="py-3.5 px-4 text-[#68726d]">
-                      {bill.purchaseOrderId
-                        ? bill.purchaseOrderId.slice(0, 8)
-                        : "Standalone"}
+                    <td className="py-3.5 px-4 text-[#68726d] whitespace-nowrap">
+                      {bill.poNumber ||
+                        (bill.purchaseOrderId
+                          ? bill.purchaseOrderId.slice(0, 8)
+                          : "Standalone")}
                     </td>
                     <td className="py-3.5 px-4">
                       <StatusBadge status={bill.status} />
@@ -197,7 +206,7 @@ function InternalBillsPage() {
                         href={`/bill-pay/internal-bills/${bill.internalBillId}`}
                         className="font-semibold text-[#087f70] hover:underline"
                       >
-                        View {bill.internalBillId.slice(0, 8)} →
+                        View →
                       </Link>
                     </td>
                   </tr>

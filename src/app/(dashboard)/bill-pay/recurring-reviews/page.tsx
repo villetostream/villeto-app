@@ -16,7 +16,7 @@ import withPermissions from "@/components/permissions/permission-protected-route
 import { useRecurringEntity } from "@/features/bill-pay/recurring/use-recurring-entity";
 import { useRecurringReviews } from "@/features/bill-pay/recurring/queries";
 import { reasonLabel } from "@/features/bill-pay/recurring/review-copy";
-import { formatDate } from "@/features/bill-pay/recurring/format";
+import { formatCurrency, formatDate } from "@/features/bill-pay/recurring/format";
 import { InvoiceRecurringReview } from "@/features/bill-pay/recurring/InvoiceRecurringReview";
 import type { ReviewStatus } from "@/features/bill-pay/recurring/types";
 
@@ -175,6 +175,9 @@ function ReviewQueue({ legalEntityId }: { legalEntityId: string }) {
                 <thead>
                   <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
                     <th className="py-3 px-4">Invoice</th>
+                    <th className="py-3 px-4">Supplier</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">Service period</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4">Reason</th>
                     <th className="py-3 px-4">Updated</th>
@@ -189,14 +192,27 @@ function ReviewQueue({ legalEntityId }: { legalEntityId: string }) {
                         selected === row.vendorInvoiceId ? "bg-[#f0faf8]/50" : ""
                       }`}
                     >
-                      <td className="py-3.5 px-4 font-semibold">
+                      <td className="py-3.5 px-4 font-semibold whitespace-nowrap">
                         <Link
                           prefetch={false}
                           className="text-[#087f70] hover:underline"
                           href={`/bill-pay/${row.vendorInvoiceId}`}
                         >
-                          {row.vendorInvoiceId.slice(0, 8)}
+                          {row.invoiceNumber || row.vendorInvoiceId.slice(0, 8)}
                         </Link>
+                      </td>
+                      <td className="py-3.5 px-4 font-medium text-[#10231d]">
+                        {row.vendorName || "—"}
+                      </td>
+                      <td className="py-3.5 px-4 font-bold text-[#10231d] whitespace-nowrap">
+                        {row.amount != null
+                          ? formatCurrency(row.amount, row.currency || "NGN")
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 px-4 text-[#52605b] whitespace-nowrap">
+                        {row.servicePeriodStart || row.servicePeriodEnd
+                          ? `${formatDate(row.servicePeriodStart || null)} – ${formatDate(row.servicePeriodEnd || null)}`
+                          : "—"}
                       </td>
                       <td className="py-3.5 px-4">
                         <StatusBadge status={row.status} />

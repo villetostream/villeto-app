@@ -265,6 +265,7 @@ export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
                         onClick={() => {
                           s.setVendorId(v.vendorId);
                           s.setPurchaseOrderId("");
+                          s.setSelectedPo(null);
                           s.setPoRequired(false);
                           setSupplierOpen(false);
                         }}
@@ -424,6 +425,7 @@ export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
         vendorId={s.vendorId}
         value={s.purchaseOrderId}
         onChange={s.setPurchaseOrderId}
+        onSelectPo={s.setSelectedPo}
         onEnabledChange={s.setPoRequired}
       />
     </section>

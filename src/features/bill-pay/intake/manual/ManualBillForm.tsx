@@ -78,7 +78,11 @@ function ManualBillEditor({
     invoiceDate,
     dueDate,
     lineItems,
-    handleSubmit,
+    submitEligibility,
+    handleSaveDraft,
+    handleSubmitBill,
+    isSavingDraft,
+    isSubmittingBill,
     isSaving,
     cancel,
   } = editor;
@@ -262,28 +266,62 @@ function ManualBillEditor({
 
             <div className="flex items-center gap-2">
               {step < 3 ? (
-                <Button
-                  type="button"
-                  disabled={nextDisabled}
-                  className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={handleNext}
-                >
-                  Next: {step === 1 ? "Line Items" : "Payment Details"}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+                <>
+                  {step === 2 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={handleSaveDraft}
+                      disabled={saveDisabled}
+                    >
+                      {isSavingDraft
+                        ? "Saving..."
+                        : invoiceId
+                          ? "Save Changes"
+                          : "Save Draft"}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    disabled={nextDisabled || isSaving}
+                    className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={handleNext}
+                  >
+                    Next: {step === 1 ? "Line Items" : "Payment Details"}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </>
               ) : (
-                <Button
-                  type="button"
-                  className="h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={handleSubmit}
-                  disabled={saveDisabled}
-                >
-                  {isSaving
-                    ? "Saving..."
-                    : invoiceId
-                      ? "Save Changes"
-                      : "Save Draft"}
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant={submitEligibility.canSubmit ? "outline" : "default"}
+                    className={
+                      submitEligibility.canSubmit
+                        ? "h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
+                        : "h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                    }
+                    onClick={handleSaveDraft}
+                    disabled={saveDisabled}
+                  >
+                    {isSavingDraft
+                      ? "Saving..."
+                      : invoiceId
+                        ? "Save Changes"
+                        : "Save Draft"}
+                  </Button>
+                  {submitEligibility.canSubmit && (
+                    <Button
+                      type="button"
+                      className="h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={handleSubmitBill}
+                      disabled={saveDisabled}
+                    >
+                      {isSubmittingBill ? "Submitting..." : "Submit Bill"}
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>

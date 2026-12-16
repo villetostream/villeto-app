@@ -11,6 +11,12 @@ export interface ReviewSummary {
   reasonCodes: string[];
   version: number;
   updatedAt: string;
+  invoiceNumber?: string | null;
+  vendorName?: string | null;
+  amount?: string | null;
+  currency?: string | null;
+  servicePeriodStart?: string | null;
+  servicePeriodEnd?: string | null;
 }
 export interface ReviewDetail extends ReviewSummary {
   candidateOccurrenceIds: string[];
@@ -73,4 +79,10 @@ export interface PurchaseOrderChoice {
   poNumber: string;
   currency: string;
   status: string;
+  description?: string | null;
+  totalAmount?: string | null;
+  invoicedAmount?: string | null;
+  reservedAmount?: string | null;
+  consumedAmount?: string | null;
+  remainingAmount?: string | null;
 }
