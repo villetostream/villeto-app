@@ -78,11 +78,11 @@ function ManualBillEditor({
     invoiceDate,
     dueDate,
     lineItems,
-    submitEligibility,
     handleSaveDraft,
-    handleSubmitBill,
-    isSavingDraft,
-    isSubmittingBill,
+    handleSubmitForReview,
+    submissionBlocker,
+    isSubmitting,
+    error,
     isSaving,
     cancel,
   } = editor;
@@ -193,7 +193,7 @@ function ManualBillEditor({
                   <button
                     key={s.num}
                     type="button"
-                    disabled={!accessible}
+                    disabled={isSaving || !accessible}
                     onClick={() => handleStepSelect(s.num)}
                     className={`flex items-center gap-2 text-[13px] transition-colors ${
                       isActive
@@ -224,7 +224,10 @@ function ManualBillEditor({
           </div>
 
           {/* Internally Scrollable Step Content */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
+          <fieldset
+            disabled={isSaving}
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6"
+          >
             {financeEntitiesError && (
               <button
                 type="button"
@@ -238,7 +241,12 @@ function ManualBillEditor({
             {step === 1 && <ManualBillDetails editor={editor} />}
             {step === 2 && <ManualBillLines editor={editor} />}
             {step === 3 && <ManualBillPaymentStep editor={editor} />}
-          </div>
+            {error && (
+              <p role="alert" className="mt-4 text-[12px] text-red-700">
+                {error}
+              </p>
+            )}
+          </fieldset>
 
           {/* Fixed Footer Navigation */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-black/[0.08] bg-white px-5 py-4 sm:px-7">
@@ -247,6 +255,7 @@ function ManualBillEditor({
                 type="button"
                 variant="outline"
                 className="h-10 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#52605b]"
+                disabled={isSaving}
                 onClick={cancel}
               >
                 Cancel
@@ -256,6 +265,7 @@ function ManualBillEditor({
                   type="button"
                   variant="outline"
                   className="h-10 gap-1.5 rounded-[10px] border-black/[0.08] px-4 text-[13px] font-semibold text-[#10231d]"
+                  disabled={isSaving}
                   onClick={() => setStep((prev) => (prev === 3 ? 2 : 1))}
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -272,10 +282,10 @@ function ManualBillEditor({
                       type="button"
                       variant="outline"
                       className="h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
-                      onClick={handleSaveDraft}
+                      onClick={() => void handleSaveDraft()}
                       disabled={saveDisabled}
                     >
-                      {isSavingDraft
+                      {isSaving && !isSubmitting
                         ? "Saving..."
                         : invoiceId
                           ? "Save Changes"
@@ -284,7 +294,7 @@ function ManualBillEditor({
                   )}
                   <Button
                     type="button"
-                    disabled={nextDisabled || isSaving}
+                    disabled={isSaving || nextDisabled}
                     className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={handleNext}
                   >
@@ -296,29 +306,29 @@ function ManualBillEditor({
                 <>
                   <Button
                     type="button"
-                    variant={submitEligibility.canSubmit ? "outline" : "default"}
+                    variant={submissionBlocker ? "default" : "outline"}
                     className={
-                      submitEligibility.canSubmit
-                        ? "h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
-                        : "h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                      submissionBlocker
+                        ? "h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                        : "h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
                     }
-                    onClick={handleSaveDraft}
+                    onClick={() => void handleSaveDraft()}
                     disabled={saveDisabled}
                   >
-                    {isSavingDraft
+                    {isSaving && !isSubmitting
                       ? "Saving..."
                       : invoiceId
                         ? "Save Changes"
                         : "Save Draft"}
                   </Button>
-                  {submitEligibility.canSubmit && (
+                  {!submissionBlocker && (
                     <Button
                       type="button"
                       className="h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
-                      onClick={handleSubmitBill}
+                      onClick={() => void handleSubmitForReview()}
                       disabled={saveDisabled}
                     >
-                      {isSubmittingBill ? "Submitting..." : "Submit Bill"}
+                      {isSubmitting ? "Submitting..." : "Submit Bill"}
                     </Button>
                   )}
                 </>

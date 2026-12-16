@@ -73,13 +73,6 @@ export interface ManualBillDraftInput {
     purchaseOrderLineItemId?: string;
   }>;
   idempotencyKey: string;
-  file?: File | null;
-}
-
-export interface SaveManualBillDraftResult {
-  vendorInvoiceId: string;
-  invoiceIntakeId: string;
-  attachmentFailed?: boolean;
 }
 
 export function useSaveManualBillDraft() {
@@ -91,7 +84,7 @@ export function useSaveManualBillDraft() {
       legalEntityId,
       file,
       ...invoice
-    }: ManualBillDraftInput): Promise<SaveManualBillDraftResult> => {
+    }: ManualBillDraftInput & { file?: File | null }) => {
       const intakeResponse = await axios.post(
         "/bill-pay/intakes",
         {
@@ -139,27 +132,22 @@ export function useSaveManualBillDraft() {
       const captured = unwrap<{ vendorInvoiceId: string }>(
         capturedResponse.data,
       );
-
-      let attachmentFailed = false;
       if (file) {
+        const form = new FormData();
+        form.append("file", file);
         try {
-          const formData = new FormData();
-          formData.append("file", file);
           await axios.post(
             `/bill-pay/intakes/${intake.invoiceIntakeId}/documents`,
-            formData,
-            { headers: { "Content-Type": "multipart/form-data" } },
+            form,
+            { headers: { "Content-Type": undefined } },
           );
         } catch {
-          attachmentFailed = true;
+          throw new Error(
+            "The draft was saved, but its attachment could not be uploaded. Retry Save Draft to attach it.",
+          );
         }
       }
-
-      return {
-        vendorInvoiceId: captured.vendorInvoiceId,
-        invoiceIntakeId: intake.invoiceIntakeId,
-        attachmentFailed,
-      };
+      return captured.vendorInvoiceId;
     },
     onSuccess: () => {
       void client.invalidateQueries({
@@ -203,8 +191,7 @@ export function useAttachManualInvoiceDocument() {
 export interface UpdateManualBillDraftInput {
   invoiceIntakeId: string;
   vendorInvoiceId: string;
-  invoice: Omit<ManualBillDraftInput, "legalEntityId" | "idempotencyKey" | "file">;
-  file?: File | null;
+  invoice: Omit<ManualBillDraftInput, "legalEntityId" | "idempotencyKey">;
 }
 
 export function useUpdateManualBillDraft() {
@@ -215,8 +202,7 @@ export function useUpdateManualBillDraft() {
       invoiceIntakeId,
       vendorInvoiceId,
       invoice,
-      file,
-    }: UpdateManualBillDraftInput): Promise<SaveManualBillDraftResult> => {
+    }: UpdateManualBillDraftInput) => {
       const response = await axios.patch(
         `/bill-pay/intakes/${invoiceIntakeId}/invoice`,
         invoice,
@@ -225,87 +211,7 @@ export function useUpdateManualBillDraft() {
       if (saved.vendorInvoiceId !== vendorInvoiceId) {
         throw new Error("The draft update returned a different invoice.");
       }
-
-      let attachmentFailed = false;
-      if (file) {
-        try {
-          const formData = new FormData();
-          formData.append("file", file);
-          await axios.post(
-            `/bill-pay/intakes/${invoiceIntakeId}/documents`,
-            formData,
-            { headers: { "Content-Type": "multipart/form-data" } },
-          );
-        } catch {
-          attachmentFailed = true;
-        }
-      }
-
-      return {
-        vendorInvoiceId: saved.vendorInvoiceId,
-        invoiceIntakeId,
-        attachmentFailed,
-      };
-    },
-    onSuccess: () => {
-      void client.invalidateQueries({
-        queryKey: workspaceQueryKey(["bill-pay"]),
-      });
-      invalidateInvoiceLists(client);
-    },
-  });
-}
-
-export interface SubmitManualBillInput {
-  legalEntityId: string;
-  invoiceIntakeId?: string;
-  idempotencyKey?: string;
-  invoice: Omit<
-    ManualBillDraftInput,
-    "legalEntityId" | "idempotencyKey" | "file"
-  >;
-  file?: File | null;
-}
-
-export interface SubmitManualBillResult {
-  vendorInvoiceId?: string;
-  invoiceIntakeId?: string;
-  submitted?: boolean;
-  blockers?: Array<{ code: string; message: string }>;
-  invoice?: { vendorInvoiceId?: string };
-}
-
-export function useSubmitManualBill() {
-  const axios = useAxios();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      legalEntityId,
-      invoiceIntakeId,
-      idempotencyKey,
-      invoice,
-      file,
-    }: SubmitManualBillInput): Promise<SubmitManualBillResult> => {
-      const formData = new FormData();
-      formData.append("bill", JSON.stringify({ legalEntityId, ...invoice }));
-      if (file) {
-        formData.append("file", file);
-      }
-
-      const headers: Record<string, string> = {
-        "Content-Type": "multipart/form-data",
-        "X-Villeto-Legal-Entity": legalEntityId,
-      };
-      if (!invoiceIntakeId && idempotencyKey) {
-        headers["Idempotency-Key"] = idempotencyKey;
-      }
-
-      const endpoint = invoiceIntakeId
-        ? `/bill-pay/intakes/${invoiceIntakeId}/invoice/submit`
-        : "/bill-pay/intakes/invoice/submit";
-
-      const response = await axios.post(endpoint, formData, { headers });
-      return unwrap<SubmitManualBillResult>(response.data);
+      return saved.vendorInvoiceId;
     },
     onSuccess: () => {
       void client.invalidateQueries({
