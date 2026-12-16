@@ -76,7 +76,7 @@ export function BillProcurementBackingSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[12px] font-bold uppercase tracking-wide text-[#087f70]">
-            2. Procurement Backing
+            3. Procurement Backing
           </p>
           <p className="mt-0.5 text-[12px] text-[#68726d]">
             {externalPayee

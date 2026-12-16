@@ -81,8 +81,8 @@ export function useSaveManualBillDraft() {
   return useMutation({
     mutationFn: async ({
       idempotencyKey,
-      file,
       legalEntityId,
+      file,
       ...invoice
     }: ManualBillDraftInput & { file?: File | null }) => {
       const intakeResponse = await axios.post(
@@ -149,8 +149,12 @@ export function useSaveManualBillDraft() {
       }
       return captured.vendorInvoiceId;
     },
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: workspaceQueryKey(["bill-pay"]) }),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: workspaceQueryKey(["bill-pay"]),
+      });
+      invalidateInvoiceLists(client);
+    },
   });
 }
 

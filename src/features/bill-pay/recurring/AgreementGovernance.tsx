@@ -61,7 +61,9 @@ export function AgreementGovernance({
             className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.08] bg-[#fbfcfb] px-3 py-1.5 text-xs font-semibold text-[#087f70] hover:bg-[#f0faf8] transition-colors"
             href={`/procurement/purchase-order/${profile.purchaseOrderId}`}
           >
-            View backing purchase order
+            {profile.poNumber
+              ? `View PO · ${profile.poNumber}`
+              : "View backing purchase order"}
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         )}

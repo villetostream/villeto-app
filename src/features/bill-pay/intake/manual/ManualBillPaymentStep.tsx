@@ -12,7 +12,6 @@ import {
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { useExternalSupplierInvitation } from "../../external-payees/queries";
 import { ExternalSupplierDetailsRequest } from "../ExternalSupplierDetailsRequest";
-import { ManualBillAttachment } from "./ManualBillAttachment";
 import { BILL_TYPES } from "./bill-details";
 import type { ManualBillEditorState } from "./useManualBillEditor";
 
@@ -35,6 +34,10 @@ export function ManualBillPaymentStep({
     lineItems,
     lineSubtotal,
     currency,
+    attachmentFile,
+    existingAttachment,
+    hasAttachment,
+    submitEligibility,
   } = editor;
 
   const legalEntity = legalEntities.find(
@@ -67,11 +70,11 @@ export function ManualBillPaymentStep({
           id="bill-payment-heading"
           className="text-[16px] font-bold text-[#10231d]"
         >
-          Payment Details &amp; Bill Summary
+          Payment Details &amp; Summary
         </h2>
         <p className="mt-0.5 text-[12px] text-[#68726d]">
-          Review the bill and attach its invoice document, then submit for
-          review or save a draft.
+          Review the settlement destination and bill summary before saving as
+          draft or submitting for review.
         </p>
       </div>
 
@@ -213,14 +216,6 @@ export function ManualBillPaymentStep({
         </div>
       )}
 
-      <ManualBillAttachment
-        key={`${editor.legalEntityId}:${editor.vendorId}:${editor.externalPayee?.externalPayeeId || ""}`}
-        editor={editor}
-      />
-      {editor.submissionBlocker && (
-        <p className="text-[12px] text-[#68726d]">{editor.submissionBlocker}</p>
-      )}
-
       {/* Bill Review Summary */}
       <div className="rounded-[12px] border border-black/[0.06] bg-[#f8fafa] p-4 space-y-3">
         <div className="flex items-center gap-2 text-[12px] font-bold text-[#10231d]">
@@ -280,7 +275,25 @@ export function ManualBillPaymentStep({
               {editor.purchaseOrderId ? "PO-backed" : "Non-PO"}
             </dd>
           </div>
+          <div className="col-span-2 sm:col-span-4">
+            <dt className="text-[#68726d]">Invoice Document</dt>
+            <dd className="mt-0.5 font-semibold text-[#10231d]">
+              {attachmentFile?.name ||
+                existingAttachment?.filename ||
+                (submitEligibility.requiresDocument
+                  ? "Not attached (draft only — attach in Billing Information to submit)"
+                  : "Not attached (optional for PO-backed bills)")}
+            </dd>
+          </div>
         </dl>
+
+        {!hasAttachment && submitEligibility.requiresDocument && (
+          <p className="rounded-[8px] border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
+            Only <strong>Save Draft</strong> is available without an invoice
+            attachment. Go back to <strong>Billing Information</strong> to
+            attach the invoice if you want to submit now.
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
           <span className="text-[12px] text-[#68726d]">

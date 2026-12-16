@@ -18,6 +18,10 @@ import type {
 import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useExternalPayees } from "../../external-payees/queries";
+import {
+  getManualBillSubmitEligibility,
+  validateManualBillAttachment,
+} from "./save";
 import { calculateBillDueDate, sameBillDate } from "./bill-details";
 import {
   useBillDepartments,
@@ -144,7 +148,6 @@ export function useManualBillEditor(
     file: File | null;
   }>({ scope: "", file: null });
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
-
   const financeEntities = useEligibleLegalEntities("finance");
   const {
     data: legalEntitiesData,
@@ -329,6 +332,31 @@ export function useManualBillEditor(
     attachment.scope === attachmentScope ? attachment.file : null;
   const setInvoiceFile = (file: File | null) =>
     setAttachment({ scope: attachmentScope, file });
+  const existingAttachment =
+    draft?.intake?.documents?.find(
+      (document) =>
+        document.documentType === "invoice" &&
+        document.malwareScanStatus === "clean",
+    ) ?? null;
+  const hasAttachment = Boolean(invoiceFile || existingAttachment);
+  const submitEligibility = getManualBillSubmitEligibility({
+    purchaseOrderId,
+    hasAttachment,
+    externalPayeeCanSubmitBill: externalPayee?.canSubmitBill,
+  });
+  const selectAttachmentFile = (file: File | null) => {
+    if (!file) {
+      setInvoiceFile(null);
+      return;
+    }
+    const validation = validateManualBillAttachment(file);
+    if (!validation.ok) {
+      toast.error(validation.message);
+      return;
+    }
+    setInvoiceFile(file);
+  };
+
   useWorkspaceUnsavedChanges(
     !saved &&
       (invoiceId
@@ -473,6 +501,11 @@ export function useManualBillEditor(
     vendorsLoadError,
     currency,
     lineSubtotal,
+    attachmentFile: invoiceFile,
+    existingAttachment,
+    hasAttachment,
+    submitEligibility,
+    selectAttachmentFile,
     addLineItem,
     updateLineItem,
     ...actions,

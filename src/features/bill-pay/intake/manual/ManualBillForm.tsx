@@ -276,21 +276,42 @@ function ManualBillEditor({
 
             <div className="flex items-center gap-2">
               {step < 3 ? (
-                <Button
-                  type="button"
-                  disabled={isSaving || nextDisabled}
-                  className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={handleNext}
-                >
-                  Next: {step === 1 ? "Line Items" : "Payment Details"}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+                <>
+                  {step === 2 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => void handleSaveDraft()}
+                      disabled={saveDisabled}
+                    >
+                      {isSaving && !isSubmitting
+                        ? "Saving..."
+                        : invoiceId
+                          ? "Save Changes"
+                          : "Save Draft"}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    disabled={isSaving || nextDisabled}
+                    className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={handleNext}
+                  >
+                    Next: {step === 1 ? "Line Items" : "Payment Details"}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </>
               ) : (
                 <>
                   <Button
                     type="button"
-                    variant="outline"
-                    className="h-10 rounded-[10px] px-5 text-[13px] font-semibold"
+                    variant={submissionBlocker ? "default" : "outline"}
+                    className={
+                      submissionBlocker
+                        ? "h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                        : "h-10 min-w-32 rounded-[10px] border-black/[0.08] px-5 text-[13px] font-semibold text-[#10231d] disabled:cursor-not-allowed disabled:opacity-50"
+                    }
                     onClick={() => void handleSaveDraft()}
                     disabled={saveDisabled}
                   >
@@ -300,14 +321,16 @@ function ManualBillEditor({
                         ? "Save Changes"
                         : "Save Draft"}
                   </Button>
-                  <Button
-                    type="button"
-                    className="h-10 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e]"
-                    onClick={() => void handleSubmitForReview()}
-                    disabled={saveDisabled || Boolean(submissionBlocker)}
-                  >
-                    {isSubmitting ? "Submitting..." : "Submit for review"}
-                  </Button>
+                  {!submissionBlocker && (
+                    <Button
+                      type="button"
+                      className="h-10 min-w-36 rounded-[10px] bg-[#087f70] px-6 text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => void handleSubmitForReview()}
+                      disabled={saveDisabled}
+                    >
+                      {isSubmitting ? "Submitting..." : "Submit Bill"}
+                    </Button>
+                  )}
                 </>
               )}
             </div>

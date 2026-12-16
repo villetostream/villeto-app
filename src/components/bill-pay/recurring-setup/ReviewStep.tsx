@@ -43,7 +43,15 @@ export function ReviewStep({ state: s }: { state: RecurringSetupState }) {
       : []),
     [
       "Authorization source",
-      s.purchaseOrderId ? "Issued purchase order" : "Standalone agreement",
+      s.purchaseOrderId
+        ? s.selectedPo
+          ? `${s.selectedPo.poNumber}${
+              s.selectedPo.remainingAmount != null && s.selectedPo.totalAmount != null
+                ? ` (${formatCurrency(s.selectedPo.remainingAmount, s.selectedPo.currency)} remaining of ${formatCurrency(s.selectedPo.totalAmount, s.selectedPo.currency)})`
+                : ""
+            }`
+          : s.profile?.poNumber || "Issued purchase order"
+        : "Standalone agreement",
     ],
   ];
 

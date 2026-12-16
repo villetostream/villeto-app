@@ -11,19 +11,23 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { formatCurrency } from "./format";
 import { useRecurringPurchaseOrders } from "./queries";
+import type { PurchaseOrderChoice } from "./types";
 
 export function PurchaseOrderPicker({
   entityId,
   vendorId,
   value,
   onChange,
+  onSelectPo,
   onEnabledChange,
 }: {
   entityId: string;
   vendorId: string;
   value: string;
   onChange: (id: string) => void;
+  onSelectPo?: (po: PurchaseOrderChoice | null) => void;
   onEnabledChange?: (enabled: boolean) => void;
 }) {
   const [enabled, setEnabled] = useState(Boolean(value));
@@ -56,6 +60,7 @@ export function PurchaseOrderPicker({
             onEnabledChange?.(next);
             if (!next) {
               onChange("");
+              onSelectPo?.(null);
               setOpen(false);
             }
           }}
@@ -151,12 +156,16 @@ export function PurchaseOrderPicker({
                 <div className="max-h-56 space-y-1 overflow-y-auto">
                   {items.map((po) => {
                     const isSelected = po.purchaseOrderId === value;
+                    const hasRemaining = po.remainingAmount != null;
+                    const remainingNum = hasRemaining ? Number(po.remainingAmount) : null;
+                    const isExhausted = remainingNum !== null && remainingNum <= 0;
                     return (
                       <button
                         key={po.purchaseOrderId}
                         type="button"
                         onClick={() => {
                           onChange(po.purchaseOrderId);
+                          onSelectPo?.(po);
                           setOpen(false);
                         }}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
@@ -165,9 +174,29 @@ export function PurchaseOrderPicker({
                             : "hover:bg-gray-50 text-[#10231d]"
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold">{po.poNumber}</p>
-                          <p className="text-[11px] text-[#68726d]">{po.currency}</p>
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="truncate font-semibold">
+                            {po.poNumber}
+                            {po.description ? ` · ${po.description}` : ""}
+                          </p>
+                          <p className="text-[11px] text-[#68726d]">
+                            {po.totalAmount != null
+                              ? `Total ${formatCurrency(po.totalAmount, po.currency)} · `
+                              : `${po.currency} · `}
+                            {hasRemaining && (
+                              <span
+                                className={
+                                  isExhausted
+                                    ? "font-semibold text-red-600"
+                                    : "font-semibold text-[#087f70]"
+                                }
+                              >
+                                {isExhausted
+                                  ? "Exhausted (0 remaining)"
+                                  : `${formatCurrency(po.remainingAmount!, po.currency)} remaining`}
+                              </span>
+                            )}
+                          </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <StatusBadge status={po.status} />
@@ -208,6 +237,32 @@ export function PurchaseOrderPicker({
               )}
             </PopoverContent>
           </Popover>
+
+          {selectedPo && selectedPo.totalAmount != null && (
+            <div className="rounded-xl border border-black/[0.06] bg-[#f9fbfa] px-3.5 py-2.5 text-xs space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#10231d]">
+                  {selectedPo.poNumber} Headroom
+                </span>
+                <span
+                  className={
+                    Number(selectedPo.remainingAmount || 0) <= 0
+                      ? "font-bold text-red-600"
+                      : "font-bold text-[#087f70]"
+                  }
+                >
+                  {formatCurrency(selectedPo.remainingAmount ?? "0", selectedPo.currency)} remaining of{" "}
+                  {formatCurrency(selectedPo.totalAmount, selectedPo.currency)}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#68726d]">
+                Consumed: {formatCurrency(selectedPo.consumedAmount ?? "0", selectedPo.currency)}
+                {selectedPo.reservedAmount && Number(selectedPo.reservedAmount) > 0
+                  ? ` (includes ${formatCurrency(selectedPo.reservedAmount, selectedPo.currency)} reserved)`
+                  : ""}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

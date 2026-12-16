@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { prepareManualBillSave } from "./save";
+import {
+  getManualBillSubmitEligibility,
+  MANUAL_BILL_ATTACHMENT_MAX_BYTES,
+  prepareManualBillSave,
+  validateManualBillAttachment,
+} from "./save";
 
 const validBill = {
   billType: "services",
@@ -141,5 +146,61 @@ describe("manual bill draft preparation", () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.payload.dueDate).toBe("2027-01-15");
+  });
+});
+
+describe("manual bill submission eligibility and attachment validation", () => {
+  it("restricts non-PO bills without an attachment to draft-only", () => {
+    const result = getManualBillSubmitEligibility({
+      purchaseOrderId: undefined,
+      hasAttachment: false,
+    });
+    expect(result.canSubmit).toBe(false);
+    expect(result.requiresDocument).toBe(true);
+  });
+
+  it("allows submitting a non-PO bill once an attachment is provided", () => {
+    const result = getManualBillSubmitEligibility({
+      purchaseOrderId: undefined,
+      hasAttachment: true,
+    });
+    expect(result.canSubmit).toBe(true);
+    expect(result.requiresDocument).toBe(true);
+  });
+
+  it("allows submitting a PO-backed bill without an attachment", () => {
+    const result = getManualBillSubmitEligibility({
+      purchaseOrderId: "po-1",
+      hasAttachment: false,
+    });
+    expect(result.canSubmit).toBe(true);
+    expect(result.requiresDocument).toBe(false);
+  });
+
+  it("blocks submission when an external supplier is not confirmed even with an attachment", () => {
+    const result = getManualBillSubmitEligibility({
+      purchaseOrderId: undefined,
+      hasAttachment: true,
+      externalPayeeCanSubmitBill: false,
+    });
+    expect(result.canSubmit).toBe(false);
+  });
+
+  it("accepts PDF/JPG/PNG files up to 15 MB and rejects others", () => {
+    expect(
+      validateManualBillAttachment({ type: "application/pdf", size: 1024 }).ok,
+    ).toBe(true);
+    expect(
+      validateManualBillAttachment({ type: "image/png", size: 2048 }).ok,
+    ).toBe(true);
+    expect(
+      validateManualBillAttachment({
+        type: "application/pdf",
+        size: MANUAL_BILL_ATTACHMENT_MAX_BYTES + 1,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateManualBillAttachment({ type: "text/plain", size: 100 }).ok,
+    ).toBe(false);
   });
 });
