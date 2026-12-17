@@ -110,18 +110,12 @@ export function StatusBadge({ status, className, label }: StatusBadgeProps) {
     case "acknowledged":
     case "ready_for_delivery":
     case "ready_to_issue":
-<<<<<<< Updated upstream
     case "approved_pending_issue":
-=======
->>>>>>> Stashed changes
     case "upcoming":
       colorClasses = "text-[#0066cc] bg-[#f0f6ff] border-[#d6e7ff]";
       if (normalizedStatus === "ready_for_delivery") defaultLabel = "Ready for Delivery";
       if (normalizedStatus === "ready_to_issue") defaultLabel = "Ready to Issue";
-<<<<<<< Updated upstream
       if (normalizedStatus === "approved_pending_issue") defaultLabel = "Awaiting Final Issue";
-=======
->>>>>>> Stashed changes
       if (normalizedStatus === "upcoming") defaultLabel = "Upcoming";
       break;
       
@@ -143,26 +137,16 @@ export function StatusBadge({ status, className, label }: StatusBadgeProps) {
       colorClasses = "text-[#7c3aed] bg-[#f5f3ff] border-[#ddd6fe]";
       break;
       
-<<<<<<< Updated upstream
     // Gray (Dormant / Inactive / Skipped / Ended / Expired)
-=======
-    // Gray (Dormant / Inactive / Skipped / Ended)
->>>>>>> Stashed changes
     case "inactive":
     case "deactivated":
     case "skipped":
     case "ended":
-<<<<<<< Updated upstream
     case "expired":
       colorClasses = "text-[#68726d] bg-[#f5f7f6] border-[#e2e5e4]";
       if (normalizedStatus === "skipped") defaultLabel = "Skipped";
       if (normalizedStatus === "ended") defaultLabel = "Ended";
       if (normalizedStatus === "expired") defaultLabel = "Expired";
-=======
-      colorClasses = "text-[#68726d] bg-[#f5f7f6] border-[#e2e5e4]";
-      if (normalizedStatus === "skipped") defaultLabel = "Skipped";
-      if (normalizedStatus === "ended") defaultLabel = "Ended";
->>>>>>> Stashed changes
       break;
 
     default:

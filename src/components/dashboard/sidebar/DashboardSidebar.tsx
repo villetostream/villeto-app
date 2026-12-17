@@ -143,10 +143,7 @@ export function DashboardSidebar({
       setExpandedMenus(["Procurement"]);
     else if (location.startsWith("/settings")) setExpandedMenus(["Settings"]);
     else if (location.startsWith("/policies")) setExpandedMenus(["Policies"]);
-<<<<<<< Updated upstream
     else if (location.startsWith("/vendors")) setExpandedMenus(["Vendors"]);
-=======
->>>>>>> Stashed changes
     else if (location.startsWith("/bill-pay")) {
       setExpandedMenus(["Bill Pay"]);
       if (location.startsWith("/bill-pay/demo")) {
@@ -242,13 +239,10 @@ export function DashboardSidebar({
       return location.startsWith(basePath);
     }
 
-<<<<<<< Updated upstream
     if (basePath.startsWith("/cards/demo")) {
       return location === basePath;
     }
 
-=======
->>>>>>> Stashed changes
     if (basePath.startsWith("/bill-pay/demo")) {
       if (href.includes("?")) {
         const currentTab = searchParams.get("tab");
