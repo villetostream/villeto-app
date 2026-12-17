@@ -40,12 +40,16 @@ describe("BFF sealed session cookies", () => {
 
     const parts = sealed.split(".");
     const flip = parts[3].endsWith("A") ? "B" : "A";
+<<<<<<< Updated upstream
     const tampered = [
       parts[0],
       parts[1],
       parts[2],
       `${parts[3].slice(0, -1)}${flip}`,
     ].join(".");
+=======
+    const tampered = [parts[0], parts[1], parts[2], `${parts[3].slice(0, -1)}${flip}`].join(".");
+>>>>>>> Stashed changes
     expect(unsealBffSession(tampered, now + 1000, TEST_SECRET)).toBeNull();
     expect(
       unsealBffSession(sealed, now + 1000, "wrong-secret-0123456789abcdef"),

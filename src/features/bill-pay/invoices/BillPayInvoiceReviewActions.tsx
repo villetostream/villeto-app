@@ -81,6 +81,8 @@ export function BillPayInvoiceReviewActions({
         title="Approve invoice?"
         description="Approval posts the invoice to accounts payable and creates the obligation."
         confirmText="Approve invoice"
+        loadingText="Approving..."
+        loading={review.isPending}
         onConfirm={() => void runAction("approve")}
       />
       {decision === "reject" && (

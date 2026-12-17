@@ -715,7 +715,10 @@ export function UserSection() {
     isConfirmationDetailPage,
     isInvoiceDetailPage,
     isVendorDetailPage,
+<<<<<<< Updated upstream
     isVendorSubPage,
+=======
+>>>>>>> Stashed changes
     isBillPaySubRoute,
     isBackButtonPage,
   } = useMemo(() => {
@@ -768,11 +771,15 @@ export function UserSection() {
       pathname,
     );
     const vendorDetailMatch =
+<<<<<<< Updated upstream
       /^\/vendors\/[^/]+$/.test(pathname) &&
       !vendorBulkPage &&
       pathname !== "/vendors/master";
     const vendorSubMatch =
       /^\/vendors\/[^/]+\/(?:configuration|transactions)$/.test(pathname);
+=======
+      /^\/vendors\/[^/]+$/.test(pathname) && !vendorBulkPage;
+>>>>>>> Stashed changes
     const billPaySubRouteMatch =
       pathname.startsWith("/bill-pay/") &&
       pathname !== "/bill-pay" &&
@@ -834,7 +841,10 @@ export function UserSection() {
       isConfirmationDetailPage: confirmDetailMatch,
       isInvoiceDetailPage: invoiceDetailMatch,
       isVendorDetailPage: vendorDetailMatch,
+<<<<<<< Updated upstream
       isVendorSubPage: vendorSubMatch,
+=======
+>>>>>>> Stashed changes
       isBillPaySubRoute: billPaySubRouteMatch,
       isBackButtonPage: backButtonPage,
     };
