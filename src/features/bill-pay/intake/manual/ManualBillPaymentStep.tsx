@@ -53,12 +53,7 @@ export function ManualBillPaymentStep({
     Boolean(externalPayee && legalEntityId && billPay.canEditInvoice),
   );
 
-  const maskedAccount =
-    invitationQuery.data &&
-    (invitationQuery.data.status === "submitted" ||
-      invitationQuery.data.status === "manually_confirmed")
-      ? invitationQuery.data.maskedIdentifier
-      : null;
+  const maskedAccount = invitationQuery.data?.maskedIdentifier ?? null;
 
   const supplierName =
     externalPayee?.name || selectedVendor?.name || "Not selected";
@@ -164,7 +159,7 @@ export function ManualBillPaymentStep({
                       externalPayee.externalPayeeId
                         ? {
                             ...current.externalPayee,
-                            status: "manually_confirmed",
+                            status: "active",
                             canSubmitBill: true,
                             submissionBlockerCode: undefined,
                           }

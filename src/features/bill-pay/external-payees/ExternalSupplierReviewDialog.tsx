@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Building2,
@@ -68,6 +68,18 @@ export function ExternalSupplierReviewDialog({
   const [note, setNote] = useState("");
 
   const confirmMutation = useConfirmExternalSupplierDetails();
+
+  // Section 12: ensure sensitive review UI state resets on close, review swap, or unmount
+  useEffect(() => {
+    if (!open || !review) {
+      setRevealAccount(false);
+      setMethod("");
+      setNote("");
+    }
+    return () => {
+      setRevealAccount(false);
+    };
+  }, [open, review]);
 
   function resetAndClose(nextOpen: boolean) {
     if (!nextOpen && confirmMutation.isPending) return;

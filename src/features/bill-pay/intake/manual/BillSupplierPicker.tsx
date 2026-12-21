@@ -12,6 +12,7 @@ import {
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
 import { AddExternalSupplierModal } from "../../external-payees/AddExternalSupplierModal";
+import { EXTERNAL_SUPPLIER_STATUS_META } from "../../external-payees/status";
 import { useExternalPayees, type EligibleInvoiceVendor } from "./queries";
 
 interface Props {
@@ -52,7 +53,10 @@ export function BillSupplierPicker({
     vendor.name.toLowerCase().includes(term.toLowerCase()),
   );
   const searchPending = payees.isPending || term !== debouncedSearch;
-  const externalMatches = searchPending ? [] : (payees.data?.data ?? []);
+  // Section 4.1: hide archived suppliers from normal selection
+  const externalMatches = searchPending
+    ? []
+    : (payees.data?.data ?? []).filter((payee) => payee.status !== "archived");
 
   function closePicker(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -156,43 +160,45 @@ export function BillSupplierPicker({
               </button>
             )}
 
-            {externalMatches.map((payee) => (
-              <button
-                key={payee.externalPayeeId}
-                type="button"
-                className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
-                  payee.canSubmitBill
-                    ? "hover:bg-[#f0faf8]"
-                    : "bg-amber-50/30 hover:bg-amber-50/70"
-                }`}
-                onClick={() => {
-                  onSelectExternal(payee);
-                  closePicker(false);
-                }}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-semibold text-[#10231d]">
-                    {payee.name}
-                  </span>
-                  <span className="block truncate text-[11px] text-[#68726d]">
-                    {[payee.category, payee.contactEmail]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    payee.canSubmitBill
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-900"
+            {externalMatches.map((payee) => {
+              const isInactive = payee.status === "inactive";
+              const statusMeta = EXTERNAL_SUPPLIER_STATUS_META[payee.status];
+              return (
+                <button
+                  key={payee.externalPayeeId}
+                  type="button"
+                  disabled={isInactive}
+                  className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
+                    isInactive
+                      ? "cursor-not-allowed bg-gray-50 opacity-60"
+                      : payee.status === "active"
+                        ? "hover:bg-[#f0faf8]"
+                        : "bg-amber-50/30 hover:bg-amber-50/70"
                   }`}
+                  onClick={() => {
+                    if (isInactive) return;
+                    onSelectExternal(payee);
+                    closePicker(false);
+                  }}
                 >
-                  {payee.canSubmitBill
-                    ? "External · Confirmed"
-                    : "External · Draft Only"}
-                </span>
-              </button>
-            ))}
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13px] font-semibold text-[#10231d]">
+                      {payee.name}
+                    </span>
+                    <span className="block truncate text-[11px] text-[#68726d]">
+                      {[payee.category, payee.contactEmail]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.badgeClass}`}
+                  >
+                    External · {statusMeta.label}
+                  </span>
+                </button>
+              );
+            })}
 
             {!vendorsLoading &&
               !searchPending &&
