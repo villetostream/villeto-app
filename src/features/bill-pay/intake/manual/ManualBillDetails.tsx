@@ -254,7 +254,7 @@ export function ManualBillDetails({
                     externalPayee.externalPayeeId
                       ? {
                           ...current.externalPayee,
-                          status: "manually_confirmed",
+                          status: "active",
                           canSubmitBill: true,
                           submissionBlockerCode: undefined,
                         }
