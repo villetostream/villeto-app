@@ -38,6 +38,7 @@ import {
 import { DemoAddBillWizardModal } from "./DemoAddBillWizardModal";
 import { DemoCentralAuditLogModal } from "./DemoCentralAuditLogModal";
 import { DEMO_LEGAL_ENTITIES, DEMO_ROLES } from "./demo-data";
+import { ensureBillPayAccountingBridge } from "@/features/accounting/demo/billpay-bridge";
 
 export type DemoPageKey =
   | "bills"
@@ -91,6 +92,7 @@ export function DemoWorkspaceShell({
   const unreadNotifications = orgNotifications.filter((n) => !n.read);
 
   useEffect(() => {
+    ensureBillPayAccountingBridge();
     syncExternalSuppliersFromStorage();
 
     function handleStorage(event: StorageEvent) {

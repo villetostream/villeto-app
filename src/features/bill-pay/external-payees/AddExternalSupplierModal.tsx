@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -35,6 +36,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { getApiErrorMessage } from "@/lib/types/api-error";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useVendorNetworkEmailCheck } from "@/queries/vendors/vendor-network";
 import {
   DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
   EXTERNAL_SUPPLIER_CATEGORIES,
@@ -102,6 +105,7 @@ export function AddExternalSupplierModal({
   onSupplierCreated,
   onDraftSaved,
 }: AddExternalSupplierModalProps) {
+  const router = useRouter();
   const createPayee = useCreateExternalPayee();
   const createDraft = useCreateExternalPayeeDraft();
   const updateDraft = useUpdateExternalPayeeDraft();
@@ -149,6 +153,21 @@ export function AddExternalSupplierModal({
   const name = nameDraft ?? initialSupplierName;
   const resolvedBankName =
     selectedBank === OTHER_BANK_VALUE ? customBankName.trim() : selectedBank;
+
+  const debouncedEmail = useDebouncedValue(contactEmail.trim(), 350);
+  const isValidContactEmail = EMAIL_PATTERN.test(debouncedEmail);
+  const emailCheckQuery = useVendorNetworkEmailCheck(
+    debouncedEmail,
+    open && step === "details" && isValidContactEmail,
+    legalEntityId,
+  );
+  const emailCheck = isValidContactEmail ? emailCheckQuery.data : undefined;
+  const isEmailBlocked = Boolean(
+    emailCheck && (!emailCheck.available || emailCheck.exists),
+  );
+  const isEmailCheckPending =
+    EMAIL_PATTERN.test(contactEmail.trim()) &&
+    (contactEmail.trim() !== debouncedEmail || emailCheckQuery.isFetching);
 
   const isSubmitting =
     createPayee.isPending ||
@@ -275,6 +294,14 @@ export function AddExternalSupplierModal({
     }
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
+      return;
+    }
+    if (isEmailCheckPending) return;
+    if (isEmailBlocked) {
+      setFormError(
+        emailCheck?.message ||
+          "This email already exists on Villeto. Use the recommended next action instead.",
+      );
       return;
     }
     setFieldErrors({});
@@ -506,60 +533,61 @@ export function AddExternalSupplierModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-xl w-[95vw] rounded-[16px] p-0 overflow-hidden">
-        <div className="p-6 max-h-[90vh] overflow-y-auto">
-          <DialogHeader className="space-y-1.5 pb-4 border-b border-black/[0.06]">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e7f6f2] text-[#087f70]">
-                <Building2 className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <DialogTitle className="text-[16px] font-bold text-[#10231d]">
-                  {activeDraftId
-                    ? "Resume External Supplier Draft"
-                    : "Add External Supplier"}
-                </DialogTitle>
-                <DialogDescription className="text-[12px] text-[#68726d]">
-                  {source === "create_bill"
-                    ? "Enter verified bank details manually to activate immediately, or email a secure one-time link to the supplier."
-                    : "Set up an off-platform supplier manually, send a secure link, or save a draft for later."}
-                </DialogDescription>
-              </div>
+      <DialogContent className="sm:max-w-xl w-[95vw] max-h-[90vh] flex flex-col rounded-[16px] p-0 overflow-hidden">
+        <DialogHeader className="shrink-0 space-y-1.5 px-6 pt-6 pb-4 border-b border-black/[0.06] bg-white">
+          <div className="flex items-center gap-3 pr-8">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e7f6f2] text-[#087f70]">
+              <Building2 className="h-5 w-5" />
             </div>
+            <div className="min-w-0">
+              <DialogTitle className="text-[16px] font-bold text-[#10231d]">
+                {activeDraftId
+                  ? "Resume External Supplier Draft"
+                  : "Add External Supplier"}
+              </DialogTitle>
+              <DialogDescription className="text-[12px] text-[#68726d]">
+                {source === "create_bill"
+                  ? "Enter verified bank details manually to activate immediately, or email a secure one-time link to the supplier."
+                  : "Set up an off-platform supplier manually, send a secure link, or save a draft for later."}
+              </DialogDescription>
+            </div>
+          </div>
 
-            {/* Step Indicator */}
-            <div className="flex items-center gap-3 pt-3 text-[12px]">
-              {steps.map((s, idx) => {
-                const isActive = idx === activeStepIndex;
-                const isDone = idx < activeStepIndex;
-                return (
-                  <div
-                    key={s.key}
-                    className={`flex items-center gap-1.5 ${
+          {/* Step Indicator */}
+          <div className="flex items-center gap-3 pt-3 text-[12px]">
+            {steps.map((s, idx) => {
+              const isActive = idx === activeStepIndex;
+              const isDone = idx < activeStepIndex;
+              return (
+                <div
+                  key={s.key}
+                  className={`flex items-center gap-1.5 ${
+                    isActive
+                      ? "font-semibold text-[#087f70]"
+                      : isDone
+                        ? "font-medium text-[#10231d]"
+                        : "text-[#84908a]"
+                  }`}
+                >
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
                       isActive
-                        ? "font-semibold text-[#087f70]"
+                        ? "bg-[#087f70] text-white"
                         : isDone
-                          ? "font-medium text-[#10231d]"
-                          : "text-[#84908a]"
+                          ? "bg-[#e7f6f2] text-[#087f70]"
+                          : "bg-[#f3f5f4] text-[#68726d]"
                     }`}
                   >
-                    <span
-                      className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
-                        isActive
-                          ? "bg-[#087f70] text-white"
-                          : isDone
-                            ? "bg-[#e7f6f2] text-[#087f70]"
-                            : "bg-[#f3f5f4] text-[#68726d]"
-                      }`}
-                    >
-                      {isDone ? "✓" : s.number}
-                    </span>
-                    <span className="truncate">{s.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </DialogHeader>
+                    {isDone ? "✓" : s.number}
+                  </span>
+                  <span className="truncate">{s.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </DialogHeader>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-6">
 
           {draftId && draftQuery.isLoading ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2 text-[13px] text-[#68726d]">
@@ -638,25 +666,115 @@ export function AddExternalSupplierModal({
                       >
                         Contact Email <span className="text-[#d33d44]">*</span>
                       </Label>
-                      <Input
-                        id="add-ext-supplier-email"
-                        type="email"
-                        value={contactEmail}
-                        onChange={(e) => {
-                          setContactEmail(e.target.value);
-                          clearFieldError("contactEmail");
-                        }}
-                        maxLength={254}
-                        placeholder="accounts@supplier.com"
-                        className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
-                      />
+                      <div className="relative">
+                        <Input
+                          id="add-ext-supplier-email"
+                          type="email"
+                          value={contactEmail}
+                          onChange={(e) => {
+                            setContactEmail(e.target.value);
+                            clearFieldError("contactEmail");
+                            setFormError(null);
+                          }}
+                          maxLength={254}
+                          placeholder="accounts@supplier.com"
+                          className="h-10 rounded-[10px] border-black/[0.08] pr-8 text-[13px]"
+                        />
+                        {isEmailCheckPending && (
+                          <Loader2 className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#087f70]" />
+                        )}
+                      </div>
                       {fieldErrors.contactEmail && (
                         <p className="text-[11px] text-[#d33d44]">
                           {fieldErrors.contactEmail}
                         </p>
                       )}
+                      {!isEmailCheckPending && emailCheck?.available && (
+                        <p className="flex items-center gap-1 text-[11px] font-medium text-[#087f70]">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Email available — ready for the next step
+                        </p>
+                      )}
                     </div>
                   </div>
+
+                  {/* Existing Villeto identity detected by /vendor-network/email/check */}
+                  {isEmailBlocked && emailCheck && (
+                    <div className="rounded-[10px] border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        <div className="space-y-1">
+                          <p className="text-[12px] font-bold text-amber-950">
+                            Email already exists on Villeto
+                          </p>
+                          <p className="text-[12px] leading-snug text-amber-900">
+                            {emailCheck.message ||
+                              "This email is already registered. Use the recommended next action instead of creating another identity."}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {emailCheck.externalSupplierInCompany && (
+                          <span className="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                            External Supplier (This Company)
+                          </span>
+                        )}
+                        {emailCheck.registeredVendor && (
+                          <span className="rounded-full border border-[#c8ece4] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#087f70]">
+                            Registered Vendor
+                          </span>
+                        )}
+                        {emailCheck.registeredUser && (
+                          <span className="rounded-full border border-black/[0.08] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#52605b]">
+                            Existing Villeto User
+                          </span>
+                        )}
+                      </div>
+
+                      {source === "create_bill" ? (
+                        <p className="text-[11px] font-medium text-amber-950">
+                          Close this modal and select the existing{" "}
+                          {emailCheck.registeredVendor
+                            ? "Villeto vendor"
+                            : "external supplier"}{" "}
+                          directly from the supplier dropdown.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {emailCheck.externalSupplierInCompany && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                handleOpenChange(false);
+                                router.push("/vendors?tab=external");
+                              }}
+                              className="h-8 gap-1.5 rounded-[8px] bg-[#087f70] text-[12px] font-semibold text-white hover:bg-[#076b5e]"
+                            >
+                              Go to External Suppliers
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                          {emailCheck.registeredVendor && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                handleOpenChange(false);
+                                router.push("/vendors");
+                              }}
+                              className="h-8 gap-1.5 rounded-[8px] border-[#087f70]/40 bg-white text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
+                            >
+                              View Registered Vendors
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
@@ -729,11 +847,25 @@ export function AddExternalSupplierModal({
                       <Button
                         type="button"
                         onClick={handleContinueToMethod}
-                        disabled={!name.trim() || !contactEmail.trim()}
+                        disabled={
+                          !name.trim() ||
+                          !contactEmail.trim() ||
+                          isEmailCheckPending ||
+                          isEmailBlocked
+                        }
                         className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e]"
                       >
-                        Continue
-                        <ArrowRight className="h-4 w-4" />
+                        {isEmailCheckPending ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Checking email...
+                          </>
+                        ) : (
+                          <>
+                            Continue
+                            <ArrowRight className="h-4 w-4" />
+                          </>
+                        )}
                       </Button>
                     </div>
                   </DialogFooter>

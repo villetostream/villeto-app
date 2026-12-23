@@ -42,6 +42,7 @@ import {
 import { formatNgn } from "./demo-utils";
 import { useBillPayDemoStore } from "./useBillPayDemoStore";
 import { DemoAddExternalSupplierModal } from "./DemoAddExternalSupplierModal";
+import { useSyncedAccountingGlOptions } from "@/features/accounting/demo/billpay-bridge";
 
 interface DemoAddBillWizardModalProps {
   open: boolean;
@@ -99,7 +100,12 @@ export function DemoAddBillWizardModal({
   const [itemQty, setItemQty] = useState("1");
   const [itemUnitPrice, setItemUnitPrice] = useState("");
   const [itemUom, setItemUom] = useState("unit");
-  const [itemGlId, setItemGlId] = useState<string>(DEMO_LEDGER_ACCOUNTS[2].id);
+  const activeLegalEntityId = useBillPayDemoStore((s) => s.activeLegalEntityId);
+  const { options: ledgerAccountOptions, isSyncedFromAccounting } =
+    useSyncedAccountingGlOptions(activeLegalEntityId, DEMO_LEDGER_ACCOUNTS);
+  const [itemGlId, setItemGlId] = useState<string>(
+    ledgerAccountOptions[0]?.id || DEMO_LEDGER_ACCOUNTS[2].id
+  );
   const [itemVatCode, setItemVatCode] = useState<string>("VAT_7_5");
   const [itemWhtCode, setItemWhtCode] = useState<string>("WHT_5");
 
@@ -273,7 +279,11 @@ export function DemoAddBillWizardModal({
       toast.error("Enter item description, quantity > 0, and unit price > 0.");
       return;
     }
-    const gl = DEMO_LEDGER_ACCOUNTS.find((g) => g.id === itemGlId) || DEMO_LEDGER_ACCOUNTS[0];
+    const gl =
+      ledgerAccountOptions.find((g) => g.id === itemGlId) ||
+      DEMO_LEDGER_ACCOUNTS.find((g) => g.id === itemGlId) ||
+      ledgerAccountOptions[0] ||
+      DEMO_LEDGER_ACCOUNTS[0];
     const vatObj = DEMO_TAX_CODES.find((t) => t.code === itemVatCode) || DEMO_TAX_CODES[0];
     const whtObj = DEMO_WHT_CODES.find((w) => w.code === itemWhtCode) || DEMO_WHT_CODES[0];
     const subtotal = qty * price;
@@ -1284,13 +1294,20 @@ export function DemoAddBillWizardModal({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="font-semibold text-gray-700">GL Ledger Account *</label>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="font-semibold text-gray-700">GL Ledger Account *</label>
+                    {isSyncedFromAccounting && (
+                      <span className="text-[10px] font-medium text-[#087f70]">
+                        Synced from Accounting
+                      </span>
+                    )}
+                  </div>
                   <Select value={itemGlId} onValueChange={setItemGlId}>
-                    <SelectTrigger className="h-9 rounded-xl text-xs bg-white">
+                    <SelectTrigger className="h-9 w-full rounded-xl text-xs bg-white">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
-                      {DEMO_LEDGER_ACCOUNTS.map((gl) => (
+                      {ledgerAccountOptions.map((gl) => (
                         <SelectItem key={gl.id} value={gl.id} className="text-xs">
                           {gl.label}
                         </SelectItem>
