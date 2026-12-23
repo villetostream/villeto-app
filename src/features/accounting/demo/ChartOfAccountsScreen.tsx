@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   Lock,
   Plus,
@@ -69,10 +70,13 @@ export function ChartOfAccountsScreen() {
   const [newReqDept, setNewReqDept] = useState(false);
   const [newReqCc, setNewReqCc] = useState(false);
 
-  // 5-Step CSV Import Modal
+  // CSV Import Modal
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showCsvModal, setShowCsvModal] = useState(false);
-  const [csvStep, setCsvStep] = useState<1 | 2 | 3>(1);
-  const [csvRawText, setCsvRawText] = useState(SAMPLE_CSV_GOOD);
+  const [csvStep, setCsvStep] = useState<1 | 2>(1);
+  const [csvFileName, setCsvFileName] = useState<string>("");
+  const [csvRawText, setCsvRawText] = useState<string>("");
+  const [showRawCsv, setShowRawCsv] = useState(false);
   const [csvDupPolicy, setCsvDupPolicy] = useState<
     "REJECT" | "SKIP" | "UPDATE_METADATA"
   >("REJECT");
@@ -210,6 +214,40 @@ export function ChartOfAccountsScreen() {
     store.setHasUnsavedDraft(false);
   }
 
+  function handleDownloadCsvTemplate() {
+    const templateContent = requiresExternalErpIds
+      ? `code,name,account_type,external_account_id\n6510,Legal & Statutory Fees,EXPENSE,EXT-NG-6510\n6520,Marketing & Brand Events,EXPENSE,EXT-NG-6520\n1510,Computer Equipment (CapEx),ASSET,EXT-NG-1510\n`
+      : `code,name,account_type,external_account_id\n6510,Legal & Statutory Fees,EXPENSE,\n6520,Marketing & Brand Events,EXPENSE,\n1510,Computer Equipment (CapEx),ASSET,\n`;
+    const blob = new Blob([templateContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "villeto-chart-of-accounts-template.csv";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success("Downloaded villeto-chart-of-accounts-template.csv");
+  }
+
+  function handleCsvFileSelected(file: File | undefined) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      toast.error("Please upload a .csv file.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === "string" ? reader.result : "";
+      setCsvRawText(text);
+      setCsvFileName(file.name);
+      toast.success(`Loaded ${file.name}`);
+    };
+    reader.readAsText(file);
+  }
+
   function handleCommitCsv() {
     if (!activeEntityId || !csvValidation || !csvValidation.valid) return;
     const res = store.commitCsvAccounts(
@@ -221,10 +259,12 @@ export function ChartOfAccountsScreen() {
       return;
     }
     toast.success(
-      `Atomically imported ${csvValidation.committableAccounts.length} GL account(s)`
+      `Imported ${csvValidation.committableAccounts.length} GL account(s)`
     );
     setShowCsvModal(false);
     setCsvStep(1);
+    setCsvFileName("");
+    setCsvRawText("");
   }
 
   function handleConfirmDeactivate() {
@@ -667,55 +707,167 @@ export function ChartOfAccountsScreen() {
         </DialogContent>
       </Dialog>
 
-      {/* Validated Atomic CSV Import Modal */}
+      {/* CSV Import Modal with Template Download & File Upload */}
       <Dialog open={showCsvModal} onOpenChange={setShowCsvModal}>
-        <DialogContent className="rounded-2xl sm:max-w-2xl">
+        <DialogContent className="max-h-[88vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileSpreadsheet className="size-4 text-[#087f70]" />
-              Atomic CSV Chart of Accounts Import (Step {csvStep} of 3)
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <FileSpreadsheet className="size-4 text-primary" />
+              Import Chart of Accounts (Step {csvStep} of 2)
             </DialogTitle>
-            <DialogDescription>
-              All-or-nothing atomic validation: distinguishes in-file
-              duplicates, same-entity duplicates, and cross-entity allowed
-              codes.
+            <DialogDescription className="text-xs">
+              Download the CSV template, fill in your GL accounts, and upload it
+              for validation before importing.
             </DialogDescription>
           </DialogHeader>
 
           {csvStep === 1 && (
-            <div className="space-y-3 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className="text-xs font-semibold">
-                  CSV Payload (`code,name,account_type,external_account_id`)
-                </Label>
-                <div className="flex gap-2">
+            <div className="space-y-4 py-2">
+              {/* Step A: Download Template & Format Preview */}
+              <div className="space-y-3 rounded-xl border border-black/[0.07] bg-[#fbfcfb] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#10231d]">
+                      1. Download CSV Template
+                    </p>
+                    <p className="text-[11px] text-[#68726d]">
+                      Valid account types: ASSET, LIABILITY, EQUITY, REVENUE, or
+                      EXPENSE.
+                    </p>
+                  </div>
                   <Button
-                    variant="outline"
+                    variant="outlinePrimary"
                     size="sm"
-                    className="h-7 text-[11px]"
-                    onClick={() => setCsvRawText(SAMPLE_CSV_GOOD)}
+                    onClick={handleDownloadCsvTemplate}
+                    className="bg-white text-xs"
                   >
-                    Load Valid Sample
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-[11px] text-amber-700"
-                    onClick={() => setCsvRawText(SAMPLE_CSV_WITH_ERRORS)}
-                  >
-                    Load Sample With Errors
+                    <Download className="size-3.5" />
+                    Download Template (.csv)
                   </Button>
                 </div>
+
+                <div className="overflow-x-auto rounded-lg border border-black/[0.06] bg-white">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="bg-[#f7faf9] font-semibold text-[#586660]">
+                      <tr>
+                        <th className="px-3 py-1.5 font-mono">code</th>
+                        <th className="px-3 py-1.5 font-mono">name</th>
+                        <th className="px-3 py-1.5 font-mono">account_type</th>
+                        <th className="px-3 py-1.5 font-mono">
+                          external_account_id{" "}
+                          {requiresExternalErpIds ? "*" : "(optional)"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/[0.04] text-[#586660]">
+                      <tr>
+                        <td className="px-3 py-1.5 font-mono">6510</td>
+                        <td className="px-3 py-1.5">Legal &amp; Statutory Fees</td>
+                        <td className="px-3 py-1.5 font-mono">EXPENSE</td>
+                        <td className="px-3 py-1.5 font-mono">
+                          {requiresExternalErpIds ? "EXT-NG-6510" : "—"}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <textarea
-                value={csvRawText}
-                onChange={(e) => setCsvRawText(e.target.value)}
-                rows={6}
-                className="w-full rounded-xl border border-black/[0.08] p-3 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#087f70]"
-              />
+
+              {/* Step B: Upload CSV File Dropzone */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[#10231d]">
+                  2. Upload Completed CSV File
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={(e) => handleCsvFileSelected(e.target.files?.[0])}
+                />
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleCsvFileSelected(e.dataTransfer.files?.[0]);
+                  }}
+                  className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-black/15 bg-[#fbfcfb] px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-[#f3faf7]"
+                >
+                  <Upload className="size-6 text-primary" />
+                  {csvFileName ? (
+                    <>
+                      <p className="mt-2 text-xs font-semibold text-[#10231d]">
+                        {csvFileName} ({parsedCsvRows.length} row
+                        {parsedCsvRows.length === 1 ? "" : "s"} detected)
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#68726d]">
+                        Click or drop another .csv file to replace
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-2 text-xs font-semibold text-[#10231d]">
+                        Click to upload a CSV file or drag and drop here
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#68726d]">
+                        Accepts .csv files matching the template above
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                {/* Quick Sample File Helpers */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-[11px]"
+                      onClick={() => {
+                        setCsvRawText(SAMPLE_CSV_GOOD);
+                        setCsvFileName("sample-valid-accounts.csv");
+                      }}
+                    >
+                      Use Valid Sample File
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-[11px] text-amber-700"
+                      onClick={() => {
+                        setCsvRawText(SAMPLE_CSV_WITH_ERRORS);
+                        setCsvFileName("sample-with-errors.csv");
+                      }}
+                    >
+                      Use Sample With Errors
+                    </Button>
+                  </div>
+                  {csvRawText && (
+                    <button
+                      type="button"
+                      onClick={() => setShowRawCsv((v) => !v)}
+                      className="text-[11px] font-medium text-primary hover:underline"
+                    >
+                      {showRawCsv ? "Hide raw CSV" : "Edit raw CSV"}
+                    </button>
+                  )}
+                </div>
+
+                {showRawCsv && (
+                  <textarea
+                    value={csvRawText}
+                    onChange={(e) => setCsvRawText(e.target.value)}
+                    rows={5}
+                    className="w-full rounded-xl border border-black/[0.08] p-3 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                )}
+              </div>
+
+              {/* Step C: Duplicate Policy */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">
-                  Existing Entity Code Duplicate Policy
+                  3. If an Account Code Already Exists
                 </Label>
                 <Select
                   value={csvDupPolicy}
@@ -723,18 +875,19 @@ export function ChartOfAccountsScreen() {
                     setCsvDupPolicy(v as "REJECT" | "SKIP" | "UPDATE_METADATA")
                   }
                 >
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-9 w-full text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="REJECT">
-                      Reject File on Existing Entity Code (Strict Default)
+                      Reject file if any code already exists (Recommended)
                     </SelectItem>
                     <SelectItem value="SKIP">
-                      Skip Existing Entity Codes
+                      Skip existing codes and import new ones only
                     </SelectItem>
                     <SelectItem value="UPDATE_METADATA">
-                      Update Metadata (Blocks Type Change on Posted GLs)
+                      Update account name &amp; external ID (keeps account type
+                      locked)
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -742,13 +895,13 @@ export function ChartOfAccountsScreen() {
             </div>
           )}
 
-          {csvStep >= 2 && csvValidation && (
+          {csvStep === 2 && csvValidation && (
             <div className="space-y-3 py-2">
               <div
                 className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
                   csvValidation.valid
-                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    : "bg-red-50 text-red-700 border border-red-200"
+                    ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border border-red-200 bg-red-50 text-red-700"
                 }`}
               >
                 {csvValidation.valid ? (
@@ -757,8 +910,8 @@ export function ChartOfAccountsScreen() {
                   <AlertTriangle className="size-4" />
                 )}
                 {csvValidation.valid
-                  ? `Validation passed: ${csvValidation.committableAccounts.length} row(s) ready for atomic commit.`
-                  : "Atomic import blocked: Fix all red rows before committing (zero rows will be written)."}
+                  ? `All checks passed: ${csvValidation.committableAccounts.length} account(s) ready to import.`
+                  : "Import blocked: Fix the highlighted rows before importing (no accounts will be added until all rows pass)."}
               </div>
               <div className="max-h-60 overflow-y-auto rounded-xl border border-black/[0.06]">
                 <table className="w-full text-left text-xs">
@@ -767,7 +920,7 @@ export function ChartOfAccountsScreen() {
                       <th className="px-3 py-2">Row</th>
                       <th className="px-3 py-2">Code</th>
                       <th className="px-3 py-2">Name</th>
-                      <th className="px-3 py-2">Status &amp; Reason</th>
+                      <th className="px-3 py-2">Validation Result</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/[0.05]">
@@ -801,12 +954,16 @@ export function ChartOfAccountsScreen() {
 
           <DialogFooter className="gap-2">
             {csvStep > 1 && (
-              <Button variant="outline" onClick={() => setCsvStep(1)}>
+              <Button variant="outline" size="sm" onClick={() => setCsvStep(1)}>
                 Back
               </Button>
             )}
             {csvStep === 1 ? (
-              <Button size="sm" onClick={() => setCsvStep(2)}>
+              <Button
+                size="sm"
+                disabled={parsedCsvRows.length === 0}
+                onClick={() => setCsvStep(2)}
+              >
                 Validate Rows
               </Button>
             ) : (
