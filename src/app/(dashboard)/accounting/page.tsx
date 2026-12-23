@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ListPagination } from "@/components/ui/list-pagination";
 import { useMemo, useState } from "react";
 import {
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   CircleDollarSign,
   FileText,
+  FlaskConical,
   Landmark,
   Loader2,
   RefreshCcw,
@@ -191,6 +193,17 @@ function AccountingPage() {
           >
             <RefreshCcw className="size-4" />
             <span className="sr-only">Refresh accounting data</span>
+          </Button>
+          <Button
+            variant="outlinePrimary"
+            size="md"
+            asChild
+            className="text-xs font-semibold"
+          >
+            <Link href="/accounting/demo">
+              <FlaskConical className="size-3.5" />
+              Accounting Setup Demo
+            </Link>
           </Button>
           {policies.accounting.canManageConfiguration && (
             <Button
