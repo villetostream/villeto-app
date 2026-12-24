@@ -57,6 +57,7 @@ export function FiscalPeriodsScreen() {
   const store = useAccountingPhase1DemoStore();
   const [showGenModal, setShowGenModal] = useState(false);
   const [genYear, setGenYear] = useState("2028");
+  const [genStartMonth, setGenStartMonth] = useState("1");
   const [genIncludeP13, setGenIncludeP13] = useState(true);
 
   const [reopenTarget, setReopenTarget] = useState<AccountingPeriod | null>(
@@ -125,7 +126,16 @@ export function FiscalPeriodsScreen() {
           <Button
             size="sm"
             disabled={!persona.permissions.canEditConfig}
-            onClick={() => setShowGenModal(true)}
+            onClick={() => {
+              const s = store.settingsByEntity[entityId];
+              setGenStartMonth(
+                String(
+                  s.fiscalYearStartMonth ??
+                    (s.fiscalCalendarType === "APR_MAR" ? 4 : 1)
+                )
+              );
+              setShowGenModal(true);
+            }}
             className="text-xs"
           >
             <CalendarPlus className="size-3.5" />
@@ -432,7 +442,7 @@ export function FiscalPeriodsScreen() {
             <div className="space-y-1.5">
               <Label className="text-xs">Fiscal Year</Label>
               <Select value={genYear} onValueChange={setGenYear}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-9 w-full text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -440,6 +450,28 @@ export function FiscalPeriodsScreen() {
                   <SelectItem value="2027">FY 2027</SelectItem>
                   <SelectItem value="2028">FY 2028</SelectItem>
                   <SelectItem value="2029">FY 2029</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Fiscal Year Cycle (Start – End)</Label>
+              <Select value={genStartMonth} onValueChange={setGenStartMonth}>
+                <SelectTrigger className="h-9 w-full text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="1">January – December</SelectItem>
+                  <SelectItem value="2">February – January</SelectItem>
+                  <SelectItem value="3">March – February</SelectItem>
+                  <SelectItem value="4">April – March</SelectItem>
+                  <SelectItem value="5">May – April</SelectItem>
+                  <SelectItem value="6">June – May</SelectItem>
+                  <SelectItem value="7">July – June</SelectItem>
+                  <SelectItem value="8">August – July</SelectItem>
+                  <SelectItem value="9">September – August</SelectItem>
+                  <SelectItem value="10">October – September</SelectItem>
+                  <SelectItem value="11">November – October</SelectItem>
+                  <SelectItem value="12">December – November</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -464,7 +496,8 @@ export function FiscalPeriodsScreen() {
                 const res = store.generateFiscalYear(
                   entityId,
                   Number(genYear),
-                  genIncludeP13
+                  genIncludeP13,
+                  Number(genStartMonth)
                 );
                 if (!res.ok) toast.error(res.error);
                 else {
@@ -685,6 +718,17 @@ export function EventRulesAndRolesScreen() {
               entity and assign their corresponding GL accounts below.
             </p>
           </div>
+        </div>
+
+        <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-sky-950">
+          <strong>How this connects to Chart of Accounts &amp; Bill Pay:</strong>{" "}
+          Every account in the dropdowns below comes directly from your entity&apos;s{" "}
+          <strong>Chart of Accounts</strong> (for example,{" "}
+          <span className="font-mono font-semibold">2010 Trade Accounts Payable</span>{" "}
+          and <span className="font-mono font-semibold">1010 GTBank</span>). When
+          a vendor bill is approved or paid in <strong>Bill Pay</strong>, Villeto
+          uses these bindings to automatically book the payable, tax, and bank
+          legs.
         </div>
 
         <div className="mt-4 grid gap-3 md:grid-cols-2">

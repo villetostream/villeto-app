@@ -318,6 +318,7 @@ export const INITIAL_SETTINGS: Record<DemoLegalEntityId, AccountingSettings> = {
     functionalCurrency: "NGN",
     currencyLocked: true,
     fiscalCalendarType: "JAN_DEC",
+    fiscalYearStartMonth: 1,
     allowFuturePeriodEarlyOpen: false,
     allowFutureDatePosting: false,
     goLiveCutoffDate: "2026-01-01",
@@ -336,6 +337,7 @@ export const INITIAL_SETTINGS: Record<DemoLegalEntityId, AccountingSettings> = {
     functionalCurrency: "GHS",
     currencyLocked: false,
     fiscalCalendarType: "JAN_DEC",
+    fiscalYearStartMonth: 1,
     allowFuturePeriodEarlyOpen: false,
     allowFutureDatePosting: false,
     goLiveCutoffDate: "2026-12-01",
@@ -1032,15 +1034,19 @@ const MONTH_NAMES = [
   "December",
 ];
 
-/** Builds a complete 12-month contiguous fiscal year supporting both JAN_DEC and APR_MAR */
+/** Builds a complete 12-month contiguous fiscal year starting on any month (1=Jan .. 12=Dec) */
 export function buildFiscalYearPeriods(
   legalEntityId: DemoLegalEntityId,
   fiscalYear: number,
-  calendarType: "JAN_DEC" | "APR_MAR",
+  calendarType: "JAN_DEC" | "APR_MAR" | "CUSTOM",
   includeAdjustment: boolean,
-  defaultStatus?: AccountingPeriod["status"]
+  defaultStatus?: AccountingPeriod["status"],
+  customStartMonth?: number
 ): AccountingPeriod[] {
-  const startMonthIndex = calendarType === "APR_MAR" ? 3 : 0; // 0=Jan, 3=Apr
+  const startMonth =
+    customStartMonth ??
+    (calendarType === "APR_MAR" ? 4 : 1); // 1=Jan, 2=Feb, 4=Apr, etc.
+  const startMonthIndex = Math.max(0, Math.min(11, startMonth - 1));
   const periods: AccountingPeriod[] = [];
 
   for (let i = 0; i < 12; i++) {
