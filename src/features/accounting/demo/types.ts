@@ -46,7 +46,8 @@ export interface AccountingSettings {
   legalEntityId: DemoLegalEntityId;
   functionalCurrency: "NGN" | "GHS";
   currencyLocked: boolean;
-  fiscalCalendarType: "JAN_DEC" | "APR_MAR";
+  fiscalCalendarType: "JAN_DEC" | "APR_MAR" | "CUSTOM";
+  fiscalYearStartMonth?: number; // 1 = Jan .. 12 = Dec (e.g. 2 = Feb–Jan)
   allowFuturePeriodEarlyOpen: boolean;
   allowFutureDatePosting: boolean;
   goLiveCutoffDate: string; // YYYY-MM-DD

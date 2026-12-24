@@ -608,12 +608,20 @@ export function validatePeriodContiguity(
       .filter((p) => p.fiscalYear === fy)
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    const expectedStart =
-      settings.fiscalCalendarType === "APR_MAR" ? `${fy}-04-01` : `${fy}-01-01`;
-    const expectedEnd =
+    const startMonth =
       settings.fiscalCalendarType === "APR_MAR"
-        ? `${fy + 1}-03-31`
-        : `${fy}-12-31`;
+        ? 4
+        : settings.fiscalCalendarType === "JAN_DEC"
+        ? 1
+        : settings.fiscalYearStartMonth ?? 1;
+    const startMm = String(startMonth).padStart(2, "0");
+    const expectedStart = `${fy}-${startMm}-01`;
+    const endMonthTotal = startMonth - 1 + 11; // 0-indexed offset of 12th month
+    const endYear = fy + Math.floor(endMonthTotal / 12);
+    const endMonth = (endMonthTotal % 12) + 1;
+    const endMm = String(endMonth).padStart(2, "0");
+    const endLastDay = new Date(endYear, endMonth, 0).getDate();
+    const expectedEnd = `${endYear}-${endMm}-${String(endLastDay).padStart(2, "0")}`;
 
     if (fyPeriods.length !== 12) {
       issues.push(
@@ -926,7 +934,7 @@ export function runPreActivationValidation(
     targetTab: "settings",
   });
 
-  // 9. Conditional External ERP Reference & Connector Profile Check
+  // 9. Optional External ERP Reference Check (Soft Warning only; never blocks setup)
   const missingExternalIds = entityAccounts.filter(
     (a) => a.isActive && a.isPostingAllowed && !a.externalAccountId?.trim()
   );
@@ -934,24 +942,22 @@ export function runPreActivationValidation(
     const missingConnector = !state.settings.externalConnectorId?.trim();
     checks.push({
       id: "chk_ext_ids",
-      title: "External ERP References & Connector Profile (Subledger Mode)",
+      title: "External ERP References (Optional)",
       severity:
-        missingExternalIds.length > 0 || missingConnector ? "BLOCKER" : "PASS",
-      detail:
-        missingConnector
-          ? "Subledger Export mode requires an external connector/target profile identifier."
-          : missingExternalIds.length > 0
-          ? `${missingExternalIds.length} active postable account(s) missing external_account_id.`
-          : `Connector profile '${state.settings.externalConnectorId}' and all external ERP account IDs verified.`,
+        missingExternalIds.length > 0 || missingConnector ? "WARNING" : "PASS",
+      detail: missingConnector
+        ? "Select a target ERP connector in Settings when ready to export."
+        : missingExternalIds.length > 0
+        ? `${missingExternalIds.length} active account(s) have no optional external ERP ref yet.`
+        : `Connector '${state.settings.externalConnectorId}' and all external ERP refs are set.`,
       targetTab: missingConnector ? "settings" : "coa",
     });
   } else {
     checks.push({
       id: "chk_ext_ids",
-      title: "External ERP References (Standalone GL Mode)",
+      title: "External ERP References (Optional)",
       severity: "PASS",
-      detail:
-        "Standalone GL mode active — external_account_id is optional and does not block validation.",
+      detail: "Standalone Ledger mode — external ERP refs are optional.",
       targetTab: "coa",
     });
   }
@@ -1036,16 +1042,6 @@ export function validateCsvAccountImport(
         ...row,
         status: "ERROR",
         message: `Invalid account_type '${row.accountType}'. Must be ASSET, LIABILITY, EQUITY, REVENUE, or EXPENSE.`,
-      });
-      continue;
-    }
-
-    if (settings.ledgerAuthorityMode === "SUBLEDGER_EXPORT" && !extId) {
-      hasErrors = true;
-      evaluated.push({
-        ...row,
-        status: "ERROR",
-        message: "external_account_id is required in Subledger Export mode.",
       });
       continue;
     }
@@ -1948,20 +1944,6 @@ export function runAccountingSimulation(
       detail: msg,
     });
     return fail(msg, resolvedAccountingDate);
-  }
-
-  if (state.settings.ledgerAuthorityMode === "SUBLEDGER_EXPORT") {
-    const missingRef = lines.find((l) => !l.externalAccountId);
-    if (missingRef) {
-      const msg = `SUBLEDGER_EXPORT validation failed: Account ${missingRef.accountCode} lacks external_account_id.`;
-      steps.push({
-        step: 8,
-        name: "Validate Journal Preview & ERP Refs",
-        status: "FAIL",
-        detail: msg,
-      });
-      return fail(msg, resolvedAccountingDate);
-    }
   }
 
   steps.push({

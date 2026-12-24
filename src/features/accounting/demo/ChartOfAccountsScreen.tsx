@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  Sparkles,
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DEMO_LEGAL_ENTITIES, DEMO_PERSONAS } from "./seed-data";
+import {
+  DEMO_LEGAL_ENTITIES,
+  DEMO_PERSONAS,
+  SHARED_BUSINESS_CATEGORIES,
+  SIMULATED_TODAY,
+} from "./seed-data";
 import {
   analyzeAccountDependencyImpact,
   validateCsvAccountImport,
@@ -70,16 +76,20 @@ export function ChartOfAccountsScreen() {
   const [newReqDept, setNewReqDept] = useState(false);
   const [newReqCc, setNewReqCc] = useState(false);
 
-  // CSV Import Modal
+  // CSV Import Modal (3 Steps: Upload -> Validate -> Mandatory Category Mapping)
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showCsvModal, setShowCsvModal] = useState(false);
-  const [csvStep, setCsvStep] = useState<1 | 2>(1);
+  const [csvStep, setCsvStep] = useState<1 | 2 | 3>(1);
   const [csvFileName, setCsvFileName] = useState<string>("");
   const [csvRawText, setCsvRawText] = useState<string>("");
   const [showRawCsv, setShowRawCsv] = useState(false);
   const [csvDupPolicy, setCsvDupPolicy] = useState<
     "REJECT" | "SKIP" | "UPDATE_METADATA"
   >("REJECT");
+  // Maps imported account code -> standard Villeto categoryId or "NON_SPEND"
+  const [postImportMappings, setPostImportMappings] = useState<
+    Record<string, string>
+  >({});
 
   // Account Detail & Edit Modal (Row Click)
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
@@ -248,8 +258,44 @@ export function ChartOfAccountsScreen() {
     reader.readAsText(file);
   }
 
+  function autoSuggestMappingsForCsv() {
+    if (!csvValidation) return;
+    const suggested: Record<string, string> = {};
+    for (const acc of csvValidation.committableAccounts) {
+      const lower = acc.name.toLowerCase();
+      if (acc.accountType === "LIABILITY" || acc.accountType === "EQUITY" || acc.accountType === "REVENUE") {
+        suggested[acc.code] = "NON_SPEND";
+      } else if (lower.includes("travel") || lower.includes("flight") || lower.includes("transport")) {
+        suggested[acc.code] = "cat_travel";
+      } else if (lower.includes("hotel") || lower.includes("lodging") || lower.includes("accommodat")) {
+        suggested[acc.code] = "cat_lodging";
+      } else if (lower.includes("cloud") || lower.includes("saas") || lower.includes("software") || lower.includes("hosting")) {
+        suggested[acc.code] = "cat_cloud";
+      } else {
+        suggested[acc.code] = "cat_office";
+      }
+    }
+    setPostImportMappings(suggested);
+    toast.success("Auto-suggested Villeto categories — review and adjust if needed");
+  }
+
+  const allImportedAccountsMapped = useMemo(() => {
+    if (!csvValidation || csvValidation.committableAccounts.length === 0) {
+      return false;
+    }
+    return csvValidation.committableAccounts.every(
+      (acc) => Boolean(postImportMappings[acc.code])
+    );
+  }, [csvValidation, postImportMappings]);
+
   function handleCommitCsv() {
     if (!activeEntityId || !csvValidation || !csvValidation.valid) return;
+    if (!allImportedAccountsMapped) {
+      toast.error(
+        "Please map every imported account to a standard Villeto category (or Non-Spend) before finishing."
+      );
+      return;
+    }
     const res = store.commitCsvAccounts(
       activeEntityId,
       csvValidation.committableAccounts
@@ -258,13 +304,31 @@ export function ChartOfAccountsScreen() {
       toast.error(res.error);
       return;
     }
+
+    let mappedCount = 0;
+    for (const acc of csvValidation.committableAccounts) {
+      const choice = postImportMappings[acc.code];
+      if (!choice || choice === "NON_SPEND") continue;
+      const cat = SHARED_BUSINESS_CATEGORIES.find((c) => c.id === choice);
+      if (!cat) continue;
+      const mapRes = store.submitNewMapping({
+        legalEntityId: activeEntityId,
+        categoryId: cat.id,
+        sourceType: cat.requiredSourceType,
+        accountId: acc.id,
+        effectiveFrom: SIMULATED_TODAY,
+      });
+      if (mapRes.ok) mappedCount++;
+    }
+
     toast.success(
-      `Imported ${csvValidation.committableAccounts.length} GL account(s)`
+      `Imported ${csvValidation.committableAccounts.length} GL account(s)${mappedCount > 0 ? ` and submitted ${mappedCount} category mapping(s)` : ""}`
     );
     setShowCsvModal(false);
     setCsvStep(1);
     setCsvFileName("");
     setCsvRawText("");
+    setPostImportMappings({});
   }
 
   function handleConfirmDeactivate() {
@@ -410,27 +474,16 @@ export function ChartOfAccountsScreen() {
             <thead className="bg-[#f7faf9] text-[11px] font-semibold text-[#586660]">
               <tr>
                 <th className="px-4 py-3">Account</th>
-                <th className="px-4 py-3">Type · Normal</th>
-                <th className="px-4 py-3">Posting-Origin Policy</th>
-                <th className="px-4 py-3">Required Dims</th>
+                <th className="px-4 py-3">Type</th>
                 {requiresExternalErpIds && (
-                  <th className="px-4 py-3">External ERP Ref *</th>
+                  <th className="px-4 py-3">External ERP Ref</th>
                 )}
-                <th className="px-4 py-3">Dependencies</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.05]">
               {entityAccounts.map((acc) => {
-                const impact = analyzeAccountDependencyImpact(acc.id, store);
-                const depCount =
-                  (impact?.activeMappings.length || 0) +
-                  (impact?.scheduledMappings.length || 0) +
-                  (impact?.pendingChangeRequests.length || 0) +
-                  (impact?.roleAssignments.length || 0) +
-                  (impact?.instrumentBindings.length || 0) +
-                  (impact?.taxBindings.length || 0);
                 const entityMeta = DEMO_LEGAL_ENTITIES.find(
                   (e) => e.id === acc.legalEntityId
                 );
@@ -471,54 +524,13 @@ export function ChartOfAccountsScreen() {
                         {acc.normalBalance === "DEBIT" ? "Dr" : "Cr"}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          acc.postingOriginClass === "SUMMARY_HEADER"
-                            ? "bg-slate-100 text-slate-700"
-                            : acc.isControlAccount
-                            ? "bg-amber-100 text-amber-800"
-                            : acc.postingOriginClass === "INSTRUMENT"
-                            ? "bg-sky-100 text-sky-800"
-                            : "bg-[#edf7f4] text-[#087f70]"
-                        }`}
-                      >
-                        {acc.postingOriginClass.replaceAll("_", " ")}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-[11px] text-[#586660]">
-                      {acc.requiredDimensions.department ||
-                      acc.requiredDimensions.costCenter
-                        ? [
-                            acc.requiredDimensions.department ? "Dept" : "",
-                            acc.requiredDimensions.costCenter ? "CC" : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" + ")
-                        : "Optional"}
-                    </td>
                     {requiresExternalErpIds && (
                       <td className="px-4 py-3 font-mono text-[11px] text-[#586660]">
-                        {acc.externalAccountId ? (
-                          acc.externalAccountId
-                        ) : acc.isActive && acc.isPostingAllowed ? (
-                          <span className="rounded bg-red-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-red-700">
-                            Missing ID
-                          </span>
-                        ) : (
+                        {acc.externalAccountId || (
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
                     )}
-                    <td className="px-4 py-3 text-[11px] text-[#586660]">
-                      {depCount > 0 ? (
-                        <span className="font-semibold text-[#10231d]">
-                          {depCount} active ref(s)
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">None</span>
-                      )}
-                    </td>
                     <td className="px-4 py-3">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -641,18 +653,11 @@ export function ChartOfAccountsScreen() {
               </Select>
             </div>
             <div className="min-w-0 space-y-1.5">
-              <Label className="text-xs">
-                External ERP Account ID{" "}
-                {requiresExternalErpIds ? "*" : "(Optional)"}
-              </Label>
+              <Label className="text-xs">External ERP Ref (Optional)</Label>
               <Input
                 value={newExternalId}
                 onChange={(e) => setNewExternalId(e.target.value)}
-                placeholder={
-                  requiresExternalErpIds
-                    ? "Required (e.g. EXT-NG-6450)"
-                    : "Optional in Standalone Ledger"
-                }
+                placeholder="Optional (e.g. EXT-NG-6450)"
                 className="h-9 w-full text-xs"
               />
             </div>
@@ -713,11 +718,15 @@ export function ChartOfAccountsScreen() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
               <FileSpreadsheet className="size-4 text-primary" />
-              Import Chart of Accounts (Step {csvStep} of 2)
+              Import Chart of Accounts (Step {csvStep} of 3)
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Download the CSV template, fill in your GL accounts, and upload it
-              for validation before importing.
+              {csvStep === 1 &&
+                "Download the CSV template, fill in your GL accounts, and upload it."}
+              {csvStep === 2 &&
+                "Review row validation before proceeding to mandatory category mapping."}
+              {csvStep === 3 &&
+                "Mandatory step: Map each imported account to a standard Villeto category so spend data stays consistent."}
             </DialogDescription>
           </DialogHeader>
 
@@ -754,8 +763,7 @@ export function ChartOfAccountsScreen() {
                         <th className="px-3 py-1.5 font-mono">name</th>
                         <th className="px-3 py-1.5 font-mono">account_type</th>
                         <th className="px-3 py-1.5 font-mono">
-                          external_account_id{" "}
-                          {requiresExternalErpIds ? "*" : "(optional)"}
+                          external_account_id (optional)
                         </th>
                       </tr>
                     </thead>
@@ -952,13 +960,96 @@ export function ChartOfAccountsScreen() {
             </div>
           )}
 
+          {csvStep === 3 && csvValidation && (
+            <div className="space-y-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-[#f3faf7] px-3.5 py-2.5 text-xs">
+                <p className="text-[#10231d]">
+                  <strong>Mandatory Mapping:</strong> Align each imported
+                  account to a standard Villeto category before saving.
+                </p>
+                <Button
+                  variant="outlinePrimary"
+                  size="sm"
+                  onClick={autoSuggestMappingsForCsv}
+                  className="bg-white text-xs"
+                >
+                  <Sparkles className="size-3.5" />
+                  Auto-Suggest Mappings
+                </Button>
+              </div>
+
+              <div className="max-h-64 overflow-y-auto rounded-xl border border-black/[0.06]">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f7faf9] text-[11px] font-semibold text-[#586660]">
+                    <tr>
+                      <th className="px-3 py-2">Imported GL Account</th>
+                      <th className="px-3 py-2">Type</th>
+                      <th className="px-3 py-2">Standard Villeto Category *</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.05]">
+                    {csvValidation.committableAccounts.map((acc) => (
+                      <tr key={acc.code}>
+                        <td className="px-3 py-2.5 font-semibold text-[#10231d]">
+                          <span className="font-mono text-primary">
+                            {acc.code}
+                          </span>{" "}
+                          {acc.name}
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px] text-[#586660]">
+                          {acc.accountType}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Select
+                            value={postImportMappings[acc.code] || ""}
+                            onValueChange={(val) =>
+                              setPostImportMappings((prev) => ({
+                                ...prev,
+                                [acc.code]: val,
+                              }))
+                            }
+                          >
+                            <SelectTrigger className="h-8.5 w-full bg-white text-xs">
+                              <SelectValue placeholder="Select Villeto category..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {SHARED_BUSINESS_CATEGORIES.map((cat) => (
+                                <SelectItem
+                                  key={cat.id}
+                                  value={cat.id}
+                                  className="text-xs"
+                                >
+                                  {cat.name} ({cat.domain})
+                                </SelectItem>
+                              ))}
+                              <SelectItem
+                                value="NON_SPEND"
+                                className="text-xs text-slate-600"
+                              >
+                                Non-Spend / Balance Sheet Account
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           <DialogFooter className="gap-2">
             {csvStep > 1 && (
-              <Button variant="outline" size="sm" onClick={() => setCsvStep(1)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCsvStep((s) => (s === 3 ? 2 : 1))}
+              >
                 Back
               </Button>
             )}
-            {csvStep === 1 ? (
+            {csvStep === 1 && (
               <Button
                 size="sm"
                 disabled={parsedCsvRows.length === 0}
@@ -966,13 +1057,23 @@ export function ChartOfAccountsScreen() {
               >
                 Validate Rows
               </Button>
-            ) : (
+            )}
+            {csvStep === 2 && (
               <Button
                 size="sm"
                 disabled={!csvValidation?.valid}
+                onClick={() => setCsvStep(3)}
+              >
+                Next: Map Categories
+              </Button>
+            )}
+            {csvStep === 3 && (
+              <Button
+                size="sm"
+                disabled={!allImportedAccountsMapped}
                 onClick={handleCommitCsv}
               >
-                Import Accounts
+                Complete Import &amp; Save Mappings
               </Button>
             )}
           </DialogFooter>
@@ -1017,11 +1118,13 @@ export function ChartOfAccountsScreen() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs">External ERP Code</Label>
+                      <Label className="text-xs">
+                        External ERP Ref (Optional — clear to remove)
+                      </Label>
                       <Input
                         value={editExternalId}
                         onChange={(e) => setEditExternalId(e.target.value)}
-                        placeholder="e.g. EXT-NG-6100"
+                        placeholder="Leave blank if not using an external ERP"
                         className="h-9 font-mono text-xs"
                       />
                     </div>

@@ -753,6 +753,50 @@ export function EntitySettingsScreen() {
 
         <div className="space-y-2">
           <Label className="text-xs font-semibold text-[#10231d]">
+            Fiscal Year Cycle (Start – End Month)
+          </Label>
+          <Select
+            value={String(settings.fiscalYearStartMonth ?? (settings.fiscalCalendarType === "APR_MAR" ? 4 : 1))}
+            disabled={disabled}
+            onValueChange={(val) => {
+              const startMonth = Number(val);
+              update({
+                fiscalYearStartMonth: startMonth,
+                fiscalCalendarType:
+                  startMonth === 1
+                    ? "JAN_DEC"
+                    : startMonth === 4
+                    ? "APR_MAR"
+                    : "CUSTOM",
+              });
+            }}
+          >
+            <SelectTrigger className="h-10 w-full rounded-xl border-black/[0.08] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="1">January – December (Calendar Year)</SelectItem>
+              <SelectItem value="2">February – January</SelectItem>
+              <SelectItem value="3">March – February</SelectItem>
+              <SelectItem value="4">April – March</SelectItem>
+              <SelectItem value="5">May – April</SelectItem>
+              <SelectItem value="6">June – May</SelectItem>
+              <SelectItem value="7">July – June</SelectItem>
+              <SelectItem value="8">August – July</SelectItem>
+              <SelectItem value="9">September – August</SelectItem>
+              <SelectItem value="10">October – September</SelectItem>
+              <SelectItem value="11">November – October</SelectItem>
+              <SelectItem value="12">December – November</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-[#68726d]">
+            Defines the 12-month start and end boundaries when generating fiscal
+            periods (e.g., Feb–Jan).
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label className="text-xs font-semibold text-[#10231d]">
             Ledger Mode
           </Label>
           <Select
@@ -774,10 +818,10 @@ export function EntitySettingsScreen() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="SUBLEDGER_EXPORT">
-                External ERP Sync (Requires External Account Codes)
+                External ERP Sync (Show Optional External ERP Ref)
               </SelectItem>
               <SelectItem value="STANDALONE_GL">
-                Standalone Ledger (External Codes Optional)
+                Standalone Ledger (Hide External ERP Ref)
               </SelectItem>
             </SelectContent>
           </Select>
@@ -810,9 +854,9 @@ export function EntitySettingsScreen() {
                 </Select>
               </div>
               <p className="text-[11px] text-[#586660]">
-                Shows the <strong>External Ref</strong> column in Chart of
-                Accounts and requires an External ERP ID on every active GL
-                account.
+                Shows the optional <strong>External ERP Ref</strong> column in
+                Chart of Accounts so Finance can store or clear external ERP
+                account IDs whenever available.
               </p>
             </div>
           ) : (

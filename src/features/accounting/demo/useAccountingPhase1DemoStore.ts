@@ -168,7 +168,8 @@ interface AccountingPhase1DemoState {
   generateFiscalYear: (
     entityId: DemoLegalEntityId,
     year: number,
-    includePeriod13: boolean
+    includePeriod13: boolean,
+    startMonthOverride?: number
   ) => { ok: boolean; error?: string };
 
   approveChangeRequest: (requestId: string) => { ok: boolean; error?: string };
@@ -382,19 +383,6 @@ export const useAccountingPhase1DemoStore = create<AccountingPhase1DemoState>()(
               error: `Account code ${input.code} already exists in this legal entity.`,
             };
           }
-          const settings = get().settingsByEntity[input.legalEntityId];
-          if (
-            settings.ledgerAuthorityMode === "SUBLEDGER_EXPORT" &&
-            input.isPostingAllowed &&
-            !input.externalAccountId?.trim()
-          ) {
-            return {
-              ok: false,
-              error:
-                "External ERP account ID is required for postable accounts in Subledger Export mode.",
-            };
-          }
-
           const newAcc: AccountingAccount = {
             ...input,
             id: `acc_${input.legalEntityId}_${input.code}_${Date.now()}`,
@@ -425,22 +413,10 @@ export const useAccountingPhase1DemoStore = create<AccountingPhase1DemoState>()(
           if (!nextName) {
             return { ok: false, error: "Account name is required." };
           }
-          const settings = get().settingsByEntity[target.legalEntityId];
           const nextExt =
             patch.externalAccountId !== undefined
               ? patch.externalAccountId.trim() || undefined
               : target.externalAccountId;
-          if (
-            settings.ledgerAuthorityMode === "SUBLEDGER_EXPORT" &&
-            target.isPostingAllowed &&
-            !nextExt
-          ) {
-            return {
-              ok: false,
-              error:
-                "External account code is required in External ERP Sync mode.",
-            };
-          }
 
           set((s) => ({
             accounts: s.accounts.map((a) =>
@@ -886,7 +862,12 @@ export const useAccountingPhase1DemoStore = create<AccountingPhase1DemoState>()(
           return { ok: true };
         },
 
-        generateFiscalYear: (entityId, year, includePeriod13) => {
+        generateFiscalYear: (
+          entityId,
+          year,
+          includePeriod13,
+          startMonthOverride
+        ) => {
           const err = checkWritable(entityId);
           if (err) return { ok: false, error: err };
 
@@ -901,21 +882,41 @@ export const useAccountingPhase1DemoStore = create<AccountingPhase1DemoState>()(
           }
 
           const settings = get().settingsByEntity[entityId];
+          const startMonth =
+            startMonthOverride ??
+            settings.fiscalYearStartMonth ??
+            (settings.fiscalCalendarType === "APR_MAR" ? 4 : 1);
+          const calType =
+            startMonth === 1
+              ? "JAN_DEC"
+              : startMonth === 4
+              ? "APR_MAR"
+              : "CUSTOM";
+
           const generated = buildFiscalYearPeriods(
             entityId,
             year,
-            settings.fiscalCalendarType,
+            calType,
             includePeriod13,
-            "FUTURE"
+            "FUTURE",
+            startMonth
           );
 
           set((s) => ({
+            settingsByEntity: {
+              ...s.settingsByEntity,
+              [entityId]: {
+                ...s.settingsByEntity[entityId],
+                fiscalCalendarType: calType,
+                fiscalYearStartMonth: startMonth,
+              },
+            },
             periods: [...s.periods, ...generated],
             auditLogs: [
               pushAudit(
                 entityId,
                 "GENERATE_FISCAL_YEAR",
-                `Generated contiguous FY ${year} (${settings.fiscalCalendarType}, ${generated.length} periods${includePeriod13 ? " incl. Period 13 Adjustment" : ""}).`
+                `Generated contiguous FY ${year} (${generated[0].startDate} → ${generated[11].endDate}, ${generated.length} periods${includePeriod13 ? " incl. Period 13 Adjustment" : ""}).`
               ),
               ...s.auditLogs,
             ],

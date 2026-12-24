@@ -352,7 +352,7 @@ describe("Accounting Phase 1 — 47-Case ERP Acceptance Suite", () => {
     expect(extCheck?.severity).toBe("PASS");
   });
 
-  it("19. Missing external_account_id in SUBLEDGER_EXPORT mode fails validation", () => {
+  it("19. Missing external_account_id in SUBLEDGER_EXPORT mode surfaces a soft WARNING without blocking setup", () => {
     const state = baseNgState();
     state.accounts.push({
       id: "acc_ng_missing_ext",
@@ -371,7 +371,7 @@ describe("Accounting Phase 1 — 47-Case ERP Acceptance Suite", () => {
     });
     const checks = runPreActivationValidation("le_ng", state);
     const extCheck = checks.find((c) => c.id === "chk_ext_ids");
-    expect(extCheck?.severity).toBe("BLOCKER");
+    expect(extCheck?.severity).toBe("WARNING");
   });
 
   it("20. Rejects CLOSED -> OPEN reopen by Maker/Viewer and requires >=20 char reason for Controller", () => {
@@ -892,5 +892,26 @@ describe("Accounting Phase 1 — 47-Case ERP Acceptance Suite", () => {
     );
     expect(res.ok).toBe(true);
     expect(res.resolvedAccountingDate).toBe("2026-12-31");
+  });
+
+  it("48. Generates and validates custom Feb–Jan fiscal year boundaries (fiscalYearStartMonth = 2)", () => {
+    const febPeriods = buildFiscalYearPeriods(
+      "le_gh",
+      2026,
+      "CUSTOM",
+      true,
+      undefined,
+      2
+    );
+    expect(febPeriods[0].startDate).toBe("2026-02-01");
+    expect(febPeriods[11].endDate).toBe("2027-01-31");
+    expect(febPeriods[12].startDate).toBe("2027-01-31");
+    const ghFebSettings = {
+      ...INITIAL_SETTINGS.le_gh,
+      fiscalCalendarType: "CUSTOM" as const,
+      fiscalYearStartMonth: 2,
+    };
+    const res = validatePeriodContiguity(febPeriods, ghFebSettings);
+    expect(res.ok).toBe(true);
   });
 });
