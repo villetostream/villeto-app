@@ -7,9 +7,11 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Ban,
   Building2,
   CheckCircle2,
   Clock,
+  Info,
   Landmark,
   Loader2,
   Mail,
@@ -37,7 +39,10 @@ import {
 } from "@/components/ui/select";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useVendorNetworkEmailCheck } from "@/queries/vendors/vendor-network";
+import {
+  evaluateEmailCheckForExternalSupplier,
+  useVendorNetworkEmailCheck,
+} from "@/queries/vendors/vendor-network";
 import {
   DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
   EXTERNAL_SUPPLIER_CATEGORIES,
@@ -162,9 +167,11 @@ export function AddExternalSupplierModal({
     legalEntityId,
   );
   const emailCheck = isValidContactEmail ? emailCheckQuery.data : undefined;
-  const isEmailBlocked = Boolean(
-    emailCheck && (!emailCheck.available || emailCheck.exists),
-  );
+  const emailDecision = evaluateEmailCheckForExternalSupplier(emailCheck);
+  const isEmailBlocked =
+    emailDecision === "blocked" ||
+    emailDecision === "existing_in_entity" ||
+    emailDecision === "existing_registered_vendor";
   const isEmailCheckPending =
     EMAIL_PATTERN.test(contactEmail.trim()) &&
     (contactEmail.trim() !== debouncedEmail || emailCheckQuery.isFetching);
@@ -689,90 +696,126 @@ export function AddExternalSupplierModal({
                           {fieldErrors.contactEmail}
                         </p>
                       )}
-                      {!isEmailCheckPending && emailCheck?.available && (
-                        <p className="flex items-center gap-1 text-[11px] font-medium text-[#087f70]">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Email available — ready for the next step
-                        </p>
-                      )}
+                      {!isEmailCheckPending &&
+                        emailDecision === "available" && (
+                          <p className="flex items-center gap-1 text-[11px] font-medium text-[#087f70]">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Email available — ready for the next step
+                          </p>
+                        )}
                     </div>
                   </div>
 
-                  {/* Existing Villeto identity detected by /vendor-network/email/check */}
-                  {isEmailBlocked && emailCheck && (
-                    <div className="rounded-[10px] border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5">
+                  {/* Linkable company external supplier (`nextAction: "link"` / `"existing"` in another entity) */}
+                  {!isEmailCheckPending &&
+                    emailDecision === "link_company_supplier" &&
+                    emailCheck && (
+                      <div className="rounded-[10px] border border-[#c8ece4] bg-[#f0faf8] p-3.5 space-y-1.5">
+                        <div className="flex items-start gap-2">
+                          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#087f70]" />
+                          <div className="space-y-1">
+                            <p className="text-[12px] font-bold text-[#10231d]">
+                              Existing company supplier — link to this legal
+                              entity
+                            </p>
+                            <p className="text-[12px] leading-snug text-[#52605b]">
+                              {emailCheck.message ||
+                                "This external supplier already exists in another legal entity of your company. Continue to link and configure them for this legal entity."}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Hard-blocked or conflicting existing identity (`block` / `existing`) */}
+                  {!isEmailCheckPending && isEmailBlocked && emailCheck && (
+                    <div
+                      role="alert"
+                      className={`rounded-[10px] border p-3.5 space-y-2.5 ${
+                        emailDecision === "blocked"
+                          ? "border-rose-200 bg-rose-50/80"
+                          : "border-amber-200 bg-amber-50/80"
+                      }`}
+                    >
                       <div className="flex items-start gap-2">
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        {emailDecision === "blocked" ? (
+                          <Ban className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                        ) : (
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        )}
                         <div className="space-y-1">
-                          <p className="text-[12px] font-bold text-amber-950">
-                            Email already exists on Villeto
+                          <p
+                            className={`text-[12px] font-bold ${
+                              emailDecision === "blocked"
+                                ? "text-rose-950"
+                                : "text-amber-950"
+                            }`}
+                          >
+                            {emailDecision === "blocked"
+                              ? "Cannot use this email"
+                              : emailDecision === "existing_in_entity"
+                                ? "External supplier already linked to this legal entity"
+                                : "Already a Registered Villeto Vendor"}
                           </p>
-                          <p className="text-[12px] leading-snug text-amber-900">
+                          <p
+                            className={`text-[12px] leading-snug ${
+                              emailDecision === "blocked"
+                                ? "text-rose-900"
+                                : "text-amber-900"
+                            }`}
+                          >
                             {emailCheck.message ||
-                              "This email is already registered. Use the recommended next action instead of creating another identity."}
+                              (emailDecision === "existing_in_entity"
+                                ? "This external supplier is already linked to the selected legal entity."
+                                : emailDecision === "existing_registered_vendor"
+                                  ? "This email belongs to a registered Villeto vendor. Use Registered Vendors instead of creating an external supplier."
+                                  : "This email belongs to an existing Villeto user account and cannot be used to create an external supplier.")}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        {emailCheck.externalSupplierInCompany && (
-                          <span className="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                            External Supplier (This Company)
-                          </span>
-                        )}
-                        {emailCheck.registeredVendor && (
-                          <span className="rounded-full border border-[#c8ece4] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#087f70]">
-                            Registered Vendor
-                          </span>
-                        )}
-                        {emailCheck.registeredUser && (
-                          <span className="rounded-full border border-black/[0.08] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#52605b]">
-                            Existing Villeto User
-                          </span>
-                        )}
-                      </div>
-
-                      {source === "create_bill" ? (
-                        <p className="text-[11px] font-medium text-amber-950">
-                          Close this modal and select the existing{" "}
-                          {emailCheck.registeredVendor
-                            ? "Villeto vendor"
-                            : "external supplier"}{" "}
-                          directly from the supplier dropdown.
-                        </p>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          {emailCheck.externalSupplierInCompany && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => {
-                                handleOpenChange(false);
-                                router.push("/vendors?tab=external");
-                              }}
-                              className="h-8 gap-1.5 rounded-[8px] bg-[#087f70] text-[12px] font-semibold text-white hover:bg-[#076b5e]"
-                            >
-                              Go to External Suppliers
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          {emailCheck.registeredVendor && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                handleOpenChange(false);
-                                router.push("/vendors");
-                              }}
-                              className="h-8 gap-1.5 rounded-[8px] border-[#087f70]/40 bg-white text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
-                            >
-                              View Registered Vendors
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      )}
+                      {emailDecision !== "blocked" &&
+                        (source === "create_bill" ? (
+                          <p className="text-[11px] font-medium text-amber-950">
+                            Close this modal and select the existing{" "}
+                            {emailDecision === "existing_registered_vendor"
+                              ? "Villeto vendor"
+                              : "external supplier"}{" "}
+                            directly from the supplier dropdown.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {emailDecision === "existing_in_entity" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  handleOpenChange(false);
+                                  router.push("/vendors?tab=external");
+                                }}
+                                className="h-8 gap-1.5 rounded-[8px] bg-[#087f70] text-[12px] font-semibold text-white hover:bg-[#076b5e]"
+                              >
+                                Go to External Suppliers
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {emailDecision === "existing_registered_vendor" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  handleOpenChange(false);
+                                  router.push("/vendors");
+                                }}
+                                className="h-8 gap-1.5 rounded-[8px] border-[#087f70]/40 bg-white text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
+                              >
+                                View Registered Vendors
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
                     </div>
                   )}
 
