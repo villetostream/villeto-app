@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
+  Ban,
   Building2,
   CheckCircle2,
   ChevronRight,
+  Info,
   Loader2,
 } from "lucide-react";
 import {
@@ -25,25 +27,33 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  evaluateEmailCheckForVendorInvite,
   useVendorLookup,
   useKnownVendorLookup,
   useVendorNetworkEmailCheck,
   useInviteVendorV2,
   normalizeConnectedLegalEntities,
   isLegalEntitySelectionRequiredError,
+  type KnownVendorLookupType,
 } from "@/queries/vendors/vendor-network";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
 import { useAuthStore } from "@/stores/auth-stores";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
-import { getApiErrorMessage, getString, pickString } from "@/lib/types/api-error";
+import {
+  getApiErrorMessage,
+  getString,
+  pickString,
+} from "@/lib/types/api-error";
 
 interface AddVendorDialogProps {
   open: boolean;
   onClose: () => void;
   onSuccess?: () => void;
 }
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AddVendorDialog({
   open,
@@ -63,9 +73,10 @@ export function AddVendorDialog({
       s.can("vendor.entity_configuration", "manage"),
   );
 
-  const [email, setEmail] = useState("");
+  const [lookupType, setLookupType] = useState<KnownVendorLookupType>("email");
+  const [inputValue, setInputValue] = useState("");
+  const [debouncedInput, setDebouncedInput] = useState("");
   const [legalName, setLegalName] = useState("");
-  const [debouncedEmail, setDebouncedEmail] = useState("");
   const [selectedEntityId, setSelectedEntityId] = useState<string>("");
 
   const eligibleLegalEntities = useMemo(
@@ -87,23 +98,20 @@ export function AddVendorDialog({
 
   useEffect(() => {
     if (!open) {
-      setEmail("");
+      setLookupType("email");
+      setInputValue("");
+      setDebouncedInput("");
       setLegalName("");
-      setDebouncedEmail("");
       setSelectedEntityId("");
     }
   }, [open]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedEmail(email.trim());
+      setDebouncedInput(inputValue.trim());
     }, 350);
     return () => clearTimeout(timer);
-  }, [email]);
-
-  const isValidEmail = Boolean(
-    debouncedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(debouncedEmail),
-  );
+  }, [inputValue]);
 
   const effectiveLegalEntityId =
     selectedEntityId ||
@@ -115,43 +123,64 @@ export function AddVendorDialog({
         ? eligibleLegalEntities[0].legalEntityId
         : undefined);
 
-  const { data: lookupResult, isFetching: isLookingUp } = useVendorLookup(
+  const isEmailMode = lookupType === "email";
+  const isValidEmailInput = isEmailMode && EMAIL_REGEX.test(debouncedInput);
+  const isValidIdentifierInput = !isEmailMode && debouncedInput.length >= 3;
+
+  // When searching by CAC or TIN, look up the known Villeto vendor first to resolve their email
+  const registryLookupQuery = useKnownVendorLookup(
+    debouncedInput,
+    open && isValidIdentifierInput,
+    effectiveLegalEntityId,
+    lookupType,
+  );
+
+  const resolvedEmail = isEmailMode
+    ? isValidEmailInput
+      ? debouncedInput
+      : ""
+    : registryLookupQuery.data?.vendor?.email || "";
+
+  // Authoritative identity & next-action check (`POST /vendor-network/email/check`)
+  const emailCheckQuery = useVendorNetworkEmailCheck(
+    resolvedEmail,
+    open && Boolean(resolvedEmail),
+    effectiveLegalEntityId,
+  );
+  const emailCheck = resolvedEmail ? emailCheckQuery.data : undefined;
+  const emailDecision = evaluateEmailCheckForVendorInvite(emailCheck);
+
+  // Check company / entity relationship (`GET /vendor-network/administration/vendors?search=...&isPaymentEnabled=true`)
+  // only when email-check indicates the vendor already exists in this company/entity (or as fallback on error).
+  const shouldLookupCompanyVendor =
+    open &&
+    Boolean(resolvedEmail) &&
+    (emailDecision === "existing_in_entity" ||
+      emailDecision === "link_company_vendor" ||
+      emailCheckQuery.isError);
+
+  const companyLookupQuery = useVendorLookup(
     "email",
-    debouncedEmail,
-    open && isValidEmail,
+    resolvedEmail,
+    shouldLookupCompanyVendor,
     { useMasterDirectory: canManageMasterList, isPaymentEnabled: true },
   );
 
-  const { data: knownVendorResult, isFetching: isLookingUpKnownVendor } =
-    useKnownVendorLookup(
-      debouncedEmail,
-      open && isValidEmail,
-      effectiveLegalEntityId,
-    );
-
-  const { data: emailCheck, isFetching: isCheckingEmail } =
-    useVendorNetworkEmailCheck(
-      debouncedEmail,
-      open && isValidEmail,
-      effectiveLegalEntityId,
-    );
-
-  const isChecking = isLookingUp || isLookingUpKnownVendor || isCheckingEmail;
-
-  const inviteMutation = useInviteVendorV2();
-
-  const rawMatchedVendor = lookupResult?.data?.vendor || null;
+  const rawMatchedVendor = companyLookupQuery.data?.data?.vendor || null;
   const matchedVendor = rawMatchedVendor
     ? (() => {
         const { legalEntityCount, legalEntities: connected } =
           normalizeConnectedLegalEntities(rawMatchedVendor);
         const activeEntityId =
-          workspaceSelection && workspaceSelection !== "all"
+          effectiveLegalEntityId ||
+          (workspaceSelection && workspaceSelection !== "all"
             ? workspaceSelection
-            : null;
-        const alreadyInCurrentEntity = activeEntityId
-          ? connected.some((e) => e.legalEntityId === activeEntityId)
-          : false;
+            : null);
+        const alreadyInCurrentEntity =
+          Boolean(emailCheck?.vendorLinkedToSelectedEntity) ||
+          (activeEntityId
+            ? connected.some((e) => e.legalEntityId === activeEntityId)
+            : false);
 
         return {
           id:
@@ -163,13 +192,70 @@ export function AddVendorDialog({
               "legalName",
               "displayName",
               "name",
-            ) || debouncedEmail,
-          email: getString(rawMatchedVendor.email) || debouncedEmail,
+            ) || resolvedEmail,
+          email: getString(rawMatchedVendor.email) || resolvedEmail,
           legalEntityCount,
           alreadyInCurrentEntity,
         };
       })()
     : null;
+
+  // Prefill known Villeto vendor details (`GET /vendor-network/vendor-lookup?type=email&value=...`)
+  // strictly when allowed to proceed (never when emailDecision === "blocked").
+  const shouldLookupKnownByEmail =
+    open &&
+    isEmailMode &&
+    Boolean(resolvedEmail) &&
+    emailDecision !== "blocked" &&
+    emailDecision !== "existing_in_entity" &&
+    (emailDecision === "prefill_known_vendor" ||
+      (emailDecision === "link_company_vendor" &&
+        !companyLookupQuery.isFetching &&
+        !matchedVendor) ||
+      emailCheckQuery.isError);
+
+  const emailKnownLookupQuery = useKnownVendorLookup(
+    resolvedEmail,
+    shouldLookupKnownByEmail,
+    effectiveLegalEntityId,
+    "email",
+  );
+
+  const knownVendorResult = isEmailMode
+    ? emailKnownLookupQuery.data
+    : registryLookupQuery.data;
+
+  const isHardBlocked = emailDecision === "blocked";
+  const isAlreadyInSelectedEntityWithoutCard =
+    emailDecision === "existing_in_entity" &&
+    !companyLookupQuery.isFetching &&
+    !matchedVendor;
+
+  const knownVendor =
+    !isHardBlocked &&
+    !matchedVendor &&
+    emailDecision !== "existing_in_entity" &&
+    knownVendorResult?.found &&
+    knownVendorResult.vendor
+      ? knownVendorResult.vendor
+      : null;
+
+  const isTypingPending = inputValue.trim() !== debouncedInput;
+  const isChecking =
+    isTypingPending ||
+    registryLookupQuery.isFetching ||
+    emailCheckQuery.isFetching ||
+    companyLookupQuery.isFetching ||
+    emailKnownLookupQuery.isFetching;
+
+  const registryNoMatch =
+    !isEmailMode &&
+    isValidIdentifierInput &&
+    !isChecking &&
+    registryLookupQuery.data !== undefined &&
+    !registryLookupQuery.data.found;
+
+  const inviteMutation = useInviteVendorV2();
 
   const handleReviewVendor = () => {
     if (!matchedVendor?.id) return;
@@ -183,29 +269,27 @@ export function AddVendorDialog({
     );
   };
 
-  const knownVendor =
-    !matchedVendor && knownVendorResult?.found && knownVendorResult.vendor
-      ? knownVendorResult.vendor
-      : null;
+  const canInviteNewOrKnown =
+    Boolean(resolvedEmail) &&
+    !isChecking &&
+    !isHardBlocked &&
+    !isAlreadyInSelectedEntityWithoutCard &&
+    !matchedVendor;
 
-  // Block only if NOT already matched in company entities and NOT a known Villeto vendor
-  // returned by /vendor-network/vendor-lookup (e.g. already an external supplier in company
-  // or a non-vendor Villeto user account).
-  const emailBlockedByExistingIdentity = Boolean(
-    !matchedVendor &&
-      !knownVendor &&
-      emailCheck &&
-      (!emailCheck.available || emailCheck.exists) &&
-      (emailCheck.externalSupplierInCompany || !emailCheck.registeredVendor),
-  );
+  const showNewVendorFields =
+    isEmailMode &&
+    canInviteNewOrKnown &&
+    !knownVendor &&
+    (emailDecision === "new_vendor" ||
+      emailDecision === "existing_external_supplier" ||
+      emailCheckQuery.isError);
 
   const handleContinueInvite = async () => {
-    if (!isValidEmail || emailBlockedByExistingIdentity) return;
-
     if (matchedVendor) {
       handleReviewVendor();
       return;
     }
+    if (!canInviteNewOrKnown) return;
 
     if (requiresWorkspaceSwitch) {
       toast.error(
@@ -219,10 +303,11 @@ export function AddVendorDialog({
       return;
     }
 
+    const targetEmail = knownVendor?.email || resolvedEmail;
     const derivedName =
       knownVendor?.legalName ||
       legalName.trim() ||
-      debouncedEmail
+      targetEmail
         .split("@")[0]
         .replace(/[._-]+/g, " ")
         .replace(/\b\w/g, (c) => c.toUpperCase()) ||
@@ -230,9 +315,8 @@ export function AddVendorDialog({
 
     try {
       await inviteMutation.mutateAsync({
-        email: knownVendor?.email || debouncedEmail,
+        email: targetEmail,
         legalName: derivedName,
-        // No registry identifier is collected here, so do not request verification.
         verificationRequested: false,
         ...(effectiveLegalEntityId
           ? { legalEntityId: effectiveLegalEntityId }
@@ -257,13 +341,26 @@ export function AddVendorDialog({
     }
   };
 
-  const lookupCompletedNoMatch =
-    isValidEmail &&
-    !isChecking &&
-    lookupResult !== undefined &&
-    !matchedVendor &&
-    !knownVendor &&
-    !emailBlockedByExistingIdentity;
+  const inputMeta: Record<
+    KnownVendorLookupType,
+    { label: string; placeholder: string; inputType: "email" | "text" }
+  > = {
+    email: {
+      label: "Email address",
+      placeholder: "Enter vendor email",
+      inputType: "email",
+    },
+    cac: {
+      label: "CAC / Registration number",
+      placeholder: "e.g. RC-1492038",
+      inputType: "text",
+    },
+    tin: {
+      label: "Tax ID / TIN",
+      placeholder: "e.g. 28941022-0001",
+      inputType: "text",
+    },
+  };
 
   return (
     <Dialog open={open} onOpenChange={(val) => !val && onClose()}>
@@ -273,26 +370,55 @@ export function AddVendorDialog({
             Add Vendor
           </DialogTitle>
           <DialogDescription className="text-[13px] text-[#68726d]">
-            Enter vendor details to invite them
+            Look up an existing Villeto vendor or invite a new vendor by email
           </DialogDescription>
         </DialogHeader>
 
         <div className="mt-5 space-y-4">
+          {/* Lookup Mode Selector (Email | CAC | TIN) */}
+          <div className="inline-flex rounded-[9px] bg-[#f5f7f6] p-1">
+            {(
+              [
+                { id: "email", label: "Email" },
+                { id: "cac", label: "CAC" },
+                { id: "tin", label: "TIN" },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => {
+                  setLookupType(mode.id);
+                  setInputValue("");
+                  setDebouncedInput("");
+                  setLegalName("");
+                }}
+                className={`rounded-[7px] px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
+                  lookupType === mode.id
+                    ? "bg-white text-[#0b100e] font-semibold shadow-xs"
+                    : "text-[#68726d] hover:text-[#0b100e]"
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
           <div className="space-y-2">
             <label
-              htmlFor="vendor-invite-email"
+              htmlFor="vendor-invite-identifier"
               className="text-[13px] font-medium text-[#0b100e] block"
             >
-              Email address
+              {inputMeta[lookupType].label}
             </label>
             <div className="relative">
               <input
-                id="vendor-invite-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter vendor email"
-                className="w-full h-11 px-3.5 rounded-[8px] border border-black/[0.12] bg-white text-[14px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] transition-colors"
+                id="vendor-invite-identifier"
+                type={inputMeta[lookupType].inputType}
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder={inputMeta[lookupType].placeholder}
+                className="w-full h-11 px-3.5 pr-9 rounded-[8px] border border-black/[0.12] bg-white text-[14px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] transition-colors"
                 autoFocus
               />
               {isChecking && (
@@ -303,82 +429,97 @@ export function AddVendorDialog({
             </div>
           </div>
 
-          {/* Existing Villeto identity detected by /vendor-network/email/check */}
-          {emailBlockedByExistingIdentity && emailCheck && (
-            <div className="rounded-[10px] border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5 animate-in fade-in-50 duration-200">
+          {/* No vendor found when searching by CAC or TIN */}
+          {registryNoMatch && (
+            <div className="rounded-[10px] border border-amber-200 bg-amber-50/80 p-3.5 space-y-2 animate-in fade-in-50 duration-200">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <div className="space-y-1 min-w-0">
-                  <p className="text-[12px] font-bold text-amber-950">
-                    Email already exists on Villeto
-                  </p>
-                  <p className="text-[12px] text-amber-900 leading-snug">
-                    {emailCheck.message ||
-                      "This email is already registered. Use the recommended next action instead of creating another identity."}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {emailCheck.registeredVendor && (
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#087f70] border border-[#c8ece4]">
-                    Registered Vendor
-                  </span>
-                )}
-                {emailCheck.externalSupplierInCompany && (
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900 border border-amber-200">
-                    External Supplier (This Company)
-                  </span>
-                )}
-                {emailCheck.registeredUser && (
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#52605b] border border-black/[0.08]">
-                    Existing Villeto User
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {emailCheck.externalSupplierInCompany && (
+                <p className="text-[12px] text-amber-900 leading-snug">
+                  No existing Villeto vendor matched that{" "}
+                  <strong>{lookupType.toUpperCase()}</strong>. Switch to{" "}
                   <button
                     type="button"
                     onClick={() => {
-                      onClose();
-                      router.push("/vendors?tab=external");
+                      setLookupType("email");
+                      setInputValue("");
+                      setDebouncedInput("");
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#087f70] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#076b5e] transition-colors cursor-pointer"
+                    className="font-semibold text-[#087f70] underline cursor-pointer"
                   >
-                    Go to External Suppliers
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {emailCheck.registeredVendor && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      router.push("/vendors");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#087f70]/40 bg-white px-3 py-1.5 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8] transition-colors cursor-pointer"
-                  >
-                    View Registered Vendors
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                    Email
+                  </button>{" "}
+                  to invite a new vendor.
+                </p>
               </div>
             </div>
           )}
 
-          {/* Match found banner & card */}
-          {matchedVendor && (
+          {/* Hard-blocked email (`nextAction: "block"` / `canProceed: false`) */}
+          {isHardBlocked && emailCheck && (
+            <div
+              role="alert"
+              className="rounded-[10px] border border-rose-200 bg-rose-50/80 p-3.5 space-y-2.5 animate-in fade-in-50 duration-200"
+            >
+              <div className="flex items-start gap-2">
+                <Ban className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <div className="space-y-1 min-w-0">
+                  <p className="text-[12px] font-bold text-rose-950">
+                    Cannot invite this email
+                  </p>
+                  <p className="text-[12px] text-rose-900 leading-snug">
+                    {emailCheck.message ||
+                      "This email belongs to an existing Villeto user account and cannot be used to create or invite a vendor. Use a different supplier email."}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Already linked to selected entity (fallback when directory card isn't loaded) */}
+          {isAlreadyInSelectedEntityWithoutCard && emailCheck && (
+            <div className="rounded-[10px] border border-[#c8ece4] bg-[#f0faf8] p-3.5 space-y-2.5 animate-in fade-in-50 duration-200">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#087f70] shrink-0 mt-0.5" />
+                <div className="space-y-1 min-w-0">
+                  <p className="text-[12px] font-bold text-[#10231d]">
+                    Vendor already connected to this legal entity
+                  </p>
+                  <p className="text-[12px] text-[#52605b] leading-snug">
+                    {emailCheck.message ||
+                      "This vendor is already linked to your selected legal entity."}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  router.push("/vendors");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#087f70] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#076b5e] transition-colors cursor-pointer"
+              >
+                View Registered Vendors
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Match found in company / entity directory (`existing` or `link`) */}
+          {matchedVendor && !isHardBlocked && (
             <div className="space-y-2.5 pt-1 animate-in fade-in-50 duration-200">
               <div className="flex items-center gap-1.5 text-[#0b100e]">
                 <CheckCircle2 className="w-4 h-4 text-[#087f70]" />
-                <span className="text-[13px] font-bold">Match found</span>
+                <span className="text-[13px] font-bold">
+                  {matchedVendor.alreadyInCurrentEntity
+                    ? "Already connected"
+                    : "Existing company vendor — link to entity"}
+                </span>
               </div>
               <p className="text-[12px] text-[#68726d] leading-snug">
-                {matchedVendor.alreadyInCurrentEntity
-                  ? "This vendor is already connected to your selected legal entity."
-                  : "The vendor was found in your other legal entity, you can review and add them."}
+                {emailCheck?.message ||
+                  (matchedVendor.alreadyInCurrentEntity
+                    ? "This vendor is already connected to your selected legal entity."
+                    : "This vendor exists in another legal entity of your company. Review and link them to this legal entity.")}
               </p>
 
               <button
@@ -410,6 +551,38 @@ export function AddVendorDialog({
             </div>
           )}
 
+          {/* Existing external supplier notice when inviting to become a Registered Vendor */}
+          {emailDecision === "existing_external_supplier" &&
+            emailCheck &&
+            !matchedVendor &&
+            !knownVendor && (
+              <div className="rounded-[10px] border border-amber-200 bg-amber-50/80 p-3.5 space-y-2 animate-in fade-in-50 duration-200">
+                <div className="flex items-start gap-2">
+                  <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-[12px] font-bold text-amber-950">
+                      Currently an External Supplier in your company
+                    </p>
+                    <p className="text-[12px] text-amber-900 leading-snug">
+                      {emailCheck.message ||
+                        "This email is already saved as an external supplier. You can view them in External Suppliers or continue below to invite them as a registered Villeto vendor."}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    router.push("/vendors?tab=external");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-50 transition-colors cursor-pointer"
+                >
+                  View in External Suppliers
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
           {/* Known Villeto vendor prefilled from GET /vendor-network/vendor-lookup (read-only) */}
           {knownVendor && (
             <div className="space-y-3 pt-1 animate-in fade-in-50 duration-200">
@@ -421,12 +594,27 @@ export function AddVendorDialog({
                   </span>
                 </div>
                 <p className="text-[12px] text-[#52605b] leading-snug">
-                  Details below are prefilled from their Villeto profile and
-                  cannot be edited. Send the invitation to connect them.
+                  {emailCheck?.message ||
+                    "Details below are prefilled from their Villeto profile and cannot be edited. Send the invitation to connect them."}
                 </p>
               </div>
 
               <div className="space-y-2.5">
+                {!isEmailMode && (
+                  <div className="space-y-1">
+                    <label className="text-[12px] font-medium text-[#52605b] block">
+                      Vendor Email
+                    </label>
+                    <input
+                      type="text"
+                      value={knownVendor.email}
+                      readOnly
+                      disabled
+                      className="w-full h-10 px-3.5 rounded-[8px] border border-black/[0.08] bg-[#f5f7f6] text-[13px] text-[#10231d] cursor-not-allowed"
+                    />
+                  </div>
+                )}
+
                 <div className="space-y-1">
                   <label className="text-[12px] font-medium text-[#52605b] block">
                     Legal Business Name
@@ -532,8 +720,8 @@ export function AddVendorDialog({
             </div>
           )}
 
-          {/* New vendor fields when lookup completes with no existing match */}
-          {lookupCompletedNoMatch && (
+          {/* New vendor fields when email is available */}
+          {showNewVendorFields && (
             <div className="space-y-3.5 pt-1 animate-in fade-in-50 duration-200">
               <div className="space-y-1.5">
                 <label
@@ -600,25 +788,25 @@ export function AddVendorDialog({
               Cancel
             </button>
 
-            {matchedVendor ? (
+            {matchedVendor && !isHardBlocked ? (
               <button
                 type="button"
                 onClick={handleReviewVendor}
                 className="h-10 px-5 rounded-[8px] bg-[#00a389] hover:bg-[#008f78] text-white text-[13px] font-semibold transition-colors shadow-sm flex items-center gap-2 cursor-pointer"
               >
-                Review Vendor
+                {matchedVendor.alreadyInCurrentEntity
+                  ? "View Vendor"
+                  : "Review & Link Vendor"}
               </button>
             ) : (
               <button
                 type="button"
-                onClick={handleContinueInvite}
+                onClick={() => void handleContinueInvite()}
                 disabled={
-                  !isValidEmail ||
+                  !canInviteNewOrKnown ||
                   inviteMutation.isPending ||
-                  isChecking ||
                   entitiesLoading ||
-                  emailBlockedByExistingIdentity ||
-                  ((lookupCompletedNoMatch || Boolean(knownVendor)) &&
+                  ((showNewVendorFields || Boolean(knownVendor)) &&
                     (requiresWorkspaceSwitch ||
                       (showEntityPicker && !effectiveLegalEntityId)))
                 }

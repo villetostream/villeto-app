@@ -9,6 +9,21 @@ import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
 import { asArray, asRecord, getString, isRecord, pickString } from "@/lib/types/api-error";
 import { logger } from "@/lib/logger";
+import {
+  parseVendorNetworkEmailCheck,
+  type VendorNetworkEmailCheckResult,
+} from "./email-check";
+
+export {
+  evaluateEmailCheckForExternalSupplier,
+  evaluateEmailCheckForVendorInvite,
+  normalizeEmailCheckAction,
+  parseVendorNetworkEmailCheck,
+  type CanonicalEmailCheckAction,
+  type ExternalSupplierEmailDecision,
+  type VendorInviteEmailDecision,
+  type VendorNetworkEmailCheckResult,
+} from "./email-check";
 
 // ─── Canonical V2 Types ───────────────────────────────────────────────────────
 
@@ -2008,17 +2023,6 @@ export const useRejectPaymentTerms = (
   });
 };
 
-export interface VendorNetworkEmailCheckResult {
-  available: boolean;
-  exists: boolean;
-  registeredUser: boolean;
-  registeredVendor: boolean;
-  externalSupplier: boolean;
-  externalSupplierInCompany: boolean;
-  nextAction?: string;
-  message?: string;
-}
-
 /**
  * POST /vendor-network/email/check
  * Check whether an email already has a Villeto identity (user, registered vendor, or external supplier)
@@ -2055,22 +2059,15 @@ export const useVendorNetworkEmailCheck = (
       );
       const body = asRecord(response.data);
       const raw = isRecord(body.data) ? body.data : body;
-      return {
-        available: Boolean(raw.available),
-        exists: Boolean(raw.exists),
-        registeredUser: Boolean(raw.registeredUser),
-        registeredVendor: Boolean(raw.registeredVendor),
-        externalSupplier: Boolean(raw.externalSupplier),
-        externalSupplierInCompany: Boolean(raw.externalSupplierInCompany),
-        nextAction: getString(raw.nextAction) || undefined,
-        message: getString(raw.message) || undefined,
-      };
+      return parseVendorNetworkEmailCheck(raw);
     },
     enabled: enabled && Boolean(normalizedEmail),
     retry: false,
     staleTime: 30_000,
   });
 };
+
+export type KnownVendorLookupType = "email" | "cac" | "tin";
 
 export interface KnownVendorLookupVendor {
   legalName: string;
@@ -2087,17 +2084,19 @@ export interface KnownVendorLookupResult {
 }
 
 /**
- * GET /vendor-network/vendor-lookup?type=email&value=<email>
+ * GET /vendor-network/vendor-lookup?type=<email|cac|tin>&value=<value>
  * Find known Villeto vendor details before sending an invitation so the modal
  * can prefill read-only details for an existing Villeto vendor.
  */
 export const useKnownVendorLookup = (
-  email: string,
+  value: string,
   enabled: boolean,
   legalEntityId?: string,
+  type: KnownVendorLookupType = "email",
 ) => {
   const axiosInstance = useAxios();
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedValue =
+    type === "email" ? value.trim().toLowerCase() : value.trim();
   const entityHeader =
     legalEntityId && legalEntityId !== "all" ? legalEntityId : undefined;
 
@@ -2105,12 +2104,13 @@ export const useKnownVendorLookup = (
     queryKey: workspaceQueryKey([
       "vendor-network",
       "known-vendor-lookup",
+      type,
       entityHeader ?? "",
-      normalizedEmail,
+      normalizedValue,
     ]),
     queryFn: async ({ signal }) => {
       const response = await axiosInstance.get("/vendor-network/vendor-lookup", {
-        params: { type: "email", value: normalizedEmail },
+        params: { type, value: normalizedValue },
         ...(entityHeader
           ? { headers: { "X-Villeto-Legal-Entity": entityHeader } }
           : {}),
@@ -2127,7 +2127,9 @@ export const useKnownVendorLookup = (
           found && v
             ? {
                 legalName: getString(v.legalName),
-                email: getString(v.email) || normalizedEmail,
+                email:
+                  getString(v.email) ||
+                  (type === "email" ? normalizedValue : ""),
                 country: getString(v.country) || null,
                 businessAddress: getString(v.businessAddress) || null,
                 registrationNumber: getString(v.registrationNumber) || null,
@@ -2136,7 +2138,7 @@ export const useKnownVendorLookup = (
             : null,
       };
     },
-    enabled: enabled && Boolean(normalizedEmail),
+    enabled: enabled && Boolean(normalizedValue),
     retry: false,
     staleTime: 30_000,
   });
