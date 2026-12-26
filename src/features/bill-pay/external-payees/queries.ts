@@ -115,6 +115,8 @@ export interface CreateExternalPayeeResult {
   paymentMethodType: ExternalSupplierPaymentType;
   paymentDestinationId: string | null;
   invitationSent: boolean;
+  invitationStatus?: "not_requested" | "sent" | "delivery_failed";
+  invitationId?: string | null;
   notificationQueued: boolean;
   relationshipSource?: string;
   status?: ExternalSupplierStatus;
@@ -840,6 +842,7 @@ export function useSubmitExternalPayeeDraft() {
         ).data,
       ),
     onSuccess: (_data, variables) => {
+      void invalidateVendorManagement(client);
       client.removeQueries({
         queryKey: workspaceQueryKey([
           "bill-pay",

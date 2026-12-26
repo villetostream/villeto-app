@@ -65,6 +65,8 @@ import {
   type ExternalPayeeOption,
 } from "./queries";
 
+import { externalPayeeCreationNotice } from "./creation-notice";
+
 interface AddExternalSupplierModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -507,15 +509,8 @@ export function AddExternalSupplierModal({
       const createdPayee = toExternalPayeeOptionFromCreate(result, category);
       onSupplierCreated?.(createdPayee);
 
-      if (result.paymentMethodType === "manual") {
-        toast.success("External supplier created and activated.");
-      } else if (result.invitationSent) {
-        toast.success(
-          "External supplier created and secure details link emailed.",
-        );
-      } else {
-        toast.success("External supplier created.");
-      }
+      const notice = externalPayeeCreationNotice(result);
+      toast[notice.level](notice.message);
 
       setStep("confirmation");
     } catch (error) {
@@ -1314,7 +1309,9 @@ export function AddExternalSupplierModal({
                         <h3 className="text-[14px] font-bold text-[#10231d]">
                           {createdStatus === "active"
                             ? "External Supplier Active"
-                            : "Secure Link Emailed"}
+                            : createdResult.invitationStatus === "delivery_failed"
+                            ? "Supplier Created — Invitation Failed"
+                            : createdResult.invitationSent ? "Secure Link Emailed" : "Supplier Created"}
                         </h3>
                       </div>
                       <span
@@ -1333,6 +1330,10 @@ export function AddExternalSupplierModal({
                           has been set up manually and is immediately active for
                           Bill Pay operations.
                         </>
+                      ) : createdResult.invitationStatus === "delivery_failed" ? (
+                        <>The supplier is saved. Email delivery failed. Open the supplier record and use <strong>Resend Invitation</strong> to retry the existing invitation.</>
+                      ) : !createdResult.invitationSent ? (
+                        <>The supplier is saved. No invitation has been sent.</>
                       ) : (
                         <>
                           A secure one-time link has been sent to{" "}
