@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import {
@@ -17,21 +17,29 @@ import { cn } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import {
   useExternalSupplierInvitation,
+  useResendExternalSupplierInvitation,
   useReviewExternalSupplierBankDetails,
   useSendExternalSupplierInvitation,
   type ExternalSupplierBankReview,
 } from "../external-payees/queries";
+import {
+  canResendInvitation,
+  canSendFirstInvitation,
+  INVITATION_STATUS_META,
+  type ExternalSupplierStatus,
+} from "../external-payees/status";
 import { ExternalSupplierReviewDialog } from "../external-payees/ExternalSupplierReviewDialog";
 
 interface ExternalSupplierDetailsRequestProps {
   externalPayeeId: string;
   legalEntityId: string;
   supplierName?: string;
+  supplierStatus?: ExternalSupplierStatus;
   className?: string;
   onConfirmed?: () => void;
 }
 
-function formatExpiryTimestamp(raw?: string): string {
+function formatExpiryTimestamp(raw?: string | null): string {
   if (!raw) return "";
   const parsed = parseISO(raw);
   if (Number.isNaN(parsed.getTime())) return raw;
@@ -42,6 +50,7 @@ export function ExternalSupplierDetailsRequest({
   externalPayeeId,
   legalEntityId,
   supplierName,
+  supplierStatus,
   className,
   onConfirmed,
 }: ExternalSupplierDetailsRequestProps) {
@@ -52,31 +61,69 @@ export function ExternalSupplierDetailsRequest({
     externalPayeeId,
   );
   const sendMutation = useSendExternalSupplierInvitation();
+  const resendMutation = useResendExternalSupplierInvitation();
   const reviewMutation = useReviewExternalSupplierBankDetails();
+
+  // Section 12: clear sensitive bank review state when entity/supplier changes or component unmounts
+  useEffect(() => {
+    setReview(null);
+    return () => {
+      setReview(null);
+    };
+  }, [legalEntityId, externalPayeeId]);
 
   const details = invitation.data;
 
+  const isPendingConfirmation =
+    supplierStatus === "pending_confirmation" ||
+    (details?.status === "completed" &&
+      details?.destinationStatus === "pending");
+
+  const isActiveConfirmed =
+    supplierStatus === "active" ||
+    (details?.status === "completed" &&
+      details?.destinationStatus === "active");
+
   if (
     !details ||
-    (!details.enabled &&
-      details.status !== "submitted" &&
-      details.status !== "manually_confirmed")
+    (!details.enabled && !isPendingConfirmation && !isActiveConfirmed)
   ) {
     return null;
   }
 
-  const isSubmitted = details.status === "submitted";
-  const isConfirmed = details.status === "manually_confirmed";
-  const isExpired = details.status === "expired";
-  const isSent = details.status === "sent";
+  const allowFirstSend =
+    !isPendingConfirmation &&
+    !isActiveConfirmed &&
+    canSendFirstInvitation(details.status, details.enabled);
+  const allowResend =
+    !isPendingConfirmation &&
+    !isActiveConfirmed &&
+    details.enabled &&
+    canResendInvitation(details.status);
 
-  async function handleSendLink() {
+  const invitationBadge = INVITATION_STATUS_META[details.status];
+
+  async function handleSendFirstLink() {
     try {
       await sendMutation.mutateAsync({ legalEntityId, externalPayeeId });
-      toast.success("Secure 72-hour supplier details link emailed.");
+      toast.success("Secure supplier details link emailed.");
     } catch (error) {
       toast.error(
         getApiErrorMessage(error, "Could not email the supplier details link."),
+      );
+    }
+  }
+
+  async function handleResendLink() {
+    try {
+      await resendMutation.mutateAsync({ legalEntityId, externalPayeeId });
+      toast.success("A new secure supplier details link has been emailed.");
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(
+          error,
+          "Could not resend the supplier details link.",
+        ),
       );
     }
   }
@@ -92,63 +139,89 @@ export function ExternalSupplierDetailsRequest({
       toast.error(
         getApiErrorMessage(error, "Could not load supplier bank details."),
       );
+      void invitation.refetch();
     }
   }
 
-  const statusConfig = isConfirmed
+  const statusConfig = isActiveConfirmed
     ? {
-        badge: "Confirmed by Finance",
-        badgeClass: "bg-[#e7f6f2] text-[#087f70]",
+        badge: "Active & Confirmed",
+        badgeClass: "bg-emerald-100 text-emerald-800",
         containerClass: "border-[#c8ece4] bg-[#f0faf8]/70",
         icon: CheckCircle2,
         iconClass: "text-[#087f70]",
         message: `Bank details${
           details.maskedIdentifier ? ` (${details.maskedIdentifier})` : ""
-        } have been confirmed by Finance. Bills can now be submitted for review.`,
+        } have been confirmed by Finance. This supplier is active for Bill Pay.`,
       }
-    : isSubmitted
+    : isPendingConfirmation
       ? {
-          badge: "Awaiting Finance Review",
-          badgeClass: "bg-amber-100 text-amber-900",
-          containerClass: "border-amber-200 bg-amber-50/60",
+          badge: "Awaiting confirmation",
+          badgeClass: "bg-blue-100 text-blue-900",
+          containerClass: "border-blue-200 bg-blue-50/50",
           icon: ShieldCheck,
-          iconClass: "text-amber-700",
-          message: `Bank details received${
+          iconClass: "text-blue-700",
+          message: `The supplier submitted bank details${
             details.maskedIdentifier ? ` (${details.maskedIdentifier})` : ""
-          }. Review and confirm with the supplier to unlock bill submission.`,
+          }. Review and independently confirm the account to activate this supplier.`,
         }
-      : isExpired
+      : details.status === "expired"
         ? {
-            badge: "Link Expired",
-            badgeClass: "bg-rose-100 text-rose-800",
+            badge: invitationBadge.label,
+            badgeClass: invitationBadge.badgeClass,
             containerClass: "border-rose-200 bg-rose-50/50",
             icon: ShieldAlert,
             iconClass: "text-rose-700",
             message:
-              "The previous 72-hour supplier details link expired. Send a fresh link so the supplier can submit their bank details.",
+              "The previous secure link expired before the supplier submitted details. Resend a new link.",
           }
-        : isSent
+        : details.status === "delivery_failed"
           ? {
-              badge: "Link Sent",
-              badgeClass: "bg-indigo-100 text-indigo-900",
-              containerClass: "border-black/[0.08] bg-white",
-              icon: Clock,
-              iconClass: "text-indigo-700",
-              message: `Secure link emailed${
-                supplierName ? ` to ${supplierName}` : ""
-              }. Expires ${formatExpiryTimestamp(details.expiresAt)}.`,
-            }
-          : {
-              badge: "Action Required",
-              badgeClass: "bg-[#eef1f0] text-[#52605b]",
-              containerClass: "border-black/[0.08] bg-white",
-              icon: Mail,
-              iconClass: "text-[#087f70]",
+              badge: invitationBadge.label,
+              badgeClass: invitationBadge.badgeClass,
+              containerClass: "border-rose-200 bg-rose-50/50",
+              icon: ShieldAlert,
+              iconClass: "text-rose-700",
               message:
-                "Email the supplier a one-time 72-hour secure link to provide their settlement bank details.",
-            };
+                "Email delivery of the secure link could not be confirmed. Resend the invitation when ready.",
+            }
+          : details.status === "revoked"
+            ? {
+                badge: invitationBadge.label,
+                badgeClass: invitationBadge.badgeClass,
+                containerClass: "border-black/[0.08] bg-[#f9faf9]",
+                icon: ShieldAlert,
+                iconClass: "text-[#68726d]",
+                message:
+                  "The previous invitation link was revoked and can no longer be used.",
+              }
+            : details.status === "sent"
+              ? {
+                  badge: invitationBadge.label,
+                  badgeClass: invitationBadge.badgeClass,
+                  containerClass: "border-amber-200 bg-amber-50/40",
+                  icon: Clock,
+                  iconClass: "text-amber-700",
+                  message: `Waiting for supplier${
+                    supplierName ? ` (${supplierName})` : ""
+                  } to submit details.${
+                    details.expiresAt
+                      ? ` Link expires ${formatExpiryTimestamp(details.expiresAt)}.`
+                      : ""
+                  }`,
+                }
+              : {
+                  badge: invitationBadge.label,
+                  badgeClass: invitationBadge.badgeClass,
+                  containerClass: "border-black/[0.08] bg-white",
+                  icon: Mail,
+                  iconClass: "text-[#087f70]",
+                  message:
+                    "Email the supplier a secure one-time link to provide their settlement bank details.",
+                };
 
   const StatusIcon = statusConfig.icon;
+  const isSending = sendMutation.isPending || resendMutation.isPending;
 
   return (
     <section
@@ -160,7 +233,9 @@ export function ExternalSupplierDetailsRequest({
     >
       <div role="status" className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusIcon className={cn("h-4 w-4 shrink-0", statusConfig.iconClass)} />
+          <StatusIcon
+            className={cn("h-4 w-4 shrink-0", statusConfig.iconClass)}
+          />
           <h2 className="text-[13px] font-bold text-[#10231d]">
             External Supplier Bank Details
           </h2>
@@ -179,7 +254,7 @@ export function ExternalSupplierDetailsRequest({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {isSubmitted ? (
+        {isPendingConfirmation ? (
           <Button
             type="button"
             disabled={reviewMutation.isPending}
@@ -194,43 +269,50 @@ export function ExternalSupplierDetailsRequest({
             ) : (
               <>
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Review &amp; Confirm Bank Details
+                Review &amp; Confirm
               </>
             )}
           </Button>
-        ) : (
-          !isConfirmed && (
-            <Button
-              type="button"
-              variant={isExpired ? "default" : "outline"}
-              disabled={sendMutation.isPending}
-              onClick={() => void handleSendLink()}
-              className={cn(
-                "h-9 gap-1.5 rounded-[8px] text-[12px] font-semibold",
-                isExpired
-                  ? "bg-[#087f70] text-white hover:bg-[#076b5e]"
-                  : "border-[#087f70]/40 text-[#087f70] hover:bg-[#f0faf8]",
-              )}
-            >
-              {sendMutation.isPending ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Sending...
-                </>
-              ) : details.status === "not_requested" ? (
-                <>
-                  <Mail className="h-3.5 w-3.5" />
-                  Send 72h Secure Link
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Resend 72h Link
-                </>
-              )}
-            </Button>
-          )
-        )}
+        ) : allowFirstSend ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSending}
+            onClick={() => void handleSendFirstLink()}
+            className="h-9 gap-1.5 rounded-[8px] border-[#087f70]/40 text-[12px] font-semibold text-[#087f70] hover:bg-[#f0faf8]"
+          >
+            {isSending ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Sending...
+              </>
+            ) : (
+              <>
+                <Mail className="h-3.5 w-3.5" />
+                Send Invitation
+              </>
+            )}
+          </Button>
+        ) : allowResend ? (
+          <Button
+            type="button"
+            disabled={isSending}
+            onClick={() => void handleResendLink()}
+            className="h-9 gap-1.5 rounded-[8px] bg-[#087f70] text-[12px] font-semibold text-white hover:bg-[#076b5e]"
+          >
+            {isSending ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Resending...
+              </>
+            ) : (
+              <>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Resend Invitation
+              </>
+            )}
+          </Button>
+        ) : null}
       </div>
 
       <ExternalSupplierReviewDialog

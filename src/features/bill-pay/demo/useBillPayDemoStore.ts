@@ -71,6 +71,30 @@ function readExternalSupplierState(): ExternalSupplierStoragePayload | null {
   }
 }
 
+function evaluateRecurringVariance(
+  absVariancePct: number,
+  tolerancePercent: number,
+): {
+  outcome: "within_tolerance" | "finance_review" | "renewed_approval";
+  tolerance: number;
+  renewedThreshold: number;
+} {
+  const tolerance = Math.max(0, tolerancePercent);
+  const renewedThreshold = Math.max(tolerance * 2, tolerance + 10);
+  if (absVariancePct <= tolerance) {
+    return { outcome: "within_tolerance", tolerance, renewedThreshold };
+  }
+  if (absVariancePct > renewedThreshold) {
+    return { outcome: "renewed_approval", tolerance, renewedThreshold };
+  }
+  return { outcome: "finance_review", tolerance, renewedThreshold };
+}
+
+function resolveDemoEntityName(legalEntityId?: string): string {
+  const matched = DEMO_LEGAL_ENTITIES.find((e) => e.id === legalEntityId);
+  return matched?.legalName || DEMO_LEGAL_ENTITIES[0].legalName;
+}
+
 export function getSourceChannelLabel(source: DemoBill["source"]): string {
   switch (source) {
     case "vendor_portal":
@@ -196,6 +220,12 @@ interface DemoActions {
     name: string;
     vendorId: string;
     vendorName?: string;
+    legalEntityId?: string;
+    agreementId?: string;
+    agreementCode?: string;
+    poReference?: string;
+    commitmentSource?: "standalone" | "contract" | "purchase_order";
+    authorizedCommitmentLimit?: number;
     department: string;
     category: string;
     glAccount: string;
@@ -206,9 +236,26 @@ interface DemoActions {
     approvalMode: "each_occurrence" | "auto_within_tolerance";
     tolerancePercent: number;
     paymentMethod?: "bank_transfer" | "card";
+    settlementInitiator?: "company" | "supplier" | "bank" | "external";
+    settlementMethod?:
+      | "bank_transfer"
+      | "corporate_card"
+      | "direct_debit"
+      | "standing_instruction"
+      | "external_payment";
+    authorizationReference?: string;
     startDate?: string;
     endDate?: string | null;
-  }) => void;
+    initialStatus?: "PENDING_APPROVAL" | "ACTIVE";
+  }) => string;
+  approveRecurringSchedule: (
+    scheduleId: string,
+    actorName?: string,
+  ) => { ok: boolean; message: string };
+  attachSupportingDocToOccurrence: (
+    occurrenceId: string,
+    docLabel: string,
+  ) => { ok: boolean; message: string };
   toggleScheduleStatus: (scheduleId: string) => void;
   generateAndSimulateCycle: (scheduleId: string, actualAmount?: number) => string;
 
@@ -257,6 +304,7 @@ interface DemoActions {
     updates: Partial<DemoRecurringSchedule>,
     scope: "series" | "this_occurrence",
     occurrenceId?: string,
+    meta?: { effectiveDate?: string; reason?: string; changedBy?: string },
   ) => { ok: boolean; message: string };
   replaceVirtualCard: (
     subscriptionId: string,
@@ -1221,11 +1269,67 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     const vendor = state.vendors.find((v) => v.id === input.vendorId);
     const resolvedVendorId = vendor?.id || input.vendorId || `vnd_ext_${Date.now()}`;
     const resolvedVendorName = vendor?.name || input.vendorName?.trim() || "External Vendor";
+    const resolvedEntityId =
+      input.legalEntityId ||
+      (state.activeLegalEntityId !== "all" ? state.activeLegalEntityId : "le_ng");
+    const status = input.initialStatus ?? "PENDING_APPROVAL";
+    const id = `rec_${Date.now()}`;
+    const nextDate = input.startDate || "2026-12-25";
+    const resolvedSettlementMethod =
+      input.settlementMethod ||
+      (input.paymentMethod === "card" ? "corporate_card" : "bank_transfer");
+    const resolvedInitiator =
+      input.settlementInitiator ||
+      (resolvedSettlementMethod === "corporate_card" ||
+      resolvedSettlementMethod === "direct_debit"
+        ? "supplier"
+        : resolvedSettlementMethod === "standing_instruction"
+        ? "bank"
+        : resolvedSettlementMethod === "external_payment"
+        ? "external"
+        : "company");
+    const resolvedAuthRef =
+      input.authorizationReference ||
+      (resolvedSettlementMethod === "corporate_card"
+        ? "Corporate P-Card (Reconcile-Only)"
+        : resolvedSettlementMethod === "external_payment"
+        ? "External Payment Evidence Required"
+        : vendor?.verifiedBankName
+        ? `${vendor.verifiedBankName} ${maskAccountNumber(vendor.verifiedAccountNumber)} (Verified)`
+        : "Verified Supplier Bank Account");
+    const resolvedCommitmentSource =
+      input.commitmentSource ||
+      (input.poReference
+        ? "purchase_order"
+        : input.agreementCode || input.agreementId
+        ? "contract"
+        : "standalone");
+
     const schedule: DemoRecurringSchedule = {
-      id: `rec_${Date.now()}`,
+      id,
       name: input.name,
       vendorId: resolvedVendorId,
       vendorName: resolvedVendorName,
+      legalEntityId: resolvedEntityId,
+      agreementId: input.agreementId,
+      agreementCode: input.agreementCode,
+      poReference: input.poReference,
+      commitmentSource: resolvedCommitmentSource,
+      authorizedCommitmentLimit: input.authorizedCommitmentLimit,
+      cumulativeBilledAmount: 0,
+      poContractConflict: null,
+      version: 1,
+      effectiveFrom: input.startDate || "2026-12-01",
+      versionHistory: [
+        {
+          version: 1,
+          effectiveDate: input.startDate || "2026-12-01",
+          expectedAmount: input.expectedAmount,
+          tolerancePercent: input.tolerancePercent,
+          changedBy: "Finance Admin",
+          reason: "Initial recurring agreement setup",
+        },
+      ],
       department: input.department,
       category: input.category,
       glAccount: input.glAccount,
@@ -1236,21 +1340,149 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       invoiceRequired: input.invoiceRequired,
       approvalMode: input.approvalMode,
       tolerancePercent: input.tolerancePercent,
-      paymentMethod: input.paymentMethod || "bank_transfer",
+      paymentMethod: input.paymentMethod || (resolvedSettlementMethod === "corporate_card" ? "card" : "bank_transfer"),
+      settlementInitiator: resolvedInitiator,
+      settlementMethod: resolvedSettlementMethod,
+      authorizationReference: resolvedAuthRef,
+      invoiceFreeAccountingPolicy: !input.invoiceRequired
+        ? {
+            vatRecoverable: false,
+            whtRate: 10,
+            whtLabel: "10% WHT — Rent / Service Schedule",
+            requiredSupportingDoc: "Approved Agreement & Internal Payment Voucher",
+            entityAllowed: true,
+          }
+        : undefined,
       startDate: input.startDate || "2026-12-01",
       endDate: input.endDate ?? null,
-      status: "ACTIVE",
-      nextOccurrenceDate: input.startDate || "2026-12-25",
+      status,
+      nextOccurrenceDate: nextDate,
       totalPaidToDate: 0,
       cycleProgressPercent: 0,
     };
-    set({ schedules: [schedule, ...state.schedules] });
+
+    const nextOccurrences =
+      status === "ACTIVE"
+        ? [
+            {
+              id: `occ_${Date.now()}_init`,
+              scheduleId: id,
+              periodLabel: `Scheduled Cycle (${nextDate})`,
+              expectedDate: nextDate,
+              agreementVersion: 1,
+              expectedAmount: input.expectedAmount,
+              actualAmount: null,
+              variancePercent: null,
+              variancePolicyOutcome: null,
+              invoiceAttached: false,
+              supportingDocuments: [],
+              billId: null,
+              settlementStatus: "pending" as const,
+              status: (input.invoiceRequired
+                ? "AWAITING_INVOICE"
+                : "UPCOMING") as DemoRecurringOccurrence["status"],
+            },
+            ...state.occurrences,
+          ]
+        : state.occurrences;
+
+    set({ schedules: [schedule, ...state.schedules], occurrences: nextOccurrences });
+    return id;
+  },
+
+  approveRecurringSchedule: (scheduleId, actorName) => {
+    const state = get();
+    const schedule = state.schedules.find((s) => s.id === scheduleId);
+    if (!schedule) return { ok: false, message: "Recurring schedule not found." };
+    if (schedule.status !== "PENDING_APPROVAL") {
+      return { ok: false, message: "Schedule is already active or not awaiting approval." };
+    }
+    const roleProfile =
+      DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole) || DEMO_ROLES[1];
+    const approver = actorName || `${roleProfile.name} (${roleProfile.title})`;
+    const hasOpenOccurrence = state.occurrences.some(
+      (o) =>
+        o.scheduleId === scheduleId &&
+        (o.status === "UPCOMING" || o.status === "AWAITING_INVOICE") &&
+        !o.billId,
+    );
+    const nextOccurrences = hasOpenOccurrence
+      ? state.occurrences
+      : [
+          {
+            id: `occ_${Date.now()}_act`,
+            scheduleId: schedule.id,
+            periodLabel: `Scheduled Cycle (${schedule.nextOccurrenceDate})`,
+            expectedDate: schedule.nextOccurrenceDate,
+            agreementVersion: schedule.version || 1,
+            expectedAmount: schedule.expectedAmount,
+            actualAmount: null,
+            variancePercent: null,
+            variancePolicyOutcome: null,
+            invoiceAttached: false,
+            supportingDocuments: [],
+            billId: null,
+            settlementStatus: "pending" as const,
+            status: (schedule.invoiceRequired
+              ? "AWAITING_INVOICE"
+              : "UPCOMING") as DemoRecurringOccurrence["status"],
+          },
+          ...state.occurrences,
+        ];
+
+    set({
+      schedules: state.schedules.map((s) =>
+        s.id === scheduleId ? { ...s, status: "ACTIVE" } : s,
+      ),
+      occurrences: nextOccurrences,
+      auditLogs: [
+        {
+          id: `aud_${Date.now()}`,
+          timestamp: "Just now",
+          actor: approver,
+          actorRole: roleProfile.title,
+          action: "Approved & Activated Recurring Agreement",
+          entityType: "RECURRING",
+          entityReference: schedule.name,
+          details: `Approved recurring commitment v${schedule.version || 1} for ${schedule.vendorName} (₦${schedule.expectedAmount.toLocaleString()} / ${schedule.frequency}, ±${schedule.tolerancePercent}% tolerance). Individual bills remain subject to separate Bill Approval and Payment Authorization.`,
+          status: "SUCCESS",
+        },
+        ...state.auditLogs,
+      ],
+    });
+    return {
+      ok: true,
+      message: `Approved and activated "${schedule.name}" (v${schedule.version || 1}). Individual bills still require separate bill approval.`,
+    };
+  },
+
+  attachSupportingDocToOccurrence: (occurrenceId, docLabel) => {
+    const state = get();
+    const occ = state.occurrences.find((o) => o.id === occurrenceId);
+    if (!occ) return { ok: false, message: "Occurrence not found." };
+    const trimmed = docLabel.trim();
+    if (!trimmed) return { ok: false, message: "Document reference is required." };
+    set({
+      occurrences: state.occurrences.map((o) =>
+        o.id === occurrenceId
+          ? {
+              ...o,
+              invoiceAttached: true,
+              supportingDocuments: [...(o.supportingDocuments || []), trimmed],
+            }
+          : o,
+      ),
+    });
+    return {
+      ok: true,
+      message: `Attached "${trimmed}" as supporting evidence to ${occ.periodLabel} (1 occurrence → 1 payable preserved).`,
+    };
   },
 
   toggleScheduleStatus: (scheduleId) => {
     set((state) => ({
       schedules: state.schedules.map((s) =>
-        s.id === scheduleId
+        s.id === scheduleId && (s.status === "ACTIVE" || s.status === "PAUSED")
           ? { ...s, status: s.status === "ACTIVE" ? "PAUSED" : "ACTIVE" }
           : s,
       ),
@@ -1261,53 +1493,119 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     const state = get();
     const schedule = state.schedules.find((s) => s.id === scheduleId);
     if (!schedule) return "Schedule not found";
+    if (schedule.status === "PENDING_APPROVAL") {
+      return "HOLD: Recurring agreement must be approved and activated before generating bills.";
+    }
+    if (schedule.status !== "ACTIVE") {
+      return `HOLD: Schedule is ${schedule.status.toLowerCase()}. Resume it before generating a cycle.`;
+    }
 
-    const usedAmount = actualAmount ?? schedule.expectedAmount;
+    const openOccurrence = state.occurrences.find(
+      (o) =>
+        o.scheduleId === schedule.id &&
+        (o.status === "UPCOMING" || o.status === "AWAITING_INVOICE") &&
+        !o.billId,
+    );
+
+    // Idempotency invariant: 1 occurrence -> 1 bill for the same billing period
+    if (!openOccurrence) {
+      const existingCycleOcc = state.occurrences.find(
+        (o) =>
+          o.scheduleId === schedule.id &&
+          o.expectedDate === schedule.nextOccurrenceDate &&
+          Boolean(o.billId) &&
+          o.status !== "SKIPPED",
+      );
+      if (existingCycleOcc) {
+        return `HOLD: Idempotency guard blocked duplicate generation — a payable already exists for cycle ${existingCycleOcc.periodLabel} (${schedule.nextOccurrenceDate}). Attach additional documents as supporting evidence instead.`;
+      }
+    }
+
+    const usedAmount = actualAmount ?? openOccurrence?.expectedAmount ?? schedule.expectedAmount;
+    const expectedBase = openOccurrence?.expectedAmount ?? schedule.expectedAmount;
     const variancePct =
-      schedule.expectedAmount > 0
-        ? ((usedAmount - schedule.expectedAmount) / schedule.expectedAmount) * 100
-        : 0;
+      expectedBase > 0 ? ((usedAmount - expectedBase) / expectedBase) * 100 : 0;
     const absVar = Math.abs(variancePct);
 
-    let varianceOutcome: "within_tolerance" | "finance_review" | "renewed_approval" =
-      "within_tolerance";
-    if (absVar > 15) varianceOutcome = "renewed_approval";
-    else if (absVar > 5) varianceOutcome = "finance_review";
+    const { outcome: varianceOutcome, tolerance, renewedThreshold } =
+      evaluateRecurringVariance(absVar, schedule.tolerancePercent);
+
+    // PO / Contract commitment cap & conflict validation
+    const hasConflict = Boolean(schedule.poContractConflict);
+    const currentCumulative = schedule.cumulativeBilledAmount ?? 0;
+    const capExceeded =
+      schedule.authorizedCommitmentLimit != null &&
+      currentCumulative + usedAmount > schedule.authorizedCommitmentLimit;
+    const commitmentException = hasConflict || capExceeded;
+
+    const resolvedEntityId =
+      schedule.legalEntityId ||
+      (state.activeLegalEntityId !== "all" ? state.activeLegalEntityId : "le_ng");
+    const entityName = resolveDemoEntityName(resolvedEntityId);
+
+    const isReconcileOnly =
+      schedule.settlementInitiator === "supplier" ||
+      schedule.settlementInitiator === "bank" ||
+      schedule.settlementInitiator === "external";
+
+    const whtRate = !schedule.invoiceRequired
+      ? (schedule.invoiceFreeAccountingPolicy?.whtRate ?? 10)
+      : 0;
+    const whtAmount = whtRate > 0 ? Math.round((usedAmount * whtRate) / 100) : 0;
+    const netVendorPayable = usedAmount - whtAmount;
 
     const billId = `bill_rec_${Date.now()}`;
     const billNumber = `BILL-2026-${Math.floor(200 + Math.random() * 790)}`;
     const autoApprove =
+      !commitmentException &&
       schedule.approvalMode === "auto_within_tolerance" &&
       varianceOutcome === "within_tolerance" &&
       (!schedule.invoiceRequired || actualAmount !== undefined);
 
+    const generatedDocRef = schedule.invoiceRequired
+      ? `INV-SIM-${Math.floor(1000 + Math.random() * 8999)}`
+      : `INT-VOUCHER-${schedule.id.slice(-3).toUpperCase()}-V${schedule.version || 1}`;
+
     const newBill: DemoBill = {
       id: billId,
       billNumber,
-      invoiceNumber: schedule.invoiceRequired
-        ? `INV-SIM-${Math.floor(1000 + Math.random() * 8999)}`
-        : `CONTRACT-${schedule.id.slice(-3).toUpperCase()}`,
+      invoiceNumber: generatedDocRef,
       vendorId: schedule.vendorId,
       vendorName: schedule.vendorName,
-      entityName: "Villeto Nigeria Ltd",
+      legalEntityId: resolvedEntityId,
+      entityName,
       department: schedule.department,
       category: schedule.category,
       glAccount: schedule.glAccount,
-      supportType: "non_po",
+      supportType:
+        schedule.commitmentSource === "purchase_order"
+          ? "po_backed"
+          : schedule.invoiceRequired
+          ? "non_po"
+          : "no_invoice_voucher",
+      voucherType: schedule.invoiceRequired ? undefined : "contract_lease",
       source: "recurring_schedule",
-      sourceChannelLabel: schedule.invoiceRequired
-        ? "Recurring Contract · Invoice PDF"
-        : "Recurring Contract · Auto-Generated",
+      sourceChannelLabel: isReconcileOnly
+        ? "Recurring · Reconcile-Only (No Second Payment)"
+        : schedule.invoiceRequired
+        ? "Recurring Agreement · Invoice-Driven"
+        : "Recurring Schedule · Internal Bill (Not Tax Invoice)",
       invoiceDate: "2026-12-01",
       dueDate: "2026-12-15",
       currency: "NGN",
       originalAmount: usedAmount,
+      subtotalAmount: usedAmount,
+      vatAmount: 0,
+      whtAmount,
+      netVendorPayable,
       creditApplied: 0,
       paidAmount: 0,
       outstandingAmount: usedAmount,
       approvalStatus: autoApprove ? "APPROVED" : "PENDING_APPROVAL",
       matchingStatus:
-        varianceOutcome === "within_tolerance" ? "MATCHED" : "EXCEPTION_HOLD",
+        !commitmentException && varianceOutcome === "within_tolerance"
+          ? "MATCHED"
+          : "EXCEPTION_HOLD",
       paymentStatus: "UNPAID",
       reconciliationStatus: "NOT_STARTED",
       recurringScheduleId: schedule.id,
@@ -1316,33 +1614,67 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
           id: `tl_${Date.now()}_a`,
           timestamp: "Just now",
           actor: "Recurring Scheduler",
-          action: `Generated independent bill ${billNumber}`,
-          detail: schedule.invoiceRequired
-            ? `Invoice attached · Expected ₦${schedule.expectedAmount.toLocaleString()}, Actual ₦${usedAmount.toLocaleString()} (${variancePct >= 0 ? "+" : ""}${variancePct.toFixed(1)}%)`
-            : "Fixed contractual obligation — generated without supplier PDF",
+          action: `Generated independent bill ${billNumber} (Agreement v${schedule.version || 1})`,
+          detail: commitmentException
+            ? hasConflict
+              ? `PO / Contract conflict detected: ${schedule.poContractConflict}`
+              : `Authorized ${schedule.commitmentSource === "purchase_order" ? "PO" : "Contract"} cap exceeded (Remaining ₦${Math.max(0, (schedule.authorizedCommitmentLimit || 0) - currentCumulative).toLocaleString()} vs Billed ₦${usedAmount.toLocaleString()})`
+            : schedule.invoiceRequired
+            ? `Invoice attached · Expected ₦${expectedBase.toLocaleString()}, Actual ₦${usedAmount.toLocaleString()} (${variancePct >= 0 ? "+" : ""}${variancePct.toFixed(1)}% vs ±${tolerance}% tolerance)${isReconcileOnly ? " · Reconcile-only settlement (no company transfer initiated)" : ""}`
+            : `Internal payment document (VAT not recoverable; ${whtRate}% WHT = ₦${whtAmount.toLocaleString()}, Net Payable ₦${netVendorPayable.toLocaleString()})`,
           kind:
-            varianceOutcome === "within_tolerance"
+            !commitmentException && varianceOutcome === "within_tolerance"
               ? "success"
-              : varianceOutcome === "finance_review"
-              ? "warning"
-              : "danger",
+              : commitmentException || varianceOutcome === "renewed_approval"
+              ? "danger"
+              : "warning",
         },
       ],
     };
 
-    const newOccurrence: DemoRecurringOccurrence = {
-      id: `occ_${Date.now()}`,
-      scheduleId: schedule.id,
-      periodLabel: "December 2026 Simulated Cycle",
-      expectedDate: schedule.nextOccurrenceDate,
-      expectedAmount: schedule.expectedAmount,
-      actualAmount: usedAmount,
-      variancePercent: Number(variancePct.toFixed(1)),
-      variancePolicyOutcome: varianceOutcome,
-      invoiceAttached: !schedule.invoiceRequired || actualAmount !== undefined,
-      billId,
-      status: varianceOutcome === "within_tolerance" ? "BILL_CREATED" : "VARIANCE_HOLD",
-    };
+    const nextOccurrences = openOccurrence
+      ? state.occurrences.map((o) =>
+          o.id === openOccurrence.id
+            ? {
+                ...o,
+                agreementVersion: schedule.version || 1,
+                actualAmount: usedAmount,
+                variancePercent: Number(variancePct.toFixed(1)),
+                variancePolicyOutcome: varianceOutcome,
+                invoiceAttached: !schedule.invoiceRequired || actualAmount !== undefined,
+                supportingDocuments: [
+                  ...(o.supportingDocuments || []),
+                  `${generatedDocRef}.pdf`,
+                ],
+                billId,
+                settlementStatus: "pending" as const,
+                status: (!commitmentException && varianceOutcome === "within_tolerance"
+                  ? "BILL_CREATED"
+                  : "VARIANCE_HOLD") as DemoRecurringOccurrence["status"],
+              }
+            : o,
+        )
+      : [
+          {
+            id: `occ_${Date.now()}`,
+            scheduleId: schedule.id,
+            periodLabel: `Cycle (${schedule.nextOccurrenceDate})`,
+            expectedDate: schedule.nextOccurrenceDate,
+            agreementVersion: schedule.version || 1,
+            expectedAmount: expectedBase,
+            actualAmount: usedAmount,
+            variancePercent: Number(variancePct.toFixed(1)),
+            variancePolicyOutcome: varianceOutcome,
+            invoiceAttached: !schedule.invoiceRequired || actualAmount !== undefined,
+            supportingDocuments: [`${generatedDocRef}.pdf`],
+            billId,
+            settlementStatus: "pending" as const,
+            status: (!commitmentException && varianceOutcome === "within_tolerance"
+              ? "BILL_CREATED"
+              : "VARIANCE_HOLD") as DemoRecurringOccurrence["status"],
+          },
+          ...state.occurrences,
+        ];
 
     const nextJournals = [...state.journals];
     if (autoApprove) {
@@ -1362,19 +1694,30 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
 
     set({
       bills: [newBill, ...state.bills],
-      occurrences: [newOccurrence, ...state.occurrences],
+      occurrences: nextOccurrences,
+      schedules: state.schedules.map((s) =>
+        s.id === schedule.id
+          ? { ...s, cumulativeBilledAmount: (s.cumulativeBilledAmount ?? 0) + usedAmount }
+          : s,
+      ),
       journals: nextJournals,
     });
 
+    if (hasConflict) {
+      return `HOLD: PO / Contract terms conflict detected! ${billNumber} placed on EXCEPTION HOLD.`;
+    }
+    if (capExceeded) {
+      return `HOLD: Authorized commitment limit exceeded (Cap ₦${schedule.authorizedCommitmentLimit?.toLocaleString()})! ${billNumber} placed on EXCEPTION HOLD.`;
+    }
     if (varianceOutcome === "renewed_approval") {
-      return `Variance +${absVar.toFixed(1)}% (>15%) detected! ${billNumber} placed on RENEWED APPROVAL HOLD.`;
+      return `Variance ${variancePct >= 0 ? "+" : ""}${variancePct.toFixed(1)}% (>±${renewedThreshold}% limit) detected! ${billNumber} placed on RENEWED APPROVAL HOLD.`;
     }
     if (varianceOutcome === "finance_review") {
-      return `Variance +${absVar.toFixed(1)}% (5–15%) detected! ${billNumber} routed to Finance Review.`;
+      return `Variance ${variancePct >= 0 ? "+" : ""}${variancePct.toFixed(1)}% (exceeds ±${tolerance}% tolerance) detected! ${billNumber} routed to Finance Review.`;
     }
     return autoApprove
-      ? `Cycle generated & auto-approved (${billNumber}) within tolerance.`
-      : `Cycle generated (${billNumber}) and queued for approval.`;
+      ? `Cycle generated & auto-approved (${billNumber}) within ±${tolerance}% tolerance.`
+      : `Cycle generated (${billNumber}) under Agreement v${schedule.version || 1} and queued for separate Bill Approval.`;
   },
 
   issueSubscriptionCard: (input) => {
@@ -1678,20 +2021,73 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
     };
   },
 
-  updateRecurringScheduleSeries: (scheduleId, updates, scope, occurrenceId) => {
+  updateRecurringScheduleSeries: (scheduleId, updates, scope, occurrenceId, meta) => {
     const state = get();
     const schedule = state.schedules.find((s) => s.id === scheduleId);
     if (!schedule) return { ok: false, message: "Schedule not found." };
 
     if (scope === "series") {
+      const nextVersion = (schedule.version || 1) + 1;
+      const effectiveDate = meta?.effectiveDate || schedule.nextOccurrenceDate || "2026-12-01";
+      const reason = meta?.reason?.trim() || "Approved recurring agreement amendment";
+      const roleProfile =
+        DEMO_ROLES.find((r) => r.roleKey === state.currentDemoRole) || DEMO_ROLES[1];
+      const changedBy = meta?.changedBy || `${roleProfile.name} (${roleProfile.title})`;
+      const nextExpected = updates.expectedAmount ?? schedule.expectedAmount;
+      const nextTolerance = updates.tolerancePercent ?? schedule.tolerancePercent;
+
       set({
         schedules: state.schedules.map((s) =>
-          s.id === scheduleId ? { ...s, ...updates } : s,
+          s.id === scheduleId
+            ? {
+                ...s,
+                ...updates,
+                version: nextVersion,
+                effectiveFrom: effectiveDate,
+                versionHistory: [
+                  {
+                    version: nextVersion,
+                    effectiveDate,
+                    expectedAmount: nextExpected,
+                    tolerancePercent: nextTolerance,
+                    changedBy,
+                    reason,
+                  },
+                  ...(s.versionHistory || []),
+                ],
+              }
+            : s,
         ),
+        // Apply versioned amendment only to eligible future unbilled occurrences; never mutate posted/generated bills
+        occurrences: state.occurrences.map((o) =>
+          o.scheduleId === scheduleId &&
+          (o.status === "UPCOMING" || o.status === "AWAITING_INVOICE") &&
+          !o.billId
+            ? {
+                ...o,
+                expectedAmount: nextExpected,
+                agreementVersion: nextVersion,
+              }
+            : o,
+        ),
+        auditLogs: [
+          {
+            id: `aud_${Date.now()}`,
+            timestamp: "Just now",
+            actor: changedBy,
+            actorRole: roleProfile.title,
+            action: `Amended Recurring Agreement (v${nextVersion})`,
+            entityType: "RECURRING",
+            entityReference: schedule.name,
+            details: `Effective ${effectiveDate}: ₦${nextExpected.toLocaleString()} (±${nextTolerance}%). Applied only to eligible future occurrences; historic bills unchanged. Reason: ${reason}`,
+            status: "SUCCESS",
+          },
+          ...state.auditLogs,
+        ],
       });
       return {
         ok: true,
-        message: `Updated recurring schedule series "${schedule.name}". All future cycles will use new terms.`,
+        message: `Amended "${schedule.name}" to v${nextVersion} (effective ${effectiveDate}). Only future unbilled cycles updated; posted bills unchanged.`,
       };
     } else {
       if (!occurrenceId) {
@@ -1709,7 +2105,7 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       });
       return {
         ok: true,
-        message: `Updated this cycle only. Schedule series parameters remain unchanged.`,
+        message: `Updated this cycle only. Schedule series parameters and version remain unchanged.`,
       };
     }
   },
@@ -2670,14 +3066,65 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
         state.schedules.find((s) => s.vendorId === intake.vendorId) ||
         state.schedules[0];
 
-      const expected = schedule?.expectedAmount ?? intake.amount;
+      if (schedule && schedule.status !== "ACTIVE") {
+        return {
+          ok: false,
+          message: `Cannot match to "${schedule.name}" because its status is ${schedule.status.replace(/_/g, " ")}. Approve and activate the agreement first.`,
+        };
+      }
+
+      const openOccurrence = schedule
+        ? state.occurrences.find(
+            (o) =>
+              o.scheduleId === schedule.id &&
+              (o.status === "UPCOMING" || o.status === "AWAITING_INVOICE") &&
+              !o.billId,
+          )
+        : undefined;
+
+      // Duplicate-obligation invariant: block creating a second payable for the same cycle
+      if (schedule && !openOccurrence) {
+        const existingCycleOccurrence = state.occurrences.find(
+          (o) =>
+            o.scheduleId === schedule.id &&
+            o.expectedDate === schedule.nextOccurrenceDate &&
+            Boolean(o.billId) &&
+            o.status !== "SKIPPED",
+        );
+        if (existingCycleOccurrence) {
+          const existingBill = state.bills.find(
+            (b) => b.id === existingCycleOccurrence.billId,
+          );
+          return {
+            ok: false,
+            duplicate: true,
+            message: `Duplicate obligation blocked: "${schedule.name}" already has a payable (${existingBill?.billNumber || existingCycleOccurrence.billId}) for cycle ${existingCycleOccurrence.periodLabel}. Match or review the existing bill instead of creating a second payable.`,
+          };
+        }
+      }
+
+      const expected = openOccurrence?.expectedAmount ?? schedule?.expectedAmount ?? intake.amount;
       const variancePct = expected > 0 ? ((intake.amount - expected) / expected) * 100 : 0;
       const absVar = Math.abs(variancePct);
-      const varianceOutcome: "within_tolerance" | "finance_review" | "renewed_approval" =
-        absVar > 15 ? "renewed_approval" : absVar > 5 ? "finance_review" : "within_tolerance";
-      const exceptionHold = Boolean(existingDup) || varianceOutcome !== "within_tolerance";
+      const { outcome: varianceOutcome, tolerance } = evaluateRecurringVariance(
+        absVar,
+        schedule?.tolerancePercent ?? 5,
+      );
+      const hasConflict = Boolean(schedule?.poContractConflict);
+      const currentCumulative = schedule?.cumulativeBilledAmount ?? 0;
+      const capExceeded =
+        schedule?.authorizedCommitmentLimit != null &&
+        currentCumulative + intake.amount > schedule.authorizedCommitmentLimit;
+      const commitmentException = hasConflict || capExceeded;
+      const exceptionHold =
+        Boolean(existingDup) || commitmentException || varianceOutcome !== "within_tolerance";
       const autoApprove =
         !exceptionHold && schedule?.approvalMode === "auto_within_tolerance";
+
+      const resolvedEntityId =
+        schedule?.legalEntityId ||
+        (state.activeLegalEntityId !== "all" ? state.activeLegalEntityId : "le_ng");
+      const entityName = resolveDemoEntityName(resolvedEntityId);
 
       const newBill: DemoBill = {
         id: billId,
@@ -2685,11 +3132,13 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
         invoiceNumber: intake.invoiceNumber,
         vendorId: vendor.id,
         vendorName: vendor.name,
-        entityName: "Villeto Nigeria Ltd",
+        legalEntityId: resolvedEntityId,
+        entityName,
         department: schedule?.department || options?.department || "Administration",
         category: schedule?.category || options?.category || vendor.category,
         glAccount: schedule?.glAccount || options?.glAccount || "6210 · Bandwidth & Fiber",
-        supportType: "non_po",
+        supportType:
+          schedule?.commitmentSource === "purchase_order" ? "po_backed" : "non_po",
         source: intake.channel,
         sourceChannelLabel: `${channelLabel} · Matched to Recurring`,
         invoiceDate: "2026-11-19",
@@ -2722,10 +3171,16 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
             timestamp: "Just now",
             actor: "Recurring Matcher",
             action: schedule
-              ? `Matched to recurring schedule: ${schedule.name}`
+              ? openOccurrence
+                ? `Linked to expected cycle "${openOccurrence.periodLabel}" on ${schedule.name} (v${schedule.version || 1})`
+                : `Matched to recurring schedule: ${schedule.name} (v${schedule.version || 1})`
               : "Classified as Recurring Vendor Bill",
-            detail: schedule
-              ? `Expected ₦${expected.toLocaleString()}, Received ₦${intake.amount.toLocaleString()} (${variancePct >= 0 ? "+" : ""}${variancePct.toFixed(1)}% variance)`
+            detail: commitmentException
+              ? hasConflict
+                ? `PO / Contract terms conflict: ${schedule?.poContractConflict}`
+                : `Authorized ${schedule?.commitmentSource === "purchase_order" ? "PO" : "Contract"} cap exceeded (Remaining ₦${Math.max(0, (schedule?.authorizedCommitmentLimit || 0) - currentCumulative).toLocaleString()} vs Billed ₦${intake.amount.toLocaleString()})`
+              : schedule
+              ? `Expected ₦${expected.toLocaleString()}, Received ₦${intake.amount.toLocaleString()} (${variancePct >= 0 ? "+" : ""}${variancePct.toFixed(1)}% vs ±${tolerance}% tolerance)`
               : "Linked as recurring obligation",
             kind: exceptionHold ? "warning" : "success",
           },
@@ -2733,29 +3188,64 @@ export const useBillPayDemoStore = create<BillPayDemoState & DemoActions>((set, 
       };
 
       const nextOccurrences = schedule
-        ? [
-            {
-              id: `occ_${Date.now()}`,
-              scheduleId: schedule.id,
-              periodLabel: "Matched from Inbox",
-              expectedDate: schedule.nextOccurrenceDate,
-              expectedAmount: schedule.expectedAmount,
-              actualAmount: intake.amount,
-              variancePercent: Number(variancePct.toFixed(1)),
-              variancePolicyOutcome: varianceOutcome,
-              invoiceAttached: true,
-              billId,
-              status: (varianceOutcome === "within_tolerance"
-                ? "BILL_CREATED"
-                : "VARIANCE_HOLD") as DemoRecurringOccurrence["status"],
-            },
-            ...state.occurrences,
-          ]
+        ? openOccurrence
+          ? state.occurrences.map((o) =>
+              o.id === openOccurrence.id
+                ? {
+                    ...o,
+                    agreementVersion: schedule.version || 1,
+                    actualAmount: intake.amount,
+                    variancePercent: Number(variancePct.toFixed(1)),
+                    variancePolicyOutcome: varianceOutcome,
+                    invoiceAttached: true,
+                    supportingDocuments: [
+                      ...(o.supportingDocuments || []),
+                      `${intake.invoiceNumber}.pdf`,
+                    ],
+                    billId,
+                    settlementStatus: "pending" as const,
+                    status: (!commitmentException && varianceOutcome === "within_tolerance"
+                      ? "BILL_CREATED"
+                      : "VARIANCE_HOLD") as DemoRecurringOccurrence["status"],
+                  }
+                : o,
+            )
+          : [
+              {
+                id: `occ_${Date.now()}`,
+                scheduleId: schedule.id,
+                periodLabel: "Matched from Inbox",
+                expectedDate: schedule.nextOccurrenceDate,
+                agreementVersion: schedule.version || 1,
+                expectedAmount: schedule.expectedAmount,
+                actualAmount: intake.amount,
+                variancePercent: Number(variancePct.toFixed(1)),
+                variancePolicyOutcome: varianceOutcome,
+                invoiceAttached: true,
+                supportingDocuments: [`${intake.invoiceNumber}.pdf`],
+                billId,
+                settlementStatus: "pending" as const,
+                status: (!commitmentException && varianceOutcome === "within_tolerance"
+                  ? "BILL_CREATED"
+                  : "VARIANCE_HOLD") as DemoRecurringOccurrence["status"],
+              },
+              ...state.occurrences,
+            ]
         : state.occurrences;
 
       set({
         bills: [newBill, ...state.bills],
         occurrences: nextOccurrences,
+        schedules: schedule
+          ? state.schedules.map((s) =>
+              s.id === schedule.id
+                ? {
+                    ...s,
+                    cumulativeBilledAmount: (s.cumulativeBilledAmount ?? 0) + intake.amount,
+                  }
+                : s,
+            )
+          : state.schedules,
         intakes: state.intakes.map((i) =>
           i.id === intakeId ? { ...i, status: "converted", convertedBillId: billId } : i,
         ),

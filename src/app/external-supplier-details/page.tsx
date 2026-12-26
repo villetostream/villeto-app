@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Image from "next/image";
 import {
   AlertCircle,
   Building2,
@@ -31,7 +32,7 @@ import {
 const ENDPOINT = "/api/bff/bill-pay/external-supplier-details";
 const SESSION_TOKEN_KEY = "villeto_ext_supplier_token";
 const UNAVAILABLE_MESSAGE =
-  "This secure link is unavailable or has expired. Ask the company that invited you to send a fresh 72-hour link.";
+  "This link is unavailable. Ask the requesting company for a new link.";
 const LOAD_ERROR_MESSAGE =
   "Villeto could not load your invitation right now. Please try again or reopen the link from your email.";
 
@@ -44,7 +45,7 @@ type Invitation = {
 type SubmittedSummary = {
   bankName: string;
   accountHolderName: string;
-  accountNumber: string;
+  maskedAccountNumber: string;
 };
 
 function sendDetails(
@@ -203,6 +204,11 @@ export default function ExternalSupplierDetailsPage() {
   const resolvedBankName =
     selectedBank === OTHER_BANK_VALUE ? customBankName.trim() : selectedBank;
 
+  const isFormComplete =
+    Boolean(resolvedBankName.trim()) &&
+    accountNumber.replace(/\D/g, "").length === 10 &&
+    Boolean(accountHolderName.trim());
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tokenRef.current || saving) return;
@@ -263,10 +269,11 @@ export default function ExternalSupplierDetailsPage() {
 
       tokenRef.current = "";
       storeToken("");
+      setAccountNumber("");
       setSubmittedSummary({
         bankName: cleanBankName,
         accountHolderName: cleanAccountHolder,
-        accountNumber: cleanAccountNumber,
+        maskedAccountNumber: maskAccountNumber(cleanAccountNumber),
       });
     } catch {
       setFormError(
@@ -278,13 +285,20 @@ export default function ExternalSupplierDetailsPage() {
   }
 
   return (
-    <div className="min-h-svh bg-[#f4f7f5] flex flex-col">
-      {/* Top Security Header */}
-      <header className="border-b border-black/[0.06] bg-white">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+    <div className="h-svh overflow-hidden bg-[#f4f7f5] flex flex-col">
+      {/* Top Security Header (fixed at top of viewport) */}
+      <header className="shrink-0 z-20 border-b border-black/[0.06] bg-white">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#087f70] text-white font-bold text-sm">
-              V
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-black/[0.08] bg-white shadow-xs">
+              <Image
+                src="/images/villeto-logo-v.png"
+                alt="Villeto"
+                width={22}
+                height={20}
+                className="object-contain"
+                priority
+              />
             </div>
             <div>
               <p className="text-[14px] font-bold leading-none text-[#10231d]">
@@ -317,7 +331,7 @@ export default function ExternalSupplierDetailsPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col overflow-hidden px-4 py-5 sm:px-6 sm:py-7">
         {submittedSummary ? (
           <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 shadow-sm sm:p-8 space-y-5">
             <div className="flex items-start gap-3.5">
@@ -361,7 +375,7 @@ export default function ExternalSupplierDetailsPage() {
                 <div>
                   <dt className="text-[11px] text-[#68726d]">Account Number</dt>
                   <dd className="font-mono font-semibold text-[#10231d]">
-                    {maskAccountNumber(submittedSummary.accountNumber)}
+                    {submittedSummary.maskedAccountNumber}
                   </dd>
                 </div>
               </dl>
@@ -401,14 +415,14 @@ export default function ExternalSupplierDetailsPage() {
             </p>
           </div>
         ) : (
-          <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 shadow-sm sm:p-8 space-y-6">
-            {/* Invitation Context Banner */}
-            <div className="space-y-2 border-b border-black/[0.06] pb-5">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-sm">
+            {/* Pinned Invitation Context Banner */}
+            <div className="shrink-0 space-y-2 border-b border-black/[0.06] px-6 py-5 sm:px-8">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-[#e7f6f2] px-2.5 py-1 text-[11px] font-semibold text-[#087f70]">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 One-Time Settlement Verification
               </div>
-              <h1 className="text-[22px] font-bold text-[#10231d]">
+              <h1 className="text-[20px] font-bold text-[#10231d] sm:text-[22px]">
                 Provide supplier payment details
               </h1>
               <p className="text-[13px] leading-relaxed text-[#52605b]">
@@ -424,12 +438,14 @@ export default function ExternalSupplierDetailsPage() {
             </div>
 
             <form
-              className="space-y-6"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
               onSubmit={(event) => void handleSubmit(event)}
               autoComplete="off"
               noValidate
             >
-              <fieldset disabled={saving} className="space-y-6">
+              {/* Scrollable Form Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 sm:px-8 sm:py-6">
+                <fieldset disabled={saving} className="space-y-6">
                 {/* Section 1: Settlement Bank Details */}
                 <div className="space-y-4">
                   <div className="flex items-center gap-2">
@@ -642,31 +658,35 @@ export default function ExternalSupplierDetailsPage() {
                   </div>
                 </div>
               </fieldset>
+              </div>
 
-              {formError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-[10px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12px] text-rose-800"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              <Button
-                type="submit"
-                disabled={saving}
-                className="h-11 w-full rounded-[10px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e]"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Submitting securely...
-                  </>
-                ) : (
-                  "Submit Settlement Details"
+              {/* Pinned Bottom Action Bar */}
+              <div className="shrink-0 space-y-3 border-t border-black/[0.06] bg-white px-6 py-4 sm:px-8">
+                {formError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-[10px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12px] text-rose-800"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
                 )}
-              </Button>
+
+                <Button
+                  type="submit"
+                  disabled={saving || !isFormComplete}
+                  className="h-11 w-full rounded-[10px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Submitting securely...
+                    </>
+                  ) : (
+                    "Submit Settlement Details"
+                  )}
+                </Button>
+              </div>
             </form>
           </div>
         )}

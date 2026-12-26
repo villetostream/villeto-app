@@ -537,11 +537,39 @@ export interface DemoBill {
   timeline: DemoTimelineEvent[];
 }
 
+export interface DemoRecurringVersionEntry {
+  version: number;
+  effectiveDate: string;
+  expectedAmount: number;
+  tolerancePercent: number;
+  changedBy: string;
+  reason: string;
+}
+
+export interface DemoInvoiceFreeAccountingPolicy {
+  vatRecoverable: boolean;
+  whtRate: number;
+  whtLabel: string;
+  requiredSupportingDoc: string;
+  entityAllowed: boolean;
+}
+
 export interface DemoRecurringSchedule {
   id: string;
   name: string;
   vendorId: string;
   vendorName: string;
+  legalEntityId?: string;
+  agreementId?: string;
+  agreementCode?: string;
+  poReference?: string;
+  commitmentSource?: "standalone" | "contract" | "purchase_order";
+  authorizedCommitmentLimit?: number;
+  cumulativeBilledAmount?: number;
+  poContractConflict?: string | null;
+  version: number;
+  effectiveFrom?: string;
+  versionHistory?: DemoRecurringVersionEntry[];
   department: string;
   category: string;
   glAccount: string;
@@ -552,12 +580,21 @@ export interface DemoRecurringSchedule {
   invoiceRequired: boolean;
   approvalMode: "each_occurrence" | "auto_within_tolerance";
   tolerancePercent: number;
-  status: "ACTIVE" | "PAUSED" | "CANCELLED";
+  status: "PENDING_APPROVAL" | "ACTIVE" | "PAUSED" | "CANCELLED";
   nextOccurrenceDate: string;
   contractEndDate?: string;
   autoRenew?: boolean;
   cancellationNoticeDays?: number;
   paymentMethod?: "bank_transfer" | "card";
+  settlementInitiator?: "company" | "supplier" | "bank" | "external";
+  settlementMethod?:
+    | "bank_transfer"
+    | "corporate_card"
+    | "direct_debit"
+    | "standing_instruction"
+    | "external_payment";
+  authorizationReference?: string;
+  invoiceFreeAccountingPolicy?: DemoInvoiceFreeAccountingPolicy;
   startDate?: string;
   endDate?: string | null;
   totalPaidToDate?: number;
@@ -569,12 +606,15 @@ export interface DemoRecurringOccurrence {
   scheduleId: string;
   periodLabel: string;
   expectedDate: string;
+  agreementVersion?: number;
   expectedAmount: number;
   actualAmount: number | null;
   variancePercent: number | null;
   variancePolicyOutcome: "within_tolerance" | "finance_review" | "renewed_approval" | null;
   invoiceAttached: boolean;
+  supportingDocuments?: string[];
   billId: string | null;
+  settlementStatus?: "pending" | "processing" | "settled" | "failed" | "reconciled";
   status:
     | "UPCOMING"
     | "AWAITING_INVOICE"
@@ -1567,6 +1607,24 @@ export function createInitialDemoState(): BillPayDemoState {
         name: "Monthly Office Internet",
         vendorId: "vnd_mainone",
         vendorName: "MainOne Cable (FiberOne)",
+        legalEntityId: "le_ng",
+        poReference: "PO-2026-00412",
+        commitmentSource: "purchase_order",
+        authorizedCommitmentLimit: 2160000,
+        cumulativeBilledAmount: 695000,
+        poContractConflict: null,
+        version: 1,
+        effectiveFrom: "2026-09-01",
+        versionHistory: [
+          {
+            version: 1,
+            effectiveDate: "2026-09-01",
+            expectedAmount: 180000,
+            tolerancePercent: 5,
+            changedBy: "Chidi Okafor (Financial Controller)",
+            reason: "Initial PO-backed recurring billing schedule",
+          },
+        ],
         department: "Engineering",
         category: "Internet & Telecom",
         glAccount: "6210 · Bandwidth & Fiber",
@@ -1575,16 +1633,38 @@ export function createInitialDemoState(): BillPayDemoState {
         amountType: "variable",
         expectedAmount: 180000,
         invoiceRequired: true,
-        approvalMode: "auto_within_tolerance",
+        approvalMode: "each_occurrence",
         tolerancePercent: 5,
         status: "ACTIVE",
         nextOccurrenceDate: "2026-12-25",
+        paymentMethod: "bank_transfer",
+        settlementInitiator: "company",
+        settlementMethod: "bank_transfer",
+        authorizationReference: "Guaranty Trust Bank ••••1120 (Verified)",
       },
       {
         id: "rec_rent_002",
         name: "Lagos HQ Maintenance & Service Charge",
         vendorId: "vnd_vi_landlord",
         vendorName: "Victoria Island Properties Ltd",
+        legalEntityId: "le_ng",
+        commitmentSource: "contract",
+        agreementCode: "LEASE-VI-2026",
+        authorizedCommitmentLimit: 3600000,
+        cumulativeBilledAmount: 2700000,
+        poContractConflict: null,
+        version: 1,
+        effectiveFrom: "2026-01-01",
+        versionHistory: [
+          {
+            version: 1,
+            effectiveDate: "2026-01-01",
+            expectedAmount: 300000,
+            tolerancePercent: 0,
+            changedBy: "Adebayo Okonjo (CFO)",
+            reason: "Approved 12-month lease service charge schedule",
+          },
+        ],
         department: "Administration",
         category: "Facilities & Rent",
         glAccount: "6010 · Office Lease Expense",
@@ -1593,10 +1673,21 @@ export function createInitialDemoState(): BillPayDemoState {
         amountType: "fixed",
         expectedAmount: 300000,
         invoiceRequired: false,
-        approvalMode: "auto_within_tolerance",
+        approvalMode: "each_occurrence",
         tolerancePercent: 0,
         status: "ACTIVE",
         nextOccurrenceDate: "2026-12-01",
+        paymentMethod: "bank_transfer",
+        settlementInitiator: "company",
+        settlementMethod: "bank_transfer",
+        authorizationReference: "Stanbic IBTC Bank ••••5109 (Verified)",
+        invoiceFreeAccountingPolicy: {
+          vatRecoverable: false,
+          whtRate: 10,
+          whtLabel: "10% WHT — Rent / Lease Service Charge",
+          requiredSupportingDoc: "Signed Lease Agreement & Internal Payment Voucher",
+          entityAllowed: true,
+        },
       },
     ],
 
@@ -1606,12 +1697,15 @@ export function createInitialDemoState(): BillPayDemoState {
         scheduleId: "rec_isp_001",
         periodLabel: "September 2026 Cycle",
         expectedDate: "2026-09-25",
+        agreementVersion: 1,
         expectedAmount: 180000,
         actualAmount: 180000,
         variancePercent: 0,
         variancePolicyOutcome: "within_tolerance",
         invoiceAttached: true,
+        supportingDocuments: ["INV-MAINONE-2026-09.pdf"],
         billId: null,
+        settlementStatus: "reconciled",
         status: "PAID",
       },
       {
@@ -1619,12 +1713,15 @@ export function createInitialDemoState(): BillPayDemoState {
         scheduleId: "rec_isp_001",
         periodLabel: "October 2026 Cycle",
         expectedDate: "2026-10-25",
+        agreementVersion: 1,
         expectedAmount: 180000,
         actualAmount: 205000,
         variancePercent: 13.9,
         variancePolicyOutcome: "finance_review",
         invoiceAttached: true,
+        supportingDocuments: ["INV-MAINONE-2026-10.pdf"],
         billId: null,
+        settlementStatus: "reconciled",
         status: "PAID",
       },
       {
@@ -1632,12 +1729,15 @@ export function createInitialDemoState(): BillPayDemoState {
         scheduleId: "rec_isp_001",
         periodLabel: "November 2026 Cycle",
         expectedDate: "2026-11-25",
+        agreementVersion: 1,
         expectedAmount: 180000,
         actualAmount: 310000,
         variancePercent: 72.2,
         variancePolicyOutcome: "renewed_approval",
         invoiceAttached: true,
+        supportingDocuments: ["INV-MAINONE-2026-11.pdf"],
         billId: "bill_isp_feb",
+        settlementStatus: "pending",
         status: "VARIANCE_HOLD",
       },
       {
@@ -1645,12 +1745,15 @@ export function createInitialDemoState(): BillPayDemoState {
         scheduleId: "rec_rent_002",
         periodLabel: "December 2026 Cycle",
         expectedDate: "2026-12-01",
+        agreementVersion: 1,
         expectedAmount: 300000,
         actualAmount: null,
         variancePercent: null,
         variancePolicyOutcome: null,
         invoiceAttached: false,
+        supportingDocuments: ["LEASE-VI-2026-Signed.pdf"],
         billId: null,
+        settlementStatus: "pending",
         status: "UPCOMING",
       },
     ],

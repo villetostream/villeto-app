@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
-  BadgeCheck,
   Building2,
-  Clock,
   FilePlus2,
+  Landmark,
   Mail,
   ShieldCheck,
   Tag,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +17,11 @@ import withPermissions from "@/components/permissions/permission-protected-route
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useExternalPayees } from "@/features/bill-pay/external-payees/queries";
+import {
+  EXTERNAL_SUPPLIER_STATUS_META,
+  INVITATION_STATUS_META,
+  isExternalSupplierReady,
+} from "@/features/bill-pay/external-payees/status";
 import { ExternalSupplierDetailsRequest } from "@/features/bill-pay/intake/ExternalSupplierDetailsRequest";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
@@ -79,7 +84,7 @@ function ExternalSupplierDetailsPage() {
     effectiveEntityId,
     "",
     Boolean(effectiveEntityId),
-    { page: 1, limit: 100 },
+    { page: 1, limit: 100, includeInvitation: true },
   );
 
   const supplier = useMemo(
@@ -96,6 +101,12 @@ function ExternalSupplierDetailsPage() {
   }, [router, setBackHandler, clearBackHandler]);
 
   const isLoading = entitiesLoading || payeesQuery.isLoading;
+  const statusMeta = supplier
+    ? EXTERNAL_SUPPLIER_STATUS_META[supplier.status]
+    : null;
+  const isReady = isExternalSupplierReady(supplier);
+  const isSelectableForBill =
+    supplier && supplier.status !== "inactive" && supplier.status !== "archived";
 
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 pb-10">
@@ -119,7 +130,7 @@ function ExternalSupplierDetailsPage() {
             Try again
           </Button>
         </div>
-      ) : !supplier ? (
+      ) : !supplier || !statusMeta ? (
         <div className="rounded-[16px] border border-black/[0.06] bg-white p-12 text-center space-y-2">
           <Building2 className="mx-auto h-10 w-10 text-[#c2ccc8]" />
           <p className="text-[15px] font-semibold text-[#10231d]">
@@ -152,32 +163,18 @@ function ExternalSupplierDetailsPage() {
                     {supplier.name}
                   </h1>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      supplier.canSubmitBill
-                        ? "bg-[#e7f6f2] text-[#087f70]"
-                        : "bg-[#fff9e6] text-[#b27b00]"
-                    }`}
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.badgeClass}`}
                   >
-                    {supplier.canSubmitBill ? (
-                      <>
-                        <BadgeCheck className="h-3.5 w-3.5" />
-                        Confirmed &amp; Ready
-                      </>
-                    ) : (
-                      <>
-                        <Clock className="h-3.5 w-3.5" />
-                        Pending Confirmation
-                      </>
-                    )}
+                    {statusMeta.label}
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] text-[#68726d]">
-                  Off-platform external supplier · Non-PO Standard Bills
+                  {statusMeta.description}
                 </p>
               </div>
             </div>
 
-            {billPay.canCreateInvoice && (
+            {billPay.canCreateInvoice && isSelectableForBill && (
               <Button
                 type="button"
                 onClick={() => {
@@ -232,6 +229,18 @@ function ExternalSupplierDetailsPage() {
                 </dd>
               </div>
 
+              {supplier.preferredContactName && (
+                <div className="rounded-[12px] border border-black/[0.05] bg-[#f8fafa] p-3.5">
+                  <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#68726d]">
+                    <User className="h-3.5 w-3.5 text-[#087f70]" />
+                    Preferred Contact
+                  </dt>
+                  <dd className="mt-1.5 font-semibold text-[#10231d]">
+                    {supplier.preferredContactName}
+                  </dd>
+                </div>
+              )}
+
               <div className="rounded-[12px] border border-black/[0.05] bg-[#f8fafa] p-3.5">
                 <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#68726d]">
                   <Tag className="h-3.5 w-3.5 text-[#087f70]" />
@@ -255,14 +264,52 @@ function ExternalSupplierDetailsPage() {
               <div className="rounded-[12px] border border-black/[0.05] bg-[#f8fafa] p-3.5">
                 <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#68726d]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[#087f70]" />
-                  Bill Submission
+                  Bill Pay Readiness
                 </dt>
                 <dd className="mt-1.5 font-semibold text-[#10231d]">
-                  {supplier.canSubmitBill
-                    ? "Unlocked (Confirmed)"
-                    : "Draft Only"}
+                  {isReady ? "Active (Ready)" : statusMeta.label}
                 </dd>
               </div>
+
+              {supplier.paymentDestination && (
+                <div className="rounded-[12px] border border-[#c8ece4] bg-[#f0faf8]/70 p-3.5 sm:col-span-2">
+                  <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#087f70]">
+                    <Landmark className="h-3.5 w-3.5" />
+                    Verified Settlement Account
+                  </dt>
+                  <dd className="mt-1.5 space-y-0.5">
+                    <p className="font-mono font-semibold text-[#10231d]">
+                      {supplier.paymentDestination.maskedIdentifier || "Active"}
+                      {supplier.paymentDestination.bankName
+                        ? ` · ${supplier.paymentDestination.bankName}`
+                        : ""}
+                    </p>
+                    {supplier.paymentDestination.accountName && (
+                      <p className="text-[12px] text-[#52605b]">
+                        {supplier.paymentDestination.accountName}
+                      </p>
+                    )}
+                  </dd>
+                </div>
+              )}
+
+              {supplier.invitation && (
+                <div className="rounded-[12px] border border-black/[0.05] bg-[#f8fafa] p-3.5">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#68726d]">
+                    Invitation Status
+                  </dt>
+                  <dd className="mt-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        INVITATION_STATUS_META[supplier.invitation.status]
+                          .badgeClass
+                      }`}
+                    >
+                      {INVITATION_STATUS_META[supplier.invitation.status].label}
+                    </span>
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
 
@@ -273,17 +320,30 @@ function ExternalSupplierDetailsPage() {
                 Bank Details &amp; Finance Confirmation
               </h2>
               <p className="mt-0.5 text-[12px] text-[#68726d]">
-                Send a secure 72-hour bank details link to the supplier, review
-                their submission, or confirm their settlement account.
+                Manage secure supplier link invitations, review submitted bank
+                details, and confirm settlement destinations.
               </p>
             </div>
 
-            {billPay.canEditInvoice && effectiveEntityId ? (
+            {supplier.status === "inactive" ||
+            supplier.status === "archived" ? (
+              <p className="rounded-[10px] border border-black/[0.08] bg-[#f9faf9] px-4 py-3 text-[12px] text-[#68726d]">
+                This supplier is <strong>{statusMeta.label.toLowerCase()}</strong>{" "}
+                and cannot be selected for new Bill Pay operations.
+              </p>
+            ) : supplier.status === "active" &&
+              supplier.paymentMethodType === "manual" ? (
+              <div className="rounded-[12px] border border-[#c8ece4] bg-[#f0faf8]/70 px-4 py-3.5 text-[12px] text-[#10231d]">
+                <strong>Manually verified by company:</strong> Settlement bank
+                details ({supplier.paymentDestination?.maskedIdentifier || "on file"}) are active and ready for Bill Pay.
+              </div>
+            ) : billPay.canEditInvoice && effectiveEntityId ? (
               <ExternalSupplierDetailsRequest
                 key={`${effectiveEntityId}:${supplier.externalPayeeId}`}
                 legalEntityId={effectiveEntityId}
                 externalPayeeId={supplier.externalPayeeId}
                 supplierName={supplier.name}
+                supplierStatus={supplier.status}
                 onConfirmed={() => void payeesQuery.refetch()}
               />
             ) : (

@@ -82,8 +82,9 @@ export function useSaveManualBillDraft() {
     mutationFn: async ({
       idempotencyKey,
       legalEntityId,
+      file,
       ...invoice
-    }: ManualBillDraftInput) => {
+    }: ManualBillDraftInput & { file?: File | null }) => {
       const intakeResponse = await axios.post(
         "/bill-pay/intakes",
         {
@@ -131,10 +132,29 @@ export function useSaveManualBillDraft() {
       const captured = unwrap<{ vendorInvoiceId: string }>(
         capturedResponse.data,
       );
+      if (file) {
+        const form = new FormData();
+        form.append("file", file);
+        try {
+          await axios.post(
+            `/bill-pay/intakes/${intake.invoiceIntakeId}/documents`,
+            form,
+            { headers: { "Content-Type": undefined } },
+          );
+        } catch {
+          throw new Error(
+            "The draft was saved, but its attachment could not be uploaded. Retry Save Draft to attach it.",
+          );
+        }
+      }
       return captured.vendorInvoiceId;
     },
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: workspaceQueryKey(["bill-pay"]) }),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: workspaceQueryKey(["bill-pay"]),
+      });
+      invalidateInvoiceLists(client);
+    },
   });
 }
 

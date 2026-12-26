@@ -17,6 +17,7 @@ import { EstimateStep } from "./recurring-setup/EstimateStep";
 import { ReviewStep } from "./recurring-setup/ReviewStep";
 export function RecurringBillForm({
   profile,
+  initialValues,
   lockSchedule = false,
   fullHeight = false,
   onSaved,
@@ -24,6 +25,7 @@ export function RecurringBillForm({
 }: RecurringBillFormProps) {
   const state = useRecurringSetupState({
     profile,
+    initialValues,
     lockSchedule,
     fullHeight,
     onSaved,
@@ -112,6 +114,17 @@ export function RecurringBillForm({
             fullHeight ? "min-h-0 flex-1 overflow-y-auto" : ""
           }`}
         >
+          {initialValues?.sourceInvoiceNumber && (
+            <div className="rounded-xl border border-[#c8ece4] bg-[#f0faf8] px-4 py-3 text-xs text-[#087f70]">
+              Pre-filled from invoice{" "}
+              <strong className="font-bold">
+                {initialValues.sourceInvoiceNumber}
+              </strong>
+              . Confirm the supplier, billing cadence, and expected amount
+              before saving the draft agreement.
+            </div>
+          )}
+
           {/* ── STEP 1: Schedule & Billing Info ── */}
           {step === 1 && <ScheduleStep state={state} />}
 

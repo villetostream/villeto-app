@@ -9,6 +9,21 @@ import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
 import { asArray, asRecord, getString, isRecord, pickString } from "@/lib/types/api-error";
 import { logger } from "@/lib/logger";
+import {
+  parseVendorNetworkEmailCheck,
+  type VendorNetworkEmailCheckResult,
+} from "./email-check";
+
+export {
+  evaluateEmailCheckForExternalSupplier,
+  evaluateEmailCheckForVendorInvite,
+  normalizeEmailCheckAction,
+  parseVendorNetworkEmailCheck,
+  type CanonicalEmailCheckAction,
+  type ExternalSupplierEmailDecision,
+  type VendorInviteEmailDecision,
+  type VendorNetworkEmailCheckResult,
+} from "./email-check";
 
 // ─── Canonical V2 Types ───────────────────────────────────────────────────────
 
@@ -1121,7 +1136,7 @@ export const useVendorLookup = (
   type: "email" | "tin" | "cacNumber" | "search",
   value: string,
   enabled = true,
-  options?: { useMasterDirectory?: boolean },
+  options?: { useMasterDirectory?: boolean; isPaymentEnabled?: boolean },
 ) => {
   const axiosInstance = useAxios();
   const trimmed = value.trim();
@@ -1133,6 +1148,7 @@ export const useVendorLookup = (
       type,
       trimmed,
       Boolean(options?.useMasterDirectory),
+      options?.isPaymentEnabled ?? "",
     ]),
     queryFn: async () => {
       if (!trimmed) return null;
@@ -1140,8 +1156,12 @@ export const useVendorLookup = (
       let candidates: Record<string, unknown>[] = [];
       if (options?.useMasterDirectory) {
         try {
+          const paymentParam =
+            options?.isPaymentEnabled !== undefined
+              ? `&isPaymentEnabled=${String(options.isPaymentEnabled)}`
+              : "";
           const res = await axiosInstance.get(
-            `/vendor-network/administration/vendors?search=${encodeURIComponent(trimmed)}&limit=5`,
+            `/vendor-network/administration/vendors?search=${encodeURIComponent(trimmed)}${paymentParam}&limit=5`,
           );
           candidates = normalizeListPayload(res.data, 1, 5).data.data;
         } catch (error) {
@@ -2002,5 +2022,126 @@ export const useRejectPaymentTerms = (
     onSuccess: () => {
       void invalidateVendorManagement(queryClient);
     },
+  });
+};
+
+/**
+ * POST /vendor-network/email/check
+ * Check whether an email already has a Villeto identity (user, registered vendor, or external supplier)
+ * before creating or inviting a vendor or external supplier.
+ */
+export const useVendorNetworkEmailCheck = (
+  email: string,
+  enabled: boolean,
+  legalEntityId?: string,
+) => {
+  const axiosInstance = useAxios();
+  const normalizedEmail = email.trim().toLowerCase();
+  const entityHeader =
+    legalEntityId && legalEntityId !== "all" ? legalEntityId : undefined;
+
+  return useQuery<VendorNetworkEmailCheckResult>({
+    queryKey: workspaceQueryKey([
+      "vendor-network",
+      "email-check",
+      entityHeader ?? "",
+      normalizedEmail,
+    ]),
+    queryFn: async ({ signal }) => {
+      const response = await axiosInstance.post(
+        "/vendor-network/email/check",
+        { email: normalizedEmail },
+        {
+          ...(entityHeader
+            ? { headers: { "X-Villeto-Legal-Entity": entityHeader } }
+            : {}),
+          signal,
+          _skipErrorToast: true,
+        },
+      );
+      const body = asRecord(response.data);
+      const raw = isRecord(body.data) ? body.data : body;
+      return parseVendorNetworkEmailCheck(raw);
+    },
+    enabled: enabled && Boolean(normalizedEmail),
+    retry: false,
+    staleTime: 30_000,
+  });
+};
+
+export type KnownVendorLookupType = "email" | "cac" | "tin";
+
+export interface KnownVendorLookupVendor {
+  legalName: string;
+  email: string;
+  country: string | null;
+  businessAddress: string | null;
+  registrationNumber: string | null;
+  tin: string | null;
+}
+
+export interface KnownVendorLookupResult {
+  found: boolean;
+  vendor: KnownVendorLookupVendor | null;
+}
+
+/**
+ * GET /vendor-network/vendor-lookup?type=<email|cac|tin>&value=<value>
+ * Find known Villeto vendor details before sending an invitation so the modal
+ * can prefill read-only details for an existing Villeto vendor.
+ */
+export const useKnownVendorLookup = (
+  value: string,
+  enabled: boolean,
+  legalEntityId?: string,
+  type: KnownVendorLookupType = "email",
+) => {
+  const axiosInstance = useAxios();
+  const normalizedValue =
+    type === "email" ? value.trim().toLowerCase() : value.trim();
+  const entityHeader =
+    legalEntityId && legalEntityId !== "all" ? legalEntityId : undefined;
+
+  return useQuery<KnownVendorLookupResult>({
+    queryKey: workspaceQueryKey([
+      "vendor-network",
+      "known-vendor-lookup",
+      type,
+      entityHeader ?? "",
+      normalizedValue,
+    ]),
+    queryFn: async ({ signal }) => {
+      const response = await axiosInstance.get("/vendor-network/vendor-lookup", {
+        params: { type, value: normalizedValue },
+        ...(entityHeader
+          ? { headers: { "X-Villeto-Legal-Entity": entityHeader } }
+          : {}),
+        signal,
+        _skipErrorToast: true,
+      });
+      const body = asRecord(response.data);
+      const raw = isRecord(body.data) ? body.data : body;
+      const found = Boolean(raw.found);
+      const v = isRecord(raw.vendor) ? raw.vendor : null;
+      return {
+        found: found && Boolean(v),
+        vendor:
+          found && v
+            ? {
+                legalName: getString(v.legalName),
+                email:
+                  getString(v.email) ||
+                  (type === "email" ? normalizedValue : ""),
+                country: getString(v.country) || null,
+                businessAddress: getString(v.businessAddress) || null,
+                registrationNumber: getString(v.registrationNumber) || null,
+                tin: getString(v.tin) || null,
+              }
+            : null,
+      };
+    },
+    enabled: enabled && Boolean(normalizedValue),
+    retry: false,
+    staleTime: 30_000,
   });
 };

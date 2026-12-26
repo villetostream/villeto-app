@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AlertCircle, FileSpreadsheet } from "lucide-react";
 import { StandardBillsTable } from "./StandardBillsTable";
 import { RecurringBillsTable } from "./RecurringBillsTable";
 
@@ -53,15 +54,17 @@ export function BillPayTabs({
               <Link
                 prefetch={false}
                 href="/bill-pay/internal-bills"
-                className="text-xs font-semibold text-[#087f70] underline"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-xs font-semibold text-[#10231d] hover:border-[#087f70]/40 hover:bg-[#f0faf8] hover:text-[#087f70] transition-colors"
               >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#087f70]" />
                 Generated internal bills
               </Link>
               <Link
                 prefetch={false}
                 href="/bill-pay/recurring-reviews"
-                className="text-xs font-semibold text-[#087f70] underline"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-xs font-semibold text-[#10231d] hover:border-[#087f70]/40 hover:bg-[#f0faf8] hover:text-[#087f70] transition-colors"
               >
+                <AlertCircle className="h-3.5 w-3.5 text-[#087f70]" />
                 Finance matching reviews
               </Link>
             </>
