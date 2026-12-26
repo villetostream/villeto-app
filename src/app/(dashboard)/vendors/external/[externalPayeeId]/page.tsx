@@ -198,10 +198,12 @@ function ExternalSupplierDetailsPage() {
             <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 space-y-3">
               <h2 className="text-[14px] font-bold">Supplier registration</h2>
               <p className="text-[13px] text-[#68726d]">
-                Invite this supplier to create a portal account and complete onboarding.
+                {supplier.vendorId
+                  ? "Invite this supplier to create a portal account and complete onboarding."
+                  : "This supplier needs a master vendor link before it can be invited to register."}
               </p>
               <Button
-                disabled={!effectiveEntityId || registration.isPending || registration.isSuccess}
+                disabled={!supplier.vendorId || !effectiveEntityId || registration.isPending || registration.isSuccess}
                 onClick={() => registration.mutate(effectiveEntityId)}
               >
                 {registration.isSuccess ? "Registration invited" : registration.isPending ? "Inviting…" : "Invite to register"}
