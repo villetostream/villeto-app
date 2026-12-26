@@ -26,7 +26,7 @@ import { ExternalSupplierDetailsRequest } from "@/features/bill-pay/intake/Exter
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { toast } from "sonner";
-import { asRecord, getApiErrorMessage, getApiErrorResponseData } from "@/lib/types/api-error";
+import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 
 function ExternalSupplierDetailsPage() {
@@ -38,29 +38,15 @@ function ExternalSupplierDetailsPage() {
   const { billPay, vendors } = useAuthorizationPolicies();
   const axios = useAxios();
   const queryClient = useQueryClient();
-  const [masterMatches, setMasterMatches] = useState<Array<{vendorId: string; legalName: string}>>([]);
   const registration = useMutation({
-    mutationFn: async (input: { legalEntityId: string; vendorId?: string; createDistinctVendor?: boolean }) => (
-      await axios.post(`/vendor-network/external-suppliers/${externalPayeeId}/register`, input)
+    mutationFn: async (legalEntityId: string) => (
+      await axios.post(`/vendor-network/external-suppliers/${externalPayeeId}/register`, { legalEntityId })
     ).data.data as { vendorId: string; externalPayeeId: string; invitationCreated: boolean },
-    onSuccess: (result) => {
-      setMasterMatches([]);
-      toast.success(result.invitationCreated ? "Supplier registration invitation is ready." : "Supplier linked to its existing registration.");
+    onSuccess: () => {
+      toast.success("Supplier registration invitation is ready.");
       void queryClient.invalidateQueries();
     },
-    onError: (error) => {
-      const payload = getApiErrorResponseData(error);
-      const response = asRecord(payload.data ?? payload);
-      if (response.code === "SUPPLIER_MASTER_MATCH" && Array.isArray(response.candidates)) {
-        setMasterMatches(response.candidates.flatMap((candidate) => {
-          const row = asRecord(candidate);
-          return typeof row.vendorId === "string" && typeof row.legalName === "string"
-            ? [{vendorId: row.vendorId, legalName: row.legalName}] : [];
-        }));
-        return;
-      }
-      toast.error(getApiErrorMessage(error, "Could not invite supplier to register."));
-    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Could not invite supplier to register.")),
   });
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
   const {
@@ -216,23 +202,10 @@ function ExternalSupplierDetailsPage() {
               </p>
               <Button
                 disabled={!effectiveEntityId || registration.isPending || registration.isSuccess}
-                onClick={() => registration.mutate({legalEntityId: effectiveEntityId})}
+                onClick={() => registration.mutate(effectiveEntityId)}
               >
-                {registration.isSuccess ? (registration.data.invitationCreated ? "Registration invited" : "Registration already started") : registration.isPending ? "Inviting…" : "Invite to register"}
+                {registration.isSuccess ? "Registration invited" : registration.isPending ? "Inviting…" : "Invite to register"}
               </Button>
-              {masterMatches.length > 0 && (
-                <div className="space-y-3 rounded-xl border border-[#d7e7e1] bg-[#f8fafa] p-4">
-                  <p className="text-sm font-semibold">Choose this supplier’s master record</p>
-                  <p className="text-sm text-[#68726d]">Review these possible matches before registration. Selecting an existing master keeps its registration and approvals.</p>
-                  {masterMatches.map((match) => (
-                    <div key={match.vendorId} className="flex flex-wrap items-center justify-between gap-3">
-                      <div><p className="text-sm font-medium">{match.legalName}</p><p className="text-xs text-[#68726d]">{match.vendorId}</p></div>
-                      <Button variant="outline" disabled={registration.isPending} onClick={() => registration.mutate({legalEntityId: effectiveEntityId, vendorId: match.vendorId})}>Use this master</Button>
-                    </div>
-                  ))}
-                  <Button variant="outline" disabled={registration.isPending} onClick={() => registration.mutate({legalEntityId: effectiveEntityId, createDistinctVendor: true})}>This is a distinct business — create a master and invite</Button>
-                </div>
-              )}
               {registration.data && <p className="text-[12px] text-[#68726d]">
                 Vendor ID · {registration.data.vendorId}<br />
                 External payee ID · {registration.data.externalPayeeId}
