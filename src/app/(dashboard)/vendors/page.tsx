@@ -190,10 +190,7 @@ function MyVendorsPage() {
 
   const perPageNum = parseInt(pageSize, 10) || 10;
 
-  // The API only accepts page/limit on this endpoint (view, lifecycleStatus,
-  // dates are rejected with HTTP 400), so fetch one wide page and filter,
-  // search and paginate locally.
-  const vendorsApi = useMyVendorsList({ page: 1, limit: 100 });
+  const vendorsApi = useMyVendorsList({ directory: "registered", page: 1, limit: 100 });
 
   const mappedVendors: MyVendorItem[] = useMemo(() => {
     const list = vendorsApi.data?.data?.data || [];
@@ -218,7 +215,7 @@ function MyVendorsPage() {
         invitedAtMs: new Date(
           getString(v.invitedAt) || getString(v.createdAt),
         ).getTime(),
-        lifecycleStatus: resolveVendorLifecycleStatus(v),
+        lifecycleStatus: v.onboardingStatus === "invited" ? "invited" : resolveVendorLifecycleStatus(v),
         lastUpdated: formatShortDate(v.updatedAt ?? v.invitedAt),
       };
     });

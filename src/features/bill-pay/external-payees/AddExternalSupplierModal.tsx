@@ -37,7 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getApiErrorMessage } from "@/lib/types/api-error";
+import { asRecord, getApiErrorMessage, getApiErrorResponseData } from "@/lib/types/api-error";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   evaluateEmailCheckForExternalSupplier,
@@ -138,6 +138,8 @@ export function AddExternalSupplierModal({
     DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
   );
   const [taxId, setTaxId] = useState("");
+  const [matches, setMatches] = useState<{ vendorId: string; legalName: string }[]>([]);
+  const [masterChoice, setMasterChoice] = useState("");
 
   // Step 2: Setup method & manual-only fields
   const [paymentType, setPaymentType] =
@@ -230,6 +232,8 @@ export function AddExternalSupplierModal({
     setHydratedDraftId(null);
     setHydratedSnapshot(null);
     setMaskedSavedAccount(null);
+    setMatches([]);
+    setMasterChoice("");
     setNameDraft(null);
     setPreferredContactName("");
     setContactEmail("");
@@ -470,6 +474,9 @@ export function AddExternalSupplierModal({
           legalEntityId,
           skipRefetch: source === "vendors",
           name: name.trim(),
+          ...(masterChoice === "distinct"
+            ? { createDistinctVendor: true }
+            : masterChoice ? { vendorId: masterChoice } : {}),
           preferredContactName: preferredContactName.trim() || undefined,
           contactEmail: contactEmail.trim(),
           category,
@@ -505,6 +512,16 @@ export function AddExternalSupplierModal({
 
       setStep("confirmation");
     } catch (error) {
+      const payload = getApiErrorResponseData(error);
+      const response = asRecord(payload.data ?? payload);
+      if (response.code === "SUPPLIER_MASTER_MATCH" && Array.isArray(response.candidates)) {
+        setMatches(response.candidates.map((candidate) => {
+          const row = asRecord(candidate);
+          return { vendorId: String(row.vendorId), legalName: String(row.legalName) };
+        }));
+        setFormError("Choose the matching supplier master or confirm this is a distinct business.");
+        return;
+      }
       const parsed = parseDraftIncompleteErrors(error);
       if (parsed.isIncomplete && Object.keys(parsed.fieldErrors).length > 0) {
         setFieldErrors(parsed.fieldErrors);
@@ -866,7 +883,19 @@ export function AddExternalSupplierModal({
                     </div>
                   </div>
 
-                  <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 sm:justify-between">
+                  {matches.length > 0 && (
+          <div className="px-6 pb-4">
+            <label htmlFor="supplier-master-choice" className="text-sm font-medium">Supplier master match</label>
+            <select id="supplier-master-choice" value={masterChoice} onChange={(event) => setMasterChoice(event.target.value)}
+              className="mt-2 w-full rounded border p-2 text-sm">
+              <option value="">Choose an existing supplier or create a distinct business</option>
+              {matches.map((match) => <option key={match.vendorId} value={match.vendorId}>{match.legalName}</option>)}
+              <option value="distinct">This is a distinct business</option>
+            </select>
+          </div>
+        )}
+
+        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 sm:justify-between">
                     <Button
                       type="button"
                       variant="outline"

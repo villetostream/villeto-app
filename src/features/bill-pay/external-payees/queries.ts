@@ -1,3 +1,4 @@
+import { invalidateVendorManagement } from "@/queries/vendors/cache";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useAxios } from "@/hooks/useAxios";
@@ -46,6 +47,7 @@ export interface ExternalPayeeInvitationSummary {
 }
 
 export interface ExternalPayeeOption extends ExternalPayeeBillSummary {
+  vendorId?: string | null;
   preferredContactName?: string | null;
   contactEmail: string;
   category: string;
@@ -84,6 +86,9 @@ export type ManualConfirmationMethod =
   | "other";
 
 export interface CreateExternalPayeeInput {
+  vendorId?: string;
+  createDistinctVendor?: boolean;
+  sendInvitation?: boolean;
   legalEntityId: string;
   name: string;
   preferredContactName?: string;
@@ -100,6 +105,7 @@ export interface CreateExternalPayeeInput {
 }
 
 export interface CreateExternalPayeeResult {
+  vendorId?: string | null;
   externalPayeeId: string;
   legalEntityId: string;
   name: string;
@@ -196,7 +202,10 @@ function normalizeInvitationDetails(
 }
 
 function buildCreatePayload(input: CreateExternalPayeeInput) {
-  const base: Record<string, string | undefined> = {
+  const base: Record<string, string | boolean | undefined> = {
+    vendorId: input.vendorId,
+    createDistinctVendor: input.createDistinctVendor,
+    sendInvitation: input.sendInvitation,
     name: input.name.trim(),
     preferredContactName: input.preferredContactName?.trim() || undefined,
     contactEmail: input.contactEmail.trim(),
@@ -267,6 +276,7 @@ export function toExternalPayeeOptionFromCreate(
     created.status ??
     (created.paymentMethodType === "manual" ? "active" : "pending");
   return {
+    vendorId: created.vendorId ?? null,
     externalPayeeId: created.externalPayeeId,
     name: created.name,
     preferredContactName: created.preferredContactName ?? null,
@@ -425,11 +435,15 @@ export function useCreateExternalPayee() {
           )
         ).data,
       ),
-    onSuccess: (_data, variables) =>
-      client.invalidateQueries({
-        queryKey: workspaceQueryKey(["bill-pay", "external-payees"]),
-        refetchType: variables.skipRefetch ? "none" : "active",
-      }),
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: workspaceQueryKey(["bill-pay", "external-payees"]),
+          refetchType: variables.skipRefetch ? "none" : "active",
+        }),
+        invalidateVendorManagement(client),
+      ]);
+    },
   });
 }
 

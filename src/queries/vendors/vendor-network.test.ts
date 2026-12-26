@@ -11,12 +11,20 @@ import {
   getVendorDocumentDedupeKey,
   isVendorEligibleForEntityInvitation,
   buildMasterListParams,
+  buildStrictNetworkParams,
   getVendorApiErrorCode,
   getVendorApiErrorGuidance,
   isLegalEntitySelectionRequiredError,
 } from "./vendor-network";
 
 describe("vendor V2 lifecycle, sites, master directory & workspace boundaries", () => {
+  it("restricts the registered tab while preserving the master and entity relationship lists", () => {
+    const params = { directory: "registered" as const, page: 1, limit: 100 };
+    expect(buildStrictNetworkParams(params).get("directory")).toBe("registered");
+    expect(buildStrictNetworkParams({ page: 1 }).has("directory")).toBe(false);
+    expect(buildMasterListParams(params).has("directory")).toBe(false);
+  });
+
   it("prefers canonical lifecycleStatus and falls back safely for legacy payloads", () => {
     expect(
       resolveVendorLifecycleStatus({

@@ -31,7 +31,6 @@ import {
 import { useHeaderActionStore } from "@/stores/useHeaderActionStore";
 import { useDateFilterStore } from "@/stores/useDateFilterStore";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
-import withPermissions from "@/components/permissions/permission-protected-routes";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -56,6 +55,7 @@ interface MasterVendorItem {
   name: string;
   email: string;
   regNo: string;
+  identityUnverified: boolean;
   lifecycleStatus: VendorLifecycleStatus;
   entityInvitationEligible: boolean;
   relationship: MasterRelationship;
@@ -110,7 +110,7 @@ function buildVisiblePages(current: number, total: number): (number | "...")[] {
   return pages;
 }
 
-function MasterVendorListPage() {
+export default function MasterVendorListPage() {
   const router = useRouter();
   const policies = useAuthorizationPolicies();
   const { setAction, clearAction } = useHeaderActionStore();
@@ -163,6 +163,7 @@ function MasterVendorListPage() {
   // Pass supported §4.1 server filters (`entityInvitationEligible`, `search`)
   // and keep client-side filtering for local tabs/date range.
   const vendorsApi = useMasterVendorList({
+    search: debouncedSearch || undefined,
     page: 1,
     limit: 100,
     ...(eligibleOnly ? { entityInvitationEligible: true } : {}),
@@ -210,12 +211,13 @@ function MasterVendorListPage() {
         name,
         email,
         regNo,
+        identityUnverified: v.identityVerificationStatus === "unverified",
         lifecycleStatus: resolveVendorLifecycleStatus(v),
         entityInvitationEligible: isVendorEligibleForEntityInvitation(v),
         relationship,
         legalEntityCount,
         connectedLegalEntities,
-        invitedOn: formatShortDate(v.invitedAt ?? v.createdAt),
+        invitedOn: formatShortDate(v.identityVerificationStatus === "unverified" ? v.invitedAt : v.invitedAt ?? v.createdAt),
         invitedAtMs: new Date(
           getString(v.invitedAt) || getString(v.createdAt),
         ).getTime(),
@@ -498,7 +500,7 @@ function MasterVendorListPage() {
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge.className}`}
                         >
-                          {badge.label}
+                          {vendor.identityUnverified ? "Identity unverified" : badge.label}
                         </span>
                       </td>
 
@@ -679,8 +681,3 @@ function MasterVendorListPage() {
     </div>
   );
 }
-
-export default withPermissions(MasterVendorListPage, [
-  { resource: "vendor.master_list", action: "manage" },
-  { resource: "vendor.entity_configuration", action: "manage" },
-]);

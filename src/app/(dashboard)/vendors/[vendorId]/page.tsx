@@ -152,7 +152,7 @@ function VendorDetailsPage() {
   const { data: vendorResponse, isLoading: isVendorLoading } =
     useVendorNetworkDetail(vendorId);
   const { data: masterResponse, isLoading: isMasterLoading } =
-    useMasterVendorDetail(vendorId, fromMaster && canManageMasterList);
+    useMasterVendorDetail(vendorId, fromMaster);
   const { data: vendorSites = [], isLoading: isSitesLoading } =
     useVendorSitesV2(vendorId);
   const v2DocumentsQuery = useVendorDocumentsV2(vendorId, {
@@ -170,7 +170,7 @@ function VendorDetailsPage() {
   const hasVendorData =
     Object.keys(rawVendor).length > 0 || Object.keys(rawMaster).length > 0;
   const isLoading =
-    isVendorLoading && (fromMaster && canManageMasterList ? isMasterLoading : true);
+    isVendorLoading && (fromMaster ? isMasterLoading : true);
 
   const reviewMutation = useVendorReview(vendorId);
   const relationshipApprovalMutation = useApproveEntityRelationshipV2(vendorId);
@@ -232,9 +232,7 @@ function VendorDetailsPage() {
 
   const { legalEntityCount, legalEntities: connectedLegalEntities } = useMemo(
     () =>
-      normalizeConnectedLegalEntities(
-        Object.keys(rawMaster).length > 0 ? rawMaster : rawVendor,
-      ),
+      normalizeConnectedLegalEntities({ ...rawVendor, ...rawMaster }),
     [rawMaster, rawVendor],
   );
 
@@ -433,9 +431,13 @@ function VendorDetailsPage() {
   const riskLevel =
     derivedRelationship === "connected" && !hasBankVerified ? "High" : "Low";
 
+  const isCompanyOnboardingReview =
+    merged.onboardingStatus === "submitted" &&
+    !getString(asRecord(activeRelationship).invitationStatus);
+
   const handleApproveVendor = async () => {
     try {
-      if (activeEntityRelationshipId) {
+      if (activeEntityRelationshipId && !isCompanyOnboardingReview) {
         await relationshipApprovalMutation.mutateAsync({
           relationshipId: activeEntityRelationshipId,
           decision: "approved",
@@ -452,7 +454,7 @@ function VendorDetailsPage() {
           .filter((s) => s.status === "active")
           .map((s) => s.vendorSiteId);
         await reviewMutation.mutateAsync({
-          decision: "approve",
+          decision: "approved",
           ...(activeSiteIds.length > 0 ? { siteIds: activeSiteIds } : {}),
         });
       }
@@ -470,7 +472,7 @@ function VendorDetailsPage() {
       return;
     }
     try {
-      if (activeEntityRelationshipId) {
+      if (activeEntityRelationshipId && !isCompanyOnboardingReview) {
         await relationshipApprovalMutation.mutateAsync({
           relationshipId: activeEntityRelationshipId,
           decision: "rejected",
@@ -1369,6 +1371,7 @@ function VendorDetailsPage() {
               </div>
 
               {derivedRelationship === "under_review" &&
+                !isCompanyOnboardingReview &&
                 paymentTerm?.status === "pending_review" && (
                   <div className="pt-3 border-t border-black/[0.05]">
                     <label className="flex items-center gap-2 text-[12px] text-[#0b100e] cursor-pointer">
@@ -1572,6 +1575,7 @@ function VendorDetailsPage() {
 }
 
 function OrganizationVendorDetails() {
+  const fromMaster = useSearchParams().get("from") === "master";
   const canReadProfile = useAuthStore(
     (state) =>
       state.can("vendor", "read_company") ||
@@ -1579,11 +1583,19 @@ function OrganizationVendorDetails() {
       (state.can("vendor.directory", "read") &&
         state.can("vendor", "sensitive.read")),
   );
-  return canReadProfile ? <VendorDetailsPage /> : <VendorSummary />;
+  return canReadProfile ? <VendorDetailsPage /> : <VendorSummary fromMaster={fromMaster} />;
 }
 
-export default withPermissions(OrganizationVendorDetails, [
+const ProtectedVendorDetails = withPermissions(OrganizationVendorDetails, [
   { resource: "vendor.directory", action: "read" },
   { resource: "vendor", action: "read_company" },
   { resource: "vendor.master_list", action: "manage" },
 ]);
+
+export default function VendorDetailRoute() {
+  const fromMaster = useSearchParams().get("from") === "master";
+  if (fromMaster) {
+    return <OrganizationVendorDetails />;
+  }
+  return <ProtectedVendorDetails />;
+}
