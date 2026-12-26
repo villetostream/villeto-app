@@ -1,6 +1,5 @@
 "use client";
 
-import { logger } from "@/lib/logger";
 
 import { useEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -87,10 +86,10 @@ export default function InvitationPage() {
                 { email: email.trim().toLowerCase() },
                 { _skipErrorToast: true }
             );
+            setCode(Array(CODE_LENGTH).fill(""));
             setResendCooldown(RESEND_COOLDOWN_SECONDS);
             toast.success("Invitation code resent to your email.");
         } catch (error: unknown) {
-            logger.error(error);
             toast.error(
                 getApiErrorMessage(error, "Could not resend invitation code. Please contact your admin.")
             );
@@ -100,7 +99,7 @@ export default function InvitationPage() {
     };
 
     const handleContinue = async () => {
-        if (!isComplete) return;
+        if (!isComplete || isLoading || isResending) return;
         setIsLoading(true);
         try {
             await axios.post(
@@ -111,10 +110,10 @@ export default function InvitationPage() {
                 },
                 { _skipErrorToast: true }
             );
+            setCode(Array(CODE_LENGTH).fill(""));
             setShowPasswordModal(true);
-        } catch (error: unknown) {
-            logger.error(error);
-            toast.error("Invalid invitation code. Please check and try again.");
+        } catch {
+            toast.error("This code could not be verified. Request a new code or sign in if you already set your password.");
         } finally {
             setIsLoading(false);
         }
@@ -169,7 +168,9 @@ export default function InvitationPage() {
                                     <input
                                         key={index}
                                         ref={(el) => { inputRefs.current[index] = el; }}
-                                        type="text"
+                                        type="password"
+                                        aria-label={`Code digit ${index + 1}`}
+                                        autoComplete={index === 0 ? "one-time-code" : "off"}
                                         inputMode="numeric"
                                         maxLength={1}
                                         value={digit}
@@ -221,11 +222,11 @@ export default function InvitationPage() {
                 </footer>
             </div>
 
-            <SetPasswordModal
+            {showPasswordModal && <SetPasswordModal
                 open={showPasswordModal}
                 onOpenChange={setShowPasswordModal}
                 email={email}
-            />
+            />}
         </>
     );
 }
