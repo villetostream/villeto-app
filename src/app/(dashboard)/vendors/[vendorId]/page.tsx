@@ -115,6 +115,9 @@ function VendorDetailsPage() {
       state.can("vendor.entity_configuration", "manage"),
   );
 
+  const canReadDocuments = useAuthStore((state) =>
+    state.can("vendor", "sensitive.read"),
+  );
   const relationshipParam = searchParams.get("relationship");
   const fromMaster = searchParams.get("from") === "master";
 
@@ -150,16 +153,21 @@ function VendorDetailsPage() {
   const [previewDocName, setPreviewDocName] = useState<string | null>(null);
 
   const { data: vendorResponse, isLoading: isVendorLoading } =
-    useVendorNetworkDetail(vendorId);
+    useVendorNetworkDetail(vendorId, { enabled: !fromMaster });
   const { data: masterResponse, isLoading: isMasterLoading } =
     useMasterVendorDetail(vendorId, fromMaster);
   const { data: vendorSites = [], isLoading: isSitesLoading } =
     useVendorSitesV2(vendorId);
-  const v2DocumentsQuery = useVendorDocumentsV2(vendorId, {
-    page: docPage,
-    limit: 10,
-    legalEntityId: docEntityFilter === "all" ? null : docEntityFilter,
-  });
+  const v2DocumentsQuery = useVendorDocumentsV2(
+    vendorId,
+    {
+      page: docPage,
+      limit: 10,
+      legalEntityId: docEntityFilter === "all" ? null : docEntityFilter,
+      scope: fromMaster ? "master" : "relationship",
+    },
+    canReadDocuments,
+  );
   const {
     data: entityRelationships = [],
     isLoading: isRelationshipsLoading,
@@ -169,8 +177,7 @@ function VendorDetailsPage() {
   const rawMaster = asRecord(masterResponse?.data ?? masterResponse);
   const hasVendorData =
     Object.keys(rawVendor).length > 0 || Object.keys(rawMaster).length > 0;
-  const isLoading =
-    isVendorLoading && (fromMaster ? isMasterLoading : true);
+  const isLoading = fromMaster ? isMasterLoading : isVendorLoading;
 
   const reviewMutation = useVendorReview(vendorId);
   const relationshipApprovalMutation = useApproveEntityRelationshipV2(vendorId);
