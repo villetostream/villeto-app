@@ -34,7 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
-import { getApiErrorMessage } from "@/lib/types/api-error";
+import { asRecord, getApiErrorMessage, getApiErrorResponseData } from "@/lib/types/api-error";
 import {
   DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
   EXTERNAL_SUPPLIER_CATEGORIES,
@@ -84,6 +84,9 @@ export function AddExternalSupplierModal({
     DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
   );
   const [taxId, setTaxId] = useState("");
+  const [matches, setMatches] = useState<{ vendorId: string; legalName: string }[]>([]);
+  const [masterChoice, setMasterChoice] = useState("");
+  const needsMasterChoice = matches.length > 0 && !masterChoice;
   const [createdPayee, setCreatedPayee] = useState<ExternalPayeeOption | null>(
     null,
   );
@@ -99,6 +102,8 @@ export function AddExternalSupplierModal({
   function resetState() {
     setStep("details");
     setNameDraft(null);
+    setMatches([]);
+    setMasterChoice("");
     setContactEmail("");
     setCategory(DEFAULT_EXTERNAL_SUPPLIER_CATEGORY);
     setTaxId("");
@@ -144,6 +149,10 @@ export function AddExternalSupplierModal({
         contactEmail: contactEmail.trim(),
         category,
         taxId: taxId.trim() || undefined,
+        sendInvitation: false,
+        ...(masterChoice === "distinct"
+          ? { createDistinctVendor: true }
+          : masterChoice ? { vendorId: masterChoice } : {}),
       });
 
       setCreatedPayee(payee);
@@ -182,6 +191,20 @@ export function AddExternalSupplierModal({
 
       setStep("link_sent");
     } catch (error) {
+      const response = getApiErrorResponseData(error);
+      const details = response.code ? response : asRecord(response.data);
+      if (details.code === "SUPPLIER_MASTER_MATCH" && Array.isArray(details.candidates)) {
+        const candidates = details.candidates.map(asRecord).flatMap((candidate) =>
+          typeof candidate.vendorId === "string" && typeof candidate.legalName === "string"
+            ? [{ vendorId: candidate.vendorId, legalName: candidate.legalName }]
+            : [],
+        );
+        if (candidates.length) {
+          setMatches(candidates);
+          setMasterChoice("");
+          return;
+        }
+      }
       toast.error(
         getApiErrorMessage(error, "Could not add the external supplier."),
       );
@@ -378,6 +401,24 @@ export function AddExternalSupplierModal({
                 <span className="text-[#52605b]">{contactEmail.trim()}</span>
               </div>
 
+              {matches.length > 0 && (
+                <fieldset className="space-y-2 rounded-lg border p-3 text-sm">
+                  <legend className="px-1 font-medium">Choose a vendor master record</legend>
+                  {matches.map((match) => (
+                    <label key={match.vendorId} className="flex items-start gap-2">
+                      <input type="radio" name="master-choice" value={match.vendorId}
+                        checked={masterChoice === match.vendorId} onChange={() => setMasterChoice(match.vendorId)} />
+                      <span>{match.legalName}<small className="block text-slate-500">{match.vendorId}</small></span>
+                    </label>
+                  ))}
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="master-choice" checked={masterChoice === "distinct"}
+                      onChange={() => setMasterChoice("distinct")} />
+                    Create a separate record for a different business
+                  </label>
+                </fieldset>
+              )}
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {/* Active Option: Send Secure Link */}
                 <div className="relative flex flex-col justify-between rounded-[12px] border-2 border-[#087f70] bg-[#f0faf8]/70 p-4 text-left">
@@ -439,7 +480,7 @@ export function AddExternalSupplierModal({
                   type="button"
                   variant="outline"
                   disabled={isSubmitting}
-                  onClick={() => setStep("details")}
+                  onClick={() => { setMatches([]); setMasterChoice(""); setStep("details"); }}
                   className="h-10 gap-1.5 rounded-[10px] border-black/[0.08] text-[13px]"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -449,7 +490,7 @@ export function AddExternalSupplierModal({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || needsMasterChoice}
                     onClick={() => void handleCreateAndSendLink(false)}
                     className="h-10 rounded-[10px] border-black/[0.08] text-[13px]"
                   >
@@ -457,7 +498,7 @@ export function AddExternalSupplierModal({
                   </Button>
                   <Button
                     type="button"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || needsMasterChoice}
                     onClick={() => void handleCreateAndSendLink(true)}
                     className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e]"
                   >

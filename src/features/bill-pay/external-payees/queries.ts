@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
+import { invalidateVendorManagement } from "@/queries/vendors/cache";
 import { useAxios } from "@/hooks/useAxios";
 import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
 import type { PaginatedResult } from "../shared/types";
 import { unwrap } from "../shared/query-utils";
 
 export interface ExternalPayeeOption extends ExternalPayeeBillSummary {
+  vendorId?: string | null;
   contactEmail: string;
   category: string;
 }
@@ -81,14 +83,19 @@ export function useCreateExternalPayee() {
       contactEmail: string;
       category: string;
       taxId?: string;
+      vendorId?: string;
+      createDistinctVendor?: boolean;
+      sendInvitation?: boolean;
     }) =>
       unwrap<ExternalPayeeOption>(
         (await axios.post("/bill-pay/external-payees", input)).data,
       ),
-    onSuccess: () =>
-      client.invalidateQueries({
-        queryKey: workspaceQueryKey(["bill-pay", "external-payees"]),
-      }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: workspaceQueryKey(["bill-pay", "external-payees"]) }),
+        invalidateVendorManagement(client),
+      ]);
+    },
   });
 }
 

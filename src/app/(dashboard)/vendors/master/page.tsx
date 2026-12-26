@@ -56,6 +56,7 @@ interface MasterVendorItem {
   name: string;
   email: string;
   regNo: string;
+  identityUnverified: boolean;
   lifecycleStatus: VendorLifecycleStatus;
   entityInvitationEligible: boolean;
   relationship: MasterRelationship;
@@ -163,6 +164,7 @@ function MasterVendorListPage() {
   // Pass supported §4.1 server filters (`entityInvitationEligible`, `search`)
   // and keep client-side filtering for local tabs/date range.
   const vendorsApi = useMasterVendorList({
+    search: debouncedSearch || undefined,
     page: 1,
     limit: 100,
     ...(eligibleOnly ? { entityInvitationEligible: true } : {}),
@@ -210,12 +212,13 @@ function MasterVendorListPage() {
         name,
         email,
         regNo,
+        identityUnverified: v.identityVerificationStatus === "unverified",
         lifecycleStatus: resolveVendorLifecycleStatus(v),
         entityInvitationEligible: isVendorEligibleForEntityInvitation(v),
         relationship,
         legalEntityCount,
         connectedLegalEntities,
-        invitedOn: formatShortDate(v.invitedAt ?? v.createdAt),
+        invitedOn: formatShortDate(v.identityVerificationStatus === "unverified" ? v.invitedAt : v.invitedAt ?? v.createdAt),
         invitedAtMs: new Date(
           getString(v.invitedAt) || getString(v.createdAt),
         ).getTime(),
@@ -498,7 +501,7 @@ function MasterVendorListPage() {
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge.className}`}
                         >
-                          {badge.label}
+                          {vendor.identityUnverified ? "Identity unverified" : badge.label}
                         </span>
                       </td>
 
