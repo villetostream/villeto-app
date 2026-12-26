@@ -900,7 +900,8 @@ export const useMyVendorsList = (
 
 /**
  * Company-wide "Master Vendor List" (`GET /vendor-network/administration/vendors`).
- * Master-list managers see the company directory. Other users see suppliers they created.
+ * Directory readers see company summaries. Master-list managers retain their detailed view.
+ * Creators without directory access can still view their own suppliers.
  * Includes vendors even when they have no relationship with the currently selected legal entity.
  */
 export const useMasterVendorList = (
@@ -1017,6 +1018,7 @@ export const useVendorDocumentsV2 = (
     page?: number;
     limit?: number;
     legalEntityId?: string | null;
+    scope?: "relationship" | "master";
   },
   enabled = true,
 ) => {
@@ -1036,6 +1038,7 @@ export const useVendorDocumentsV2 = (
       page,
       limit,
       entityFilter || "all",
+      params?.scope ?? "relationship",
     ]),
     enabled: enabled && Boolean(vendorId),
     queryFn: async () => {
@@ -1043,9 +1046,17 @@ export const useVendorDocumentsV2 = (
       if (entityFilter) {
         query.set("legalEntityId", entityFilter);
       }
+      const isMaster = params?.scope === "master";
+      if (isMaster) {
+        query.set("page", String(page));
+        query.set("limit", String(limit));
+      }
+      const path = isMaster
+        ? `/vendor-network/v2/vendors/${vendorId}/documents`
+        : `/vendor-network/vendor/company/${vendorId}/documents`;
       const queryStr = query.toString();
       const response = await axiosInstance.get(
-        `/vendor-network/vendor/company/${vendorId}/documents${queryStr ? `?${queryStr}` : ""}`,
+        `${path}${queryStr ? `?${queryStr}` : ""}`,
       );
       const body = asRecord(response.data);
       const inner = isRecord(body.data) ? body.data : body;

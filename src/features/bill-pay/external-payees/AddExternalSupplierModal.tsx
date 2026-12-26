@@ -65,6 +65,8 @@ import {
   type ExternalPayeeOption,
 } from "./queries";
 
+import { externalPayeeCreationNotice } from "./creation-notice";
+
 interface AddExternalSupplierModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -193,6 +195,7 @@ export function AddExternalSupplierModal({
     const bank = resolveBankSelection(d.bankName);
 
     setActiveDraftId(draftQuery.data.draftId);
+    setMasterChoice(d.createDistinctVendor ? "distinct" : d.vendorId || "");
     setHydratedDraftId(draftQuery.data.draftId);
     setMaskedSavedAccount(draftQuery.data.maskedAccountNumber ?? null);
     setNameDraft(d.name ?? "");
@@ -209,6 +212,8 @@ export function AddExternalSupplierModal({
     setAccountNumber("");
     setHydratedSnapshot(
       JSON.stringify({
+        vendorId: d.vendorId || null,
+        createDistinctVendor: d.createDistinctVendor === true,
         name: d.name?.trim() || undefined,
         preferredContactName: d.preferredContactName?.trim() || undefined,
         contactEmail: d.contactEmail?.trim() || undefined,
@@ -334,6 +339,8 @@ export function AddExternalSupplierModal({
 
     return {
       legalEntityId,
+      vendorId: masterChoice && masterChoice !== "distinct" ? masterChoice : null,
+      createDistinctVendor: masterChoice === "distinct",
       name: name.trim() || undefined,
       preferredContactName: preferredContactName.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
@@ -440,6 +447,8 @@ export function AddExternalSupplierModal({
       if (activeDraftId) {
         const draftPayload = buildDraftInput();
         const currentSnapshot = JSON.stringify({
+          vendorId: draftPayload.vendorId,
+          createDistinctVendor: draftPayload.createDistinctVendor,
           name: draftPayload.name,
           preferredContactName: draftPayload.preferredContactName,
           contactEmail: draftPayload.contactEmail,
@@ -500,15 +509,8 @@ export function AddExternalSupplierModal({
       const createdPayee = toExternalPayeeOptionFromCreate(result, category);
       onSupplierCreated?.(createdPayee);
 
-      if (result.paymentMethodType === "manual") {
-        toast.success("External supplier created and activated.");
-      } else if (result.invitationSent) {
-        toast.success(
-          "External supplier created and secure details link emailed.",
-        );
-      } else {
-        toast.success("External supplier created.");
-      }
+      const notice = externalPayeeCreationNotice(result);
+      toast[notice.level](notice.message);
 
       setStep("confirmation");
     } catch (error) {
@@ -520,6 +522,7 @@ export function AddExternalSupplierModal({
           return { vendorId: String(row.vendorId), legalName: String(row.legalName) };
         }));
         setFormError("Choose the matching supplier master or confirm this is a distinct business.");
+        setStep("details");
         return;
       }
       const parsed = parseDraftIncompleteErrors(error);
@@ -1306,7 +1309,9 @@ export function AddExternalSupplierModal({
                         <h3 className="text-[14px] font-bold text-[#10231d]">
                           {createdStatus === "active"
                             ? "External Supplier Active"
-                            : "Secure Link Emailed"}
+                            : createdResult.invitationStatus === "delivery_failed"
+                            ? "Supplier Created — Invitation Failed"
+                            : createdResult.invitationSent ? "Secure Link Emailed" : "Supplier Created"}
                         </h3>
                       </div>
                       <span
@@ -1325,6 +1330,10 @@ export function AddExternalSupplierModal({
                           has been set up manually and is immediately active for
                           Bill Pay operations.
                         </>
+                      ) : createdResult.invitationStatus === "delivery_failed" ? (
+                        <>The supplier is saved. Email delivery failed. Open the supplier record and use <strong>Resend Invitation</strong> to retry the existing invitation.</>
+                      ) : !createdResult.invitationSent ? (
+                        <>The supplier is saved. No invitation has been sent.</>
                       ) : (
                         <>
                           A secure one-time link has been sent to{" "}

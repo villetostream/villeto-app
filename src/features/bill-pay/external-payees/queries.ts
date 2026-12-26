@@ -115,12 +115,16 @@ export interface CreateExternalPayeeResult {
   paymentMethodType: ExternalSupplierPaymentType;
   paymentDestinationId: string | null;
   invitationSent: boolean;
+  invitationStatus?: "not_requested" | "sent" | "delivery_failed";
+  invitationId?: string | null;
   notificationQueued: boolean;
   relationshipSource?: string;
   status?: ExternalSupplierStatus;
 }
 
 export interface ExternalPayeeDraftData {
+  vendorId?: string | null;
+  createDistinctVendor?: boolean;
   name?: string;
   preferredContactName?: string;
   contactEmail?: string;
@@ -226,8 +230,10 @@ function buildCreatePayload(input: CreateExternalPayeeInput) {
   return base;
 }
 
-function buildDraftPayload(input: SaveExternalPayeeDraftInput) {
-  const payload: Record<string, string | undefined> = {};
+export function buildDraftPayload(input: SaveExternalPayeeDraftInput) {
+  const payload: Record<string, string | boolean | null | undefined> = {};
+  if (input.vendorId !== undefined) payload.vendorId = input.vendorId?.trim() || null;
+  if (input.createDistinctVendor !== undefined) payload.createDistinctVendor = input.createDistinctVendor;
   if (input.name !== undefined) payload.name = input.name.trim() || undefined;
   if (input.preferredContactName !== undefined) {
     payload.preferredContactName =
@@ -836,6 +842,7 @@ export function useSubmitExternalPayeeDraft() {
         ).data,
       ),
     onSuccess: (_data, variables) => {
+      void invalidateVendorManagement(client);
       client.removeQueries({
         queryKey: workspaceQueryKey([
           "bill-pay",
