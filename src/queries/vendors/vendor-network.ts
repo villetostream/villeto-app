@@ -150,6 +150,7 @@ export interface VendorNetworkListResponse {
 }
 
 export interface VendorNetworkListParams {
+  directory?: "registered";
   view?: string;
   sortBy?: string;
   sortDirection?: "asc" | "desc";
@@ -701,13 +702,14 @@ function buildListSearchParams(params: VendorNetworkListParams): URLSearchParams
 /**
  * `/vendor-network/vendors` uses a whitelist-validated DTO.
  */
-function buildStrictNetworkParams(
+export function buildStrictNetworkParams(
   params: VendorNetworkListParams,
   options?: { allowSearch?: boolean },
 ): URLSearchParams {
   const query = new URLSearchParams();
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
+  if (params.directory) query.set("directory", params.directory);
   if (options?.allowSearch && params.search?.trim())
     query.set("search", params.search.trim());
   return query;
@@ -857,7 +859,7 @@ export const useMyVendorsList = (
     queryKey: workspaceQueryKey([
       "vendor-network",
       "my-vendors",
-      { page: params.page, limit: params.limit },
+      { page: params.page, limit: params.limit, directory: params.directory },
     ]),
     enabled,
     queryFn: async () => {
@@ -868,7 +870,7 @@ export const useMyVendorsList = (
         );
         return normalizeListPayload(response.data, params.page, params.limit);
       } catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) {
+        if (!params.directory && isAxiosError(error) && error.response?.status === 404) {
           const fallback = await axiosInstance.get(
             `/vendor-management${queryStr ? `?${queryStr}` : ""}`,
           );
@@ -883,7 +885,7 @@ export const useMyVendorsList = (
 
 /**
  * Company-wide "Master Vendor List" (`GET /vendor-network/administration/vendors`).
- * Requires `vendor.master_list.manage` permission and runs outside workspace entity filtering.
+ * Master-list managers see the company directory. Other users see suppliers they created.
  * Includes vendors even when they have no relationship with the currently selected legal entity.
  */
 export const useMasterVendorList = (

@@ -2558,6 +2558,7 @@ function RelationshipControlsDialog({
                     <Checkbox
                       checked={isChecked}
                       disabled={isDisabled}
+                      onClick={(event) => event.stopPropagation()}
                       onCheckedChange={(checked) =>
                         setControls((prev) => ({
                           ...prev,

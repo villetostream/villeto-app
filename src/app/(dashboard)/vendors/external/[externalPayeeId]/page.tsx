@@ -18,6 +18,10 @@ import { useAuthorizationPolicies } from "@/features/auth/use-authorization-poli
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useExternalPayees } from "@/features/bill-pay/external-payees/queries";
 import { ExternalSupplierDetailsRequest } from "@/features/bill-pay/intake/ExternalSupplierDetailsRequest";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAxios } from "@/hooks/useAxios";
+import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useHeaderBackStore } from "@/stores/useHeaderBackStore";
 
 function ExternalSupplierDetailsPage() {
@@ -26,7 +30,19 @@ function ExternalSupplierDetailsPage() {
   const externalPayeeId =
     typeof params?.externalPayeeId === "string" ? params.externalPayeeId : "";
 
-  const { billPay } = useAuthorizationPolicies();
+  const { billPay, vendors } = useAuthorizationPolicies();
+  const axios = useAxios();
+  const queryClient = useQueryClient();
+  const registration = useMutation({
+    mutationFn: async (legalEntityId: string) => (
+      await axios.post(`/vendor-network/external-suppliers/${externalPayeeId}/register`, { legalEntityId })
+    ).data.data as { vendorId: string; externalPayeeId: string; invitationCreated: boolean },
+    onSuccess: () => {
+      toast.success("Supplier registration invitation is ready.");
+      void queryClient.invalidateQueries();
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Could not invite supplier to register.")),
+  });
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
   const {
     data: legalEntitiesData,
@@ -180,6 +196,25 @@ function ExternalSupplierDetailsPage() {
               </Button>
             )}
           </div>
+
+          {vendors.canCreate && vendors.canInvite && (
+            <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 space-y-3">
+              <h2 className="text-[14px] font-bold">Supplier registration</h2>
+              <p className="text-[13px] text-[#68726d]">
+                Invite this supplier to create a portal account and complete onboarding.
+              </p>
+              <Button
+                disabled={!effectiveEntityId || registration.isPending || registration.isSuccess}
+                onClick={() => registration.mutate(effectiveEntityId)}
+              >
+                {registration.isSuccess ? "Registration invited" : registration.isPending ? "Inviting…" : "Invite to register"}
+              </Button>
+              {registration.data && <p className="text-[12px] text-[#68726d]">
+                Vendor ID · {registration.data.vendorId}<br />
+                External payee ID · {registration.data.externalPayeeId}
+              </p>}
+            </div>
+          )}
 
           {/* Supplier Identity Card */}
           <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4">

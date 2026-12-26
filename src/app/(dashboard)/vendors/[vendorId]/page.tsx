@@ -433,9 +433,13 @@ function VendorDetailsPage() {
   const riskLevel =
     derivedRelationship === "connected" && !hasBankVerified ? "High" : "Low";
 
+  const isCompanyOnboardingReview =
+    merged.onboardingStatus === "submitted" &&
+    !getString(asRecord(activeRelationship).invitationStatus);
+
   const handleApproveVendor = async () => {
     try {
-      if (activeEntityRelationshipId) {
+      if (activeEntityRelationshipId && !isCompanyOnboardingReview) {
         await relationshipApprovalMutation.mutateAsync({
           relationshipId: activeEntityRelationshipId,
           decision: "approved",
@@ -452,7 +456,7 @@ function VendorDetailsPage() {
           .filter((s) => s.status === "active")
           .map((s) => s.vendorSiteId);
         await reviewMutation.mutateAsync({
-          decision: "approve",
+          decision: "approved",
           ...(activeSiteIds.length > 0 ? { siteIds: activeSiteIds } : {}),
         });
       }
@@ -470,7 +474,7 @@ function VendorDetailsPage() {
       return;
     }
     try {
-      if (activeEntityRelationshipId) {
+      if (activeEntityRelationshipId && !isCompanyOnboardingReview) {
         await relationshipApprovalMutation.mutateAsync({
           relationshipId: activeEntityRelationshipId,
           decision: "rejected",
@@ -1369,6 +1373,7 @@ function VendorDetailsPage() {
               </div>
 
               {derivedRelationship === "under_review" &&
+                !isCompanyOnboardingReview &&
                 paymentTerm?.status === "pending_review" && (
                   <div className="pt-3 border-t border-black/[0.05]">
                     <label className="flex items-center gap-2 text-[12px] text-[#0b100e] cursor-pointer">
@@ -1582,8 +1587,17 @@ function OrganizationVendorDetails() {
   return canReadProfile ? <VendorDetailsPage /> : <VendorSummary />;
 }
 
-export default withPermissions(OrganizationVendorDetails, [
+const ProtectedVendorDetails = withPermissions(OrganizationVendorDetails, [
   { resource: "vendor.directory", action: "read" },
   { resource: "vendor", action: "read_company" },
   { resource: "vendor.master_list", action: "manage" },
 ]);
+
+export default function VendorDetailRoute() {
+  const fromMaster = useSearchParams().get("from") === "master";
+  const policies = useAuthorizationPolicies();
+  if (fromMaster && !policies.vendors.canManageMasterList) {
+    return <VendorSummary fromMaster />;
+  }
+  return <ProtectedVendorDetails />;
+}

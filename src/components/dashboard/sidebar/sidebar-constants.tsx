@@ -356,6 +356,9 @@ export const navigationItems: NavItem[] = [
         permissions: [
           { resource: "vendor.master_list", action: "manage" },
           { resource: "vendor.entity_configuration", action: "manage" },
+          { resource: "vendor", action: "create" },
+          { resource: "bill_pay.invoice", action: "create" },
+          { resource: "bill_pay.invoice", action: "edit" },
         ],
       },
       {

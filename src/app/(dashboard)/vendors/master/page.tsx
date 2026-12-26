@@ -31,7 +31,6 @@ import {
 import { useHeaderActionStore } from "@/stores/useHeaderActionStore";
 import { useDateFilterStore } from "@/stores/useDateFilterStore";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
-import withPermissions from "@/components/permissions/permission-protected-routes";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -111,7 +110,7 @@ function buildVisiblePages(current: number, total: number): (number | "...")[] {
   return pages;
 }
 
-function MasterVendorListPage() {
+export default function MasterVendorListPage() {
   const router = useRouter();
   const policies = useAuthorizationPolicies();
   const { setAction, clearAction } = useHeaderActionStore();
@@ -682,8 +681,3 @@ function MasterVendorListPage() {
     </div>
   );
 }
-
-export default withPermissions(MasterVendorListPage, [
-  { resource: "vendor.master_list", action: "manage" },
-  { resource: "vendor.entity_configuration", action: "manage" },
-]);
