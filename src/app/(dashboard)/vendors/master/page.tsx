@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { AddVendorDialog } from "@/components/vendors/AddVendorDialog";
+import { CreateSupplierMasterDialog } from "@/components/vendors/CreateSupplierMasterDialog";
+import { Button } from "@/components/ui/button";
 import { ConnectToEntityDialog } from "@/components/vendors/ConnectToEntityDialog";
 import {
   RejectedVendorActionDialog,
@@ -125,6 +127,7 @@ export default function MasterVendorListPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showMasterModal, setShowMasterModal] = useState(false);
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -276,6 +279,10 @@ export default function MasterVendorListPage() {
   return (
     <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
       {/* Add Vendor Dialog */}
+      <CreateSupplierMasterDialog open={showMasterModal} onClose={() => setShowMasterModal(false)} onCreated={(master) => {
+        setSearch(master.legalName); setActiveTab("all"); setStatusFilter("all"); setEligibleOnly(false);
+        void vendorsApi.refetch();
+      }} />
       <AddVendorDialog
         open={showAddModal}
         onClose={() => setShowAddModal(false)}
@@ -342,6 +349,7 @@ export default function MasterVendorListPage() {
 
           {/* Right Controls: Search & Custom Filter */}
           <div className="flex items-center gap-3">
+            {policies.vendors.canCreate && <Button variant="outline" onClick={() => setShowMasterModal(true)}>Create supplier master</Button>}
             <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 text-[#84908a] absolute left-3 top-1/2 -translate-y-1/2" />
               <input

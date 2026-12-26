@@ -900,7 +900,8 @@ export const useMyVendorsList = (
 
 /**
  * Company-wide "Master Vendor List" (`GET /vendor-network/administration/vendors`).
- * Master-list managers see the company directory. Other users see suppliers they created.
+ * Directory readers see company summaries. Master-list managers retain their detailed view.
+ * Creators without directory access can still view their own suppliers.
  * Includes vendors even when they have no relationship with the currently selected legal entity.
  */
 export const useMasterVendorList = (

@@ -193,6 +193,7 @@ export function AddExternalSupplierModal({
     const bank = resolveBankSelection(d.bankName);
 
     setActiveDraftId(draftQuery.data.draftId);
+    setMasterChoice(d.createDistinctVendor ? "distinct" : d.vendorId || "");
     setHydratedDraftId(draftQuery.data.draftId);
     setMaskedSavedAccount(draftQuery.data.maskedAccountNumber ?? null);
     setNameDraft(d.name ?? "");
@@ -209,6 +210,8 @@ export function AddExternalSupplierModal({
     setAccountNumber("");
     setHydratedSnapshot(
       JSON.stringify({
+        vendorId: d.vendorId || null,
+        createDistinctVendor: d.createDistinctVendor === true,
         name: d.name?.trim() || undefined,
         preferredContactName: d.preferredContactName?.trim() || undefined,
         contactEmail: d.contactEmail?.trim() || undefined,
@@ -334,6 +337,8 @@ export function AddExternalSupplierModal({
 
     return {
       legalEntityId,
+      vendorId: masterChoice && masterChoice !== "distinct" ? masterChoice : null,
+      createDistinctVendor: masterChoice === "distinct",
       name: name.trim() || undefined,
       preferredContactName: preferredContactName.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
@@ -440,6 +445,8 @@ export function AddExternalSupplierModal({
       if (activeDraftId) {
         const draftPayload = buildDraftInput();
         const currentSnapshot = JSON.stringify({
+          vendorId: draftPayload.vendorId,
+          createDistinctVendor: draftPayload.createDistinctVendor,
           name: draftPayload.name,
           preferredContactName: draftPayload.preferredContactName,
           contactEmail: draftPayload.contactEmail,
@@ -520,6 +527,7 @@ export function AddExternalSupplierModal({
           return { vendorId: String(row.vendorId), legalName: String(row.legalName) };
         }));
         setFormError("Choose the matching supplier master or confirm this is a distinct business.");
+        setStep("details");
         return;
       }
       const parsed = parseDraftIncompleteErrors(error);

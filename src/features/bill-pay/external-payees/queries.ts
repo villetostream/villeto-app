@@ -121,6 +121,8 @@ export interface CreateExternalPayeeResult {
 }
 
 export interface ExternalPayeeDraftData {
+  vendorId?: string | null;
+  createDistinctVendor?: boolean;
   name?: string;
   preferredContactName?: string;
   contactEmail?: string;
@@ -226,8 +228,10 @@ function buildCreatePayload(input: CreateExternalPayeeInput) {
   return base;
 }
 
-function buildDraftPayload(input: SaveExternalPayeeDraftInput) {
-  const payload: Record<string, string | undefined> = {};
+export function buildDraftPayload(input: SaveExternalPayeeDraftInput) {
+  const payload: Record<string, string | boolean | null | undefined> = {};
+  if (input.vendorId !== undefined) payload.vendorId = input.vendorId?.trim() || null;
+  if (input.createDistinctVendor !== undefined) payload.createDistinctVendor = input.createDistinctVendor;
   if (input.name !== undefined) payload.name = input.name.trim() || undefined;
   if (input.preferredContactName !== undefined) {
     payload.preferredContactName =
