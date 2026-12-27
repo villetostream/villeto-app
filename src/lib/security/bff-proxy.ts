@@ -111,6 +111,9 @@ export function rewriteUpstreamSetCookie(
 
   const [nameValue, ...attributes] = parts;
   const rewritten: string[] = [nameValue];
+  const browserPath = nameValue.startsWith("invitation_grant=")
+    ? "/api/bff/users/invitation/password-set"
+    : "/";
   let hasPath = false;
 
   for (const attr of attributes) {
@@ -120,7 +123,7 @@ export function rewriteUpstreamSetCookie(
     }
     if (lower.startsWith("path=")) {
       hasPath = true;
-      rewritten.push("Path=/");
+      rewritten.push(`Path=${browserPath}`);
       continue;
     }
     if (lower === "secure") {
@@ -139,7 +142,7 @@ export function rewriteUpstreamSetCookie(
   }
 
   if (!hasPath) {
-    rewritten.push("Path=/");
+    rewritten.push(`Path=${browserPath}`);
   }
   if (isHttps && !rewritten.some((a) => a.toLowerCase() === "secure")) {
     rewritten.push("Secure");
@@ -363,6 +366,7 @@ export async function handleBffProxyRequest(
   const rawCookies = request.headers.get("cookie");
   const upstreamCookieHeader = buildUpstreamCookieHeader(rawCookies);
   if (upstreamCookieHeader) {
+    upstreamHeaders.set("x-villeto-csrf", "1");
     upstreamHeaders.set("cookie", upstreamCookieHeader);
   }
 

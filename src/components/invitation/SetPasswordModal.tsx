@@ -84,7 +84,7 @@ export default function SetPasswordModal({
 
     const strength = getPasswordStrength(password);
     const handleSubmit = async () => {
-        if (!isValid) return;
+        if (!isValid || isLoading) return;
         setIsLoading(true);
         try {
             if (requireOldPassword) {
@@ -98,7 +98,7 @@ export default function SetPasswordModal({
                     password,
                     confirmPassword: confirm,
                     email: email.trim().toLowerCase(),
-                });
+                }, { _skipErrorToast: true });
             }
             if (onSuccess) {
                 toast.success(requireOldPassword ? "Password updated successfully!" : "Password set successfully!");
@@ -109,6 +109,18 @@ export default function SetPasswordModal({
                 router.push("/login");
             }
         } catch (error: unknown) {
+            const response = (error as { response?: { status?: number; data?: { code?: string; data?: { code?: string } } } })?.response;
+            const status = response?.status;
+            const code = response?.data?.data?.code ?? response?.data?.code;
+            if (!requireOldPassword && (code === "INVITATION_UNAVAILABLE" || code === "INVITATION_VERIFICATION_REQUIRED")) {
+                onOpenChange(false);
+                toast.error("Verify a fresh invitation code. If you already set your password, sign in.");
+                return;
+            }
+            if (!requireOldPassword && !status) {
+                toast.error("Could not confirm password setup. Try signing in before requesting another code.");
+                return;
+            }
             const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
             toast.error(
                 message ??
