@@ -42,6 +42,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   evaluateEmailCheckForExternalSupplier,
   useVendorNetworkEmailCheck,
+  useMasterVendorDetail,
 } from "@/queries/vendors/vendor-network";
 import {
   DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
@@ -66,6 +67,7 @@ import {
 } from "./queries";
 
 import { externalPayeeCreationNotice } from "./creation-notice";
+import { SupplierMasterChoice } from "./SupplierMasterChoice";
 
 interface AddExternalSupplierModalProps {
   open: boolean;
@@ -142,6 +144,12 @@ export function AddExternalSupplierModal({
   const [taxId, setTaxId] = useState("");
   const [matches, setMatches] = useState<{ vendorId: string; legalName: string }[]>([]);
   const [masterChoice, setMasterChoice] = useState("");
+  const chosenMasterId = masterChoice && masterChoice !== "distinct" ? masterChoice : "";
+  const chosenMasterQuery = useMasterVendorDetail(chosenMasterId, open && Boolean(chosenMasterId));
+  const chosenMaster = asRecord(chosenMasterQuery.data?.data ?? chosenMasterQuery.data);
+  const isMasterChoiceLoading = Boolean(chosenMasterId) && chosenMasterQuery.isLoading;
+  const isMasterChoiceUnavailable = Boolean(chosenMasterId) &&
+    (chosenMasterQuery.isError || (!chosenMasterQuery.isLoading && chosenMaster.vendorId !== chosenMasterId));
 
   // Step 2: Setup method & manual-only fields
   const [paymentType, setPaymentType] =
@@ -268,6 +276,12 @@ export function AddExternalSupplierModal({
     onOpenChange(nextOpen);
   }
 
+  function clearMasterChoiceForIdentityEdit() {
+    setMasterChoice("");
+    setMatches([]);
+    setFormError(null);
+  }
+
   function clearFieldError(field: string) {
     setFieldErrors((prev) => {
       if (!prev[field]) return prev;
@@ -312,7 +326,7 @@ export function AddExternalSupplierModal({
       setFieldErrors(errors);
       return;
     }
-    if (isEmailCheckPending) return;
+    if (isEmailCheckPending || isMasterChoiceLoading || isMasterChoiceUnavailable) return;
     if (isEmailBlocked) {
       setFormError(
         emailCheck?.message ||
@@ -648,6 +662,7 @@ export function AddExternalSupplierModal({
                       id="add-ext-supplier-name"
                       value={name}
                       onChange={(e) => {
+                        if (e.target.value !== name) clearMasterChoiceForIdentityEdit();
                         setNameDraft(e.target.value);
                         clearFieldError("name");
                       }}
@@ -699,6 +714,7 @@ export function AddExternalSupplierModal({
                           type="email"
                           value={contactEmail}
                           onChange={(e) => {
+                            if (e.target.value !== contactEmail) clearMasterChoiceForIdentityEdit();
                             setContactEmail(e.target.value);
                             clearFieldError("contactEmail");
                             setFormError(null);
@@ -876,6 +892,7 @@ export function AddExternalSupplierModal({
                         id="add-ext-supplier-tin"
                         value={taxId}
                         onChange={(e) => {
+                          if (e.target.value !== taxId) clearMasterChoiceForIdentityEdit();
                           setTaxId(e.target.value);
                           clearFieldError("taxId");
                         }}
@@ -886,17 +903,15 @@ export function AddExternalSupplierModal({
                     </div>
                   </div>
 
-                  {matches.length > 0 && (
-          <div className="px-6 pb-4">
-            <label htmlFor="supplier-master-choice" className="text-sm font-medium">Supplier master match</label>
-            <select id="supplier-master-choice" value={masterChoice} onChange={(event) => setMasterChoice(event.target.value)}
-              className="mt-2 w-full rounded border p-2 text-sm">
-              <option value="">Choose an existing supplier or create a distinct business</option>
-              {matches.map((match) => <option key={match.vendorId} value={match.vendorId}>{match.legalName}</option>)}
-              <option value="distinct">This is a distinct business</option>
-            </select>
-          </div>
-        )}
+                  <SupplierMasterChoice
+                    choice={masterChoice}
+                    selected={chosenMaster.vendorId === chosenMasterId && typeof chosenMaster.legalName === "string"
+                      ? { vendorId: chosenMasterId, legalName: chosenMaster.legalName } : undefined}
+                    loading={isMasterChoiceLoading}
+                    unavailable={isMasterChoiceUnavailable}
+                    candidates={matches}
+                    onChange={setMasterChoice}
+                  />
 
         <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 sm:justify-between">
                     <Button
@@ -926,6 +941,8 @@ export function AddExternalSupplierModal({
                           !name.trim() ||
                           !contactEmail.trim() ||
                           isEmailCheckPending ||
+                          isMasterChoiceLoading ||
+                          isMasterChoiceUnavailable ||
                           isEmailBlocked
                         }
                         className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e]"

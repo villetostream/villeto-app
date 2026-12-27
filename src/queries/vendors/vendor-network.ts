@@ -1119,20 +1119,10 @@ export const useMasterVendorDetail = (vendorId: string, enabled = true) => {
     queryKey: workspaceQueryKey(["vendor-network", "master-detail", vendorId]),
     enabled: enabled && !!vendorId,
     queryFn: async () => {
-      try {
-        const response = await axiosInstance.get(
-          `/vendor-network/administration/vendors/${vendorId}`,
-        );
-        return response.data;
-      } catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) {
-          const fallback = await axiosInstance.get(
-            `/vendor-management/${vendorId}/profile`,
-          );
-          return fallback.data;
-        }
-        throw error;
-      }
+      const response = await axiosInstance.get(
+        `/vendor-network/administration/vendors/${vendorId}`,
+      );
+      return response.data;
     },
     staleTime: STALE_TIMES.LIVE,
   });
@@ -1930,10 +1920,11 @@ export const useCompanyPaymentTermsList = (params?: {
   status?: string;
   page?: number;
   limit?: number;
-}) => {
+}, enabled = true) => {
   const axiosInstance = useAxios();
 
   return useQuery({
+    enabled,
     queryKey: workspaceQueryKey(["vendor-network", "payment-terms", "list", params]),
     queryFn: async () => {
       const queryParams = new URLSearchParams();
