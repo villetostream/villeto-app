@@ -111,9 +111,15 @@ export function rewriteUpstreamSetCookie(
 
   const [nameValue, ...attributes] = parts;
   const rewritten: string[] = [nameValue];
-  const browserPath = nameValue.startsWith("invitation_grant=")
-    ? "/api/bff/users/invitation/password-set"
-    : "/";
+  const upstreamPath = attributes.find((attribute) => attribute.toLowerCase().startsWith("path="))?.slice(5);
+  let browserPath = "/";
+  if (nameValue.startsWith("refresh_token=")) {
+    browserPath = upstreamPath === "/auth/refresh" ? "/api/bff/auth/refresh" : "/api/bff/auth";
+  } else if (nameValue.startsWith("access_token=")) {
+    browserPath = "/api/bff/events";
+  } else if (nameValue.startsWith("invitation_grant=")) {
+    browserPath = "/api/bff/users/invitation/password-set";
+  }
   let hasPath = false;
 
   for (const attr of attributes) {
@@ -235,6 +241,7 @@ export function stripAccessTokenFromPayload(payload: unknown): {
 
 function buildUpstreamCookieHeader(
   rawCookieHeader: string | null,
+  routeKey: string,
 ): string | null {
   if (!rawCookieHeader) return null;
 
@@ -245,6 +252,8 @@ function buildUpstreamCookieHeader(
       if (!part) return false;
       const eqIdx = part.indexOf("=");
       const name = (eqIdx >= 0 ? part.slice(0, eqIdx) : part).trim();
+      if (name === "refresh_token") return routeKey === "auth/refresh" || routeKey === "auth/logout";
+      if (name === "access_token") return routeKey.startsWith("events/");
       return (
         name !== BFF_ACCESS_COOKIE_NAME && name !== AUTH_MARKER_COOKIE_NAME
       );
@@ -346,7 +355,7 @@ export async function handleBffProxyRequest(
     .join("/");
   const isLoginOrRefresh =
     routeKey === "auth/login" || routeKey === "auth/refresh";
-  const isLogout = routeKey === "auth/logout";
+  const endsSession = ["auth/logout", "auth/logout-all", "auth/password/update"].includes(routeKey);
 
   const upstreamHeaders = new Headers();
   for (const headerName of [
@@ -364,7 +373,7 @@ export async function handleBffProxyRequest(
   }
 
   const rawCookies = request.headers.get("cookie");
-  const upstreamCookieHeader = buildUpstreamCookieHeader(rawCookies);
+  const upstreamCookieHeader = buildUpstreamCookieHeader(rawCookies, routeKey);
   if (upstreamCookieHeader) {
     upstreamHeaders.set("x-villeto-csrf", "1");
     upstreamHeaders.set("cookie", upstreamCookieHeader);
@@ -407,12 +416,19 @@ export async function handleBffProxyRequest(
     isHttps,
   );
 
-  if (isLogout) {
-    responseHeaders.append(
-      "set-cookie",
-      serializeClearAccessSessionCookie(isHttps),
-    );
+  const ended = (upstreamResponse.ok && endsSession) ||
+    (upstreamResponse.status === 401 && (routeKey === "auth/refresh" ||
+      upstreamResponse.headers.get("x-villeto-session-ended") === "1"));
+  if (ended || isLoginOrRefresh) responseHeaders.set("cache-control", "no-store");
+  if (ended) {
+    responseHeaders.set("x-villeto-session-ended", "1");
+    responseHeaders.append("set-cookie", serializeClearAccessSessionCookie(isHttps));
     responseHeaders.append("set-cookie", buildClearAuthMarkerCookie(isHttps));
+    const secure = isHttps ? "; Secure" : "";
+    for (const [name, path] of [
+      ["refresh_token", "/api/bff/auth"], ["refresh_token", "/api/bff/auth/refresh"],
+      ["access_token", "/api/bff/events"], ["refresh_token", "/"], ["access_token", "/"],
+    ]) responseHeaders.append("set-cookie", `${name}=; Path=${path}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
     return new Response(upstreamResponse.body, {
       status: upstreamResponse.status,
       headers: responseHeaders,
@@ -422,12 +438,6 @@ export async function handleBffProxyRequest(
   if (isLoginOrRefresh) {
     const contentType = responseHeaders.get("content-type") || "";
     if (!contentType.includes("application/json")) {
-      if (!upstreamResponse.ok) {
-        responseHeaders.append(
-          "set-cookie",
-          serializeClearAccessSessionCookie(isHttps),
-        );
-      }
       return new Response(upstreamResponse.body, {
         status: upstreamResponse.status,
         headers: responseHeaders,
@@ -457,11 +467,10 @@ export async function handleBffProxyRequest(
         "set-cookie",
         buildAuthMarkerCookie(expiresInMs, isHttps),
       );
-    } else if (!upstreamResponse.ok) {
-      responseHeaders.append(
-        "set-cookie",
-        serializeClearAccessSessionCookie(isHttps),
-      );
+      // Remove root-scoped cookies written by earlier buyer releases.
+      for (const name of ["refresh_token", "access_token"]) {
+        responseHeaders.append("set-cookie", `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${isHttps ? "; Secure" : ""}`);
+      }
     }
 
     return Response.json(sanitized, {

@@ -34,13 +34,21 @@ export async function workspaceFetch(
     url.origin === backend.origin ||
     url.origin === baseOrigin ||
     url.origin === "http://localhost";
+  const send = async (options: RequestInit) => {
+    const response = await fetch(input, options);
+    if (internal && response.status === 401 && response.headers.get("x-villeto-session-ended") === "1") {
+      const { endLocalSession } = await import("@/lib/logout");
+      endLocalSession();
+    }
+    return response;
+  };
   const optionalDetail = optionalWorkspaceDetail(url.pathname, method);
   const scoped =
     internal &&
     (optionalDetail ||
       workspaceRoute(url.pathname, method) ||
       reportReviewRoute(url.pathname + url.search));
-  if (!state.snapshot?.enabled || !scoped) return fetch(input, init);
+  if (!state.snapshot?.enabled || !scoped) return send(init);
   if (!state.selection && !optionalDetail)
     throw new DOMException(
       "A legal entity assignment or selection is required",
@@ -72,7 +80,7 @@ export async function workspaceFetch(
   let keepStreaming = false;
   if (mutation) state.mutationStarted();
   try {
-    const response = await fetch(input, {
+    const response = await send({
       ...init,
       headers,
       signal: controller.signal,

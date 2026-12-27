@@ -7,12 +7,12 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios";
 import { invalidateAuthorization } from "@/features/auth/authorization";
+import { endLocalSession } from "@/lib/logout";
 import { refreshAccessToken } from "@/lib/tokenRefreshService";
 import {
   CONNECTION_POOL_MESSAGE,
   isConnectionPoolError,
 } from "@/shared/lib/errors/api-errors";
-import { useAuthStore } from "@/stores/auth-stores";
 import { toast } from "sonner";
 import {
   useEntityWorkspaceStore,
@@ -182,15 +182,6 @@ function notifyRateLimited() {
   });
 }
 
-function redirectToLogin() {
-  if (
-    typeof window !== "undefined" &&
-    !window.location.pathname.startsWith("/login")
-  ) {
-    window.location.assign("/login");
-  }
-}
-
 function readEmbeddedStatus(data: unknown) {
   if (!data || typeof data !== "object") return undefined;
   const payload = data as ApiErrorPayload;
@@ -314,6 +305,7 @@ apiClient.interceptors.response.use(
         ),
       );
 
+    if (response.headers["x-villeto-session-ended"] === "1") endLocalSession();
     if (readEmbeddedStatus(response.data) === 401) {
       response.status = 401;
       return Promise.reject(
@@ -348,6 +340,10 @@ apiClient.interceptors.response.use(
 
     // ── Throttling / transient upstream errors ──
     const status = error.response?.status;
+    if (status === 401 && error.response?.headers["x-villeto-session-ended"] === "1") {
+      endLocalSession();
+      return Promise.reject(error);
+    }
     if (status !== undefined && RETRYABLE_STATUSES.has(status)) {
       const retryAfter = parseRetryAfter(error.response?.headers?.["retry-after"]);
       if (status === 429) {
@@ -368,25 +364,16 @@ apiClient.interceptors.response.use(
     const isOnboardingPath =
       typeof window !== "undefined" &&
       window.location.pathname.includes("onboarding");
-    const isAuthRequest = originalRequest.url?.includes("auth") ?? false;
+    const isAuthRequest = /(?:^|\/)auth\/(login|refresh|logout)(?:[/?]|$)/.test(originalRequest.url ?? "");
 
     if (error.response?.status === 401 && !isAuthRequest && !isOnboardingPath) {
       if (originalRequest._retry) {
-        useAuthStore.getState().logout();
-        redirectToLogin();
         return Promise.reject(error);
       }
 
       originalRequest._retry = true;
-      try {
-        await refreshAccessToken();
-        return apiClient(originalRequest);
-      } catch (refreshError) {
-        if (axios.isCancel(refreshError)) return Promise.reject(refreshError);
-        useAuthStore.getState().logout();
-        redirectToLogin();
-        return Promise.reject(refreshError);
-      }
+      await refreshAccessToken();
+      return apiClient(originalRequest);
     }
 
     if (error.response?.status === 403) {

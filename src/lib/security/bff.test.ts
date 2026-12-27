@@ -120,6 +120,7 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
       false,
     );
     expect(rewrittenHttp).toContain("refresh_token=abc");
+    expect(rewrittenHttp).toContain("Path=/api/bff/auth;");
     expect(rewrittenHttp).not.toContain("Domain=");
     expect(rewrittenHttp).toContain("HttpOnly");
     expect(rewrittenHttp).toContain("SameSite=Lax");
@@ -252,7 +253,30 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
     expect(upstreamCalls[1].headers.get("x-villeto-legal-entity")).toBe(
       "ent-1",
     );
-    expect(upstreamCalls[1].headers.get("cookie")).toBe("refresh_token=r123");
+    expect(upstreamCalls[1].headers.get("cookie")).toBeNull();
+  });
+
+  it.each([
+    ["auth/refresh", 401, false, true], ["users/me", 401, true, true],
+    ["users/me", 401, false, false], ["auth/refresh", 503, false, false],
+    ["auth/refresh", 409, false, false], ["auth/logout-all", 200, false, true],
+    ["auth/password/update", 200, false, true],
+  ] as const)("handles %s status %i and revocation flag %s", async (route, status, flag, ended) => {
+    vi.stubEnv("API_BASE_URL", "http://127.0.0.1:3317");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, {
+      status, headers: flag ? {"x-villeto-session-ended":"1"} : {},
+    })));
+    const response = await handleBffProxyRequest({
+      method: "POST", url: "http://localhost:3006/api/bff/" + route,
+      headers: new Headers({host:"localhost:3006", origin:"http://localhost:3006"}), body:null,
+    },route.split("/"));
+    expect(response.headers.get("x-villeto-session-ended")).toBe(ended ? "1" : null);
+    const cookies = response.headers.getSetCookie();
+    if (ended) {
+      for (const cookie of ["villeto_access", "villeto_auth", "refresh_token", "access_token"]) {
+        expect(cookies.some(value => value.startsWith(cookie + "=;"))).toBe(true);
+      }
+    } else expect(cookies).toHaveLength(0);
   });
 
   it("forwards multipart bodies, boundaries, entity scope and idempotency keys", async () => {
