@@ -1,239 +1,262 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import Image from "next/image";
+import { useEffect, useState } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { Eye, EyeOff, Loader2, Lock, Mail, Key, ShieldCheck, ArrowLeft, ArrowRight } from "lucide-react";
-import { toast } from "sonner";
-import { useAxios } from "@/hooks/useAxios";
-import { API_KEYS } from "@/lib/constants/apis";
-import { passwordSchema } from "@/lib/validation/common";
-import { getApiErrorMessage } from "@/lib/types/api-error";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAxios } from "@/hooks/useAxios";
+import { API_KEYS } from "@/lib/constants/apis";
+import { passwordSchema } from "@/lib/validation/common";
+import { recoveryFeedback } from "@/features/auth/password-recovery";
+import { toast } from "sonner";
 
-function getPasswordStrength(password: string): number {
-    let score = 0;
-    if (password.length >= 8 && password.length <= 100) score++;
-    if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
-    if (/[0-9]/.test(password)) score++;
-    if (/[^a-zA-Z0-9]/.test(password)) score++;
-    return score;
-}
+export default function ResetPassword() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const api = useAxios();
+  const [email, setEmail] = useState(params.get("email") ?? "");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [grantExpiresAt, setGrantExpiresAt] = useState(0);
+  const [retryAt, setRetryAt] = useState(() => Date.now() + 60_000);
+  const [now, setNow] = useState(Date.now);
+  const [blockedUntil, setBlockedUntil] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const verified = grantExpiresAt > now;
+  const blockedSeconds = Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+  const retrySeconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
 
-const inputClass = "h-[56px] rounded-[10px] border-black/[0.1] bg-white pl-12 pr-4 text-[14px] shadow-[0_4px_16px_rgba(14,28,23,0.04)] placeholder:text-[#98a09c] focus-visible:border-[#0ea894] focus-visible:ring-[#0ea894]/15";
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-export default function CompleteResetPage() {
-    const router = useRouter();
-    const searchParams = useSearchParams();
-    const axios = useAxios();
+  useEffect(() => {
+    if (grantExpiresAt && !verified) {
+      setGrantExpiresAt(0);
+      setPassword("");
+      setConfirmation("");
+      setError("Password setup expired. Request a new recovery code.");
+    }
+  }, [grantExpiresAt, verified]);
 
-    const emailFromQuery = searchParams.get("email") ?? "";
+  const handleError = (failure: unknown, blockSubmit = true) => {
+    const feedback = recoveryFeedback(failure);
+    setError(feedback.message);
+    if (feedback.retryAfterSeconds) {
+      setRetryAt(Date.now() + feedback.retryAfterSeconds * 1000);
+      if (blockSubmit)
+        setBlockedUntil(Date.now() + feedback.retryAfterSeconds * 1000);
+    }
+    if (feedback.verificationRequired) {
+      setGrantExpiresAt(0);
+      setCode("");
+      setPassword("");
+      setConfirmation("");
+    }
+  };
 
-    const [token, setToken] = useState("");
-    const [email, setEmail] = useState(emailFromQuery);
-    const [newPassword, setNewPassword] = useState("");
-    const [confirmPassword, setConfirmPassword] = useState("");
-    const [showNewPassword, setShowNewPassword] = useState(false);
-    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
+  const resend = async () => {
+    if (pending || retrySeconds || !email.trim()) return;
+    setPending(true);
+    setError("");
+    try {
+      const response = await api.post(
+        API_KEYS.AUTH.PASSWORD_RESET_INITIATE,
+        { email: email.trim().toLowerCase() },
+        { _skipErrorToast: true },
+      );
+      setRetryAt(
+        Date.now() + (response.data?.data?.retryAfterSeconds ?? 60) * 1000,
+      );
+      setGrantExpiresAt(0);
+      setCode("");
+      setPassword("");
+      setConfirmation("");
+      toast.success(
+        "If the account is eligible, a recovery code will arrive by email.",
+      );
+    } catch (failure) {
+      handleError(failure, false);
+    } finally {
+      setPending(false);
+    }
+  };
 
-    const hasMinLength = newPassword.length >= 8 && newPassword.length <= 100;
-    const hasNumber = /[0-9]/.test(newPassword);
-    const hasUpper = /[A-Z]/.test(newPassword);
-    const hasLower = /[a-z]/.test(newPassword);
-    const hasSpecialChar = /[^a-zA-Z0-9]/.test(newPassword);
-    const passwordsMatch = newPassword === confirmPassword && newPassword.length > 0;
-    const strength = getPasswordStrength(newPassword);
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending || blockedSeconds > 0) return;
+    setError("");
+    if (!verified && !/^\d{6}$/.test(code)) {
+      setError("Enter the six-digit recovery code.");
+      return;
+    }
+    if (
+      verified &&
+      (!passwordSchema.safeParse(password).success || password !== confirmation)
+    ) {
+      setError("Use a strong password and enter the same password twice.");
+      return;
+    }
+    setPending(true);
+    try {
+      if (!verified) {
+        const response = await api.post(
+          API_KEYS.AUTH.PASSWORD_RESET_VERIFY,
+          { email: email.trim().toLowerCase(), token: code },
+          { _skipErrorToast: true },
+        );
+        setCode("");
+        const expires = Date.now() + response.data.data.expiresInSeconds * 1000;
+        setNow(Date.now());
+        setGrantExpiresAt(expires);
+      } else {
+        await api.patch(
+          API_KEYS.AUTH.PASSWORD_RESET_COMPLETE,
+          {
+            email: email.trim().toLowerCase(),
+            newPassword: password,
+            confirmPassword: confirmation,
+          },
+          { _skipErrorToast: true },
+        );
+        setPassword("");
+        setConfirmation("");
+        setGrantExpiresAt(0);
+        toast.success("Password reset. Sign in with your new password.");
+        router.replace("/login");
+      }
+    } catch (failure) {
+      handleError(failure);
+    } finally {
+      setPending(false);
+    }
+  };
 
-    const isValid =
-        token.trim().length > 0 &&
-        email.trim().length > 0 &&
-        passwordSchema.safeParse(newPassword).success &&
-        passwordsMatch;
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!isValid) return;
-        setIsSubmitting(true);
-        try {
-            await axios.patch(API_KEYS.AUTH.PASSWORD_RESET_COMPLETE, {
-                token: token.trim(),
-                email: email.trim().toLowerCase(),
-                newPassword,
-                confirmPassword,
-            });
-            toast.success("Password reset successful. Please sign in.");
-            router.push("/login");
-        } catch (error: unknown) {
-            toast.error(getApiErrorMessage(error, "Failed to reset password. Please try again."));
-        } finally {
-            setIsSubmitting(false);
-        }
-    };
-
-    return (
-        <div className="flex h-full flex-col bg-white overflow-hidden">
-            {/* Fixed Header */}
-            <header className="shrink-0 flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
-                <Link href="/" aria-label="Villeto home">
-                    <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority />
-                </Link>
-                <div className="flex items-center gap-3">
-                    <Link href="/login" className="flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#f5f7f6] px-3 py-1.5 text-[10px] font-semibold text-[#303834] hover:bg-[#eaedeb] transition-colors">
-                        <ArrowLeft className="size-3" /> Back to login
-                    </Link>
-                </div>
-            </header>
-
-            {/* Fixed Title Area */}
-            <div className="shrink-0 mx-auto w-full max-w-[560px] px-6 sm:px-10 pt-2 sm:pt-4">
-                <div className="w-full">
-                    <span className="inline-flex items-center gap-2 rounded-full bg-[#e7f6f2] px-3 py-1.5 text-[11px] font-semibold text-[#087f70]">
-                        <ShieldCheck className="size-3.5" /> Secure reset
-                    </span>
-                    <h1 className="mt-6 text-[clamp(2.1rem,4vw,3rem)] font-semibold leading-[1.04] tracking-[-0.03em] text-[#0b100e]">
-                        Create New Password
-                    </h1>
-                    <p className="mt-4 max-w-[44ch] text-[14px] leading-6 text-[#66706b] sm:text-[15px]">
-                        Enter the verification code sent to your email and your new password.
-                    </p>
-                </div>
+  return (
+    <div className="flex min-h-full flex-col bg-white">
+      <header className="flex items-center justify-between px-6 py-5 sm:px-10">
+        <Link href="/" aria-label="Villeto home">
+          <Image src="/images/logo.png" alt="Villeto" width={118} height={36} />
+        </Link>
+        <Link href="/login" className="text-sm text-[#087f70]">
+          Back to login
+        </Link>
+      </header>
+      <section
+        aria-label="Password recovery"
+        className="mx-auto w-full max-w-[560px] px-6 pb-10 pt-8 sm:px-10"
+      >
+        <h1 className="text-3xl font-semibold tracking-tight text-[#0b100e]">
+          {verified ? "Create new password" : "Verify recovery code"}
+        </h1>
+        <p className="mb-8 mt-4 text-sm leading-6 text-[#66706b]">
+          {verified
+            ? "Your code is verified. Enter and confirm your new password."
+            : "Enter the six-digit code from your recovery email."}
+        </p>
+        <form onSubmit={submit} className="space-y-5">
+          <div className="space-y-2">
+            <Label htmlFor="recovery-email">Email address</Label>
+            <Input
+              id="recovery-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              disabled={pending || verified}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </div>
+          {verified ? (
+            <>
+              <p className="text-sm text-[#66706b]">
+                Password setup expires in{" "}
+                {Math.max(0, Math.ceil((grantExpiresAt - now) / 1000))} seconds.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="new-password">New password</Label>
+                <Input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={password}
+                  disabled={pending}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="confirm-password">Confirm password</Label>
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  value={confirmation}
+                  disabled={pending}
+                  onChange={(event) => setConfirmation(event.target.value)}
+                />
+              </div>
+              <p className="text-sm text-[#66706b]">
+                Use at least eight characters with uppercase and lowercase
+                letters, a number, and a symbol.
+              </p>
+            </>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="recovery-code">Recovery code</Label>
+              <Input
+                id="recovery-code"
+                type="password"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={code}
+                disabled={pending}
+                onChange={(event) => setCode(event.target.value)}
+              />
             </div>
-
-            {/* Scrollable Form Area */}
-            <div className="flex-1 overflow-y-auto mt-6">
-                <div className="mx-auto w-full max-w-[560px] px-6 sm:px-10 pb-8">
-                    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-                        
-                        {/* Email */}
-                        <div className="space-y-2.5">
-                            <Label className="text-[13px] font-semibold !normal-case text-[#202723]">Email address</Label>
-                            <div className="relative">
-                                <Mail className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} />
-                                <Input
-                                    type="email"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    placeholder="you@company.com"
-                                    disabled={isSubmitting}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-
-                        {/* Token */}
-                        <div className="space-y-2.5">
-                            <Label className="text-[13px] font-semibold !normal-case text-[#202723]">Verification code</Label>
-                            <div className="relative">
-                                <Key className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} />
-                                <Input
-                                    type="text"
-                                    value={token}
-                                    onChange={(e) => setToken(e.target.value)}
-                                    placeholder="Enter 6-digit code"
-                                    disabled={isSubmitting}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-
-                        {/* New Password */}
-                        <div className="space-y-2.5">
-                            <div className="flex items-center justify-between">
-                                <Label className="text-[13px] font-semibold !normal-case text-[#202723]">New Password</Label>
-                                <div className="flex items-center gap-1">
-                                    {[1, 2, 3].map((seg) => (
-                                        <div
-                                            key={seg}
-                                            className={`h-1.5 w-6 rounded-full transition-colors ${
-                                                strength >= seg + 1
-                                                    ? strength === 4
-                                                        ? "bg-green-500"
-                                                        : strength === 3
-                                                        ? "bg-yellow-400"
-                                                        : "bg-orange-400"
-                                                    : "bg-[#e5e9e7]"
-                                            }`}
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-                            <div className="relative">
-                                <Lock className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} />
-                                <Input
-                                    type={showNewPassword ? "text" : "password"}
-                                    value={newPassword}
-                                    onChange={(e) => setNewPassword(e.target.value)}
-                                    placeholder="••••••••"
-                                    disabled={isSubmitting}
-                                    className={`${inputClass} pr-12`}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowNewPassword((v) => !v)}
-                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-[#84908a] hover:text-[#303834] transition-colors"
-                                    tabIndex={-1}
-                                >
-                                    {showNewPassword ? <Eye className="size-[18px]" strokeWidth={1.7} /> : <EyeOff className="size-[18px]" strokeWidth={1.7} />}
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* Confirm Password */}
-                        <div className="space-y-2.5">
-                            <Label className="text-[13px] font-semibold !normal-case text-[#202723]">Confirm Password</Label>
-                            <div className="relative">
-                                <Lock className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} />
-                                <Input
-                                    type={showConfirmPassword ? "text" : "password"}
-                                    value={confirmPassword}
-                                    onChange={(e) => setConfirmPassword(e.target.value)}
-                                    placeholder="••••••••"
-                                    disabled={isSubmitting}
-                                    className={`${inputClass} pr-12 ${confirmPassword && !passwordsMatch ? "border-red-300 focus-visible:border-red-400 focus-visible:ring-red-400/15" : ""}`}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowConfirmPassword((v) => !v)}
-                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-[#84908a] hover:text-[#303834] transition-colors"
-                                    tabIndex={-1}
-                                >
-                                    {showConfirmPassword ? <Eye className="size-[18px]" strokeWidth={1.7} /> : <EyeOff className="size-[18px]" strokeWidth={1.7} />}
-                                </button>
-                            </div>
-                            {confirmPassword && !passwordsMatch && (
-                                <p className="text-[12px] font-medium text-red-500">Passwords do not match</p>
-                            )}
-                        </div>
-
-                        {/* Password rules */}
-                        <div className="flex flex-wrap gap-2 pt-2">
-                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${hasMinLength ? "border-[#0ea894]/30 text-[#0ea894] bg-[#0ea894]/5" : "border-black/[0.08] text-[#84908a] bg-[#f9faf9]"}`}>8+ characters</span>
-                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${hasNumber ? "border-[#0ea894]/30 text-[#0ea894] bg-[#0ea894]/5" : "border-black/[0.08] text-[#84908a] bg-[#f9faf9]"}`}>Number</span>
-                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${hasUpper ? "border-[#0ea894]/30 text-[#0ea894] bg-[#0ea894]/5" : "border-black/[0.08] text-[#84908a] bg-[#f9faf9]"}`}>Uppercase</span>
-                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${hasLower ? "border-[#0ea894]/30 text-[#0ea894] bg-[#0ea894]/5" : "border-black/[0.08] text-[#84908a] bg-[#f9faf9]"}`}>Lowercase</span>
-                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${hasSpecialChar ? "border-[#0ea894]/30 text-[#0ea894] bg-[#0ea894]/5" : "border-black/[0.08] text-[#84908a] bg-[#f9faf9]"}`}>Special character</span>
-                        </div>
-
-                        <Button
-                            type="submit"
-                            disabled={!isValid || isSubmitting}
-                            className="mt-4 h-[54px] w-full rounded-[10px] bg-[#0ea894] text-[14px] font-semibold text-white shadow-[0_12px_26px_-14px_rgba(14,168,148,0.8)] hover:translate-y-[-1px] hover:bg-[#0c9785] transition-all disabled:opacity-50 disabled:hover:translate-y-0"
-                        >
-                            {isSubmitting ? "Resetting..." : "Reset Password"}
-                            {isSubmitting ? <Loader2 className="ml-2 size-4 animate-spin" /> : <ArrowRight className="ml-2 size-4" />}
-                        </Button>
-                    </form>
-                </div>
-            </div>
-            
-            {/* Fixed Footer */}
-            <footer className="shrink-0 bg-white border-t border-black/[0.04] px-20 py-4 text-center text-[9px] leading-4 text-[#9aa29e] sm:px-10 sm:text-left sm:text-[10px] xl:px-14">
-                Having trouble? Contact support at support@villeto.com.
-            </footer>
-        </div>
-    );
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-red-600">
+              {error}
+            </p>
+          )}
+          <Button
+            type="submit"
+            disabled={pending || blockedSeconds > 0}
+            className="w-full bg-[#087f70] text-white hover:bg-[#066b5f]"
+          >
+            {pending
+              ? "Please wait…"
+              : blockedSeconds > 0
+                ? "Try again in " + blockedSeconds + "s"
+                : verified
+                  ? "Reset password"
+                  : "Verify code"}
+          </Button>
+        </form>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending || retrySeconds > 0 || !email.trim()}
+          onClick={resend}
+          className="mt-4 w-full"
+        >
+          {retrySeconds > 0
+            ? "Request another code in " + retrySeconds + "s"
+            : "Send a new code"}
+        </Button>
+      </section>
+    </div>
+  );
 }

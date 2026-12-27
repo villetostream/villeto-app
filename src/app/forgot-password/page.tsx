@@ -3,6 +3,8 @@
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { recoveryFeedback } from "@/features/auth/password-recovery";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import Image from "next/image";
 import Link from "next/link";
@@ -22,25 +24,33 @@ export default function ForgotPassword() {
     const form = useForm<ForgotPasswordForm>({
         defaultValues: { email: "" }
     });
+    const [retryAt, setRetryAt] = useState(0);
+    const [now, setNow] = useState(Date.now);
+    const retrySeconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
+    useEffect(() => {const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer);},[]);
     const { isSubmitting } = form.formState;
     const router = useRouter();
     const axios = useAxios();
 
     const onSubmit = async (data: ForgotPasswordForm) => {
         try {
+            if (retrySeconds > 0) return;
             await axios.post(API_KEYS.AUTH.PASSWORD_RESET_INITIATE, {
-                email: data.email,
-            });
-            toast.success("OTP code sent to your email");
+                email: data.email.trim().toLowerCase(),
+            }, { _skipErrorToast: true });
+            toast.success("If the account is eligible, a recovery code will arrive by email.");
             router.push(`/forgot-password/reset?email=${encodeURIComponent(data.email)}`);
-        } catch (error: any) {
-            toast.error(error?.response?.data?.message || "Failed to send reset code. Please try again.");
+        } catch (error: unknown) {
+            const feedback = recoveryFeedback(error);
+            if (feedback.retryAfterSeconds) setRetryAt(Date.now() + feedback.retryAfterSeconds * 1000);
+            toast.error(feedback.message);
         }
     };
 
     return (
         <div className="flex h-full flex-col bg-white overflow-hidden">
             {/* Fixed Header */}
+            {retrySeconds > 0 && <p role="status" className="px-6 pt-4 text-sm">Try again in {retrySeconds} seconds.</p>}
             <header className="shrink-0 flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
                 <Link href="/" aria-label="Villeto home">
                     <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority />
@@ -85,7 +95,7 @@ export default function ForgotPassword() {
                                     <div className="relative">
                                         <Mail className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#84908a]" strokeWidth={1.7} />
                                         <FormControl>
-                                            <Input {...field} type="email" placeholder="you@company.com" disabled={isSubmitting} className={inputClass} />
+                                            <Input {...field} type="email" placeholder="you@company.com" disabled={isSubmitting || retrySeconds > 0} className={inputClass} />
                                         </FormControl>
                                     </div>
                                     <FormMessage />
@@ -94,7 +104,7 @@ export default function ForgotPassword() {
 
                             <Button
                                 type="submit"
-                                disabled={isSubmitting}
+                                disabled={isSubmitting || retrySeconds > 0}
                                 className="h-[54px] w-full rounded-[10px] bg-[#0ea894] text-[14px] font-semibold text-white shadow-[0_12px_26px_-14px_rgba(14,168,148,0.8)] hover:translate-y-[-1px] hover:bg-[#0c9785] transition-all"
                             >
                                 {isSubmitting ? "Sending..." : "Receive OTP Code"}

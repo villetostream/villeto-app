@@ -19,6 +19,7 @@ export const API_KEYS = {
     PERMISSIONS: "auth/permissions/",
     PASSWORD_UPDATE: "auth/password/update",
     PASSWORD_RESET_INITIATE: "auth/password/reset/initiate",
+    PASSWORD_RESET_VERIFY: "auth/password/reset/verify",
     PASSWORD_RESET_COMPLETE: "auth/password/reset/complete",
   },
   DEPARTMENT: {
