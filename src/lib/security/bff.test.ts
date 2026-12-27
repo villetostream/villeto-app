@@ -133,6 +133,17 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
     expect(rewrittenHttps).not.toContain("Domain=");
   });
 
+  it("keeps invitation grant issuance and clearing on the password-setting path", () => {
+    for (const value of ["fixture", ""]) {
+      const cookie = rewriteUpstreamSetCookie(
+        `invitation_grant=${value}; Path=/users/invitation/password-set; HttpOnly; Secure; SameSite=Lax`, true,
+      );
+      expect(cookie).toContain("Path=/api/bff/users/invitation/password-set;");
+      expect(cookie).toContain("HttpOnly");
+      expect(cookie).toContain("Secure");
+    }
+  });
+
   it("strips raw accessToken values from login/refresh JSON payloads", () => {
     const { sanitized, accessToken, expiresInMs } = stripAccessTokenFromPayload(
       {
