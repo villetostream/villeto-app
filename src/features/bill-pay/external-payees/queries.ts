@@ -797,7 +797,12 @@ export function useUpdateExternalPayeeDraft() {
           )
         ).data,
       ),
-    onSuccess: (_data, variables) => {
+    onSuccess: async (saved, variables) => {
+      const draftKey = workspaceQueryKey([
+        "bill-pay", "external-payees", "draft", variables.legalEntityId, variables.draftId,
+      ]);
+      await client.cancelQueries({ queryKey: draftKey, exact: true });
+      client.setQueryData(draftKey, saved);
       if (variables.skipInvalidate) return;
       void client.invalidateQueries({
         queryKey: workspaceQueryKey(["bill-pay", "external-payees", "drafts"]),

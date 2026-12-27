@@ -196,7 +196,7 @@ export function AddExternalSupplierModal({
 
   // Hydrate form when opening an existing draft
   useEffect(() => {
-    if (!open || !draftId) return;
+    if (!open || !draftId || draftQuery.isFetching) return;
     if (!draftQuery.data || hydratedDraftId === draftQuery.data.draftId) return;
 
     const d = draftQuery.data.data ?? {};
@@ -237,7 +237,7 @@ export function AddExternalSupplierModal({
     );
     setFieldErrors({});
     setFormError(null);
-  }, [open, draftId, draftQuery.data, hydratedDraftId]);
+  }, [open, draftId, draftQuery.data, draftQuery.isFetching, hydratedDraftId]);
 
   function resetState() {
     setStep("details");
@@ -630,7 +630,7 @@ export function AddExternalSupplierModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6">
 
-          {draftId && draftQuery.isLoading ? (
+          {draftId && (draftQuery.isLoading || (!hydratedDraftId && draftQuery.isFetching)) ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2 text-[13px] text-[#68726d]">
               <Loader2 className="h-6 w-6 animate-spin text-[#087f70]" />
               Restoring supplier draft...
