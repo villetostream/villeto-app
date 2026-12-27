@@ -115,6 +115,10 @@ function VendorDetailsPage() {
       state.can("vendor.entity_configuration", "manage"),
   );
 
+  const canReadDocuments = useAuthStore((state) =>
+    state.can("vendor", "sensitive.read") &&
+      (state.can("vendor", "read_company") || state.can("vendor.entity_configuration", "manage")),
+  );
   const relationshipParam = searchParams.get("relationship");
   const fromMaster = searchParams.get("from") === "master";
 
@@ -150,27 +154,31 @@ function VendorDetailsPage() {
   const [previewDocName, setPreviewDocName] = useState<string | null>(null);
 
   const { data: vendorResponse, isLoading: isVendorLoading } =
-    useVendorNetworkDetail(vendorId);
+    useVendorNetworkDetail(vendorId, { enabled: !fromMaster });
   const { data: masterResponse, isLoading: isMasterLoading } =
     useMasterVendorDetail(vendorId, fromMaster);
   const { data: vendorSites = [], isLoading: isSitesLoading } =
     useVendorSitesV2(vendorId);
-  const v2DocumentsQuery = useVendorDocumentsV2(vendorId, {
-    page: docPage,
-    limit: 10,
-    legalEntityId: docEntityFilter === "all" ? null : docEntityFilter,
-  });
+  const v2DocumentsQuery = useVendorDocumentsV2(
+    vendorId,
+    {
+      page: docPage,
+      limit: 10,
+      legalEntityId: docEntityFilter === "all" ? null : docEntityFilter,
+      scope: fromMaster ? "master" : "relationship",
+    },
+    canReadDocuments,
+  );
   const {
     data: entityRelationships = [],
     isLoading: isRelationshipsLoading,
   } = useVendorEntityRelationships(vendorId, !fromMaster);
 
-  const rawVendor = asRecord(vendorResponse?.data ?? vendorResponse);
-  const rawMaster = asRecord(masterResponse?.data ?? masterResponse);
+  const rawVendor = fromMaster ? {} : asRecord(vendorResponse?.data ?? vendorResponse);
+  const rawMaster = fromMaster ? asRecord(masterResponse?.data ?? masterResponse) : {};
   const hasVendorData =
     Object.keys(rawVendor).length > 0 || Object.keys(rawMaster).length > 0;
-  const isLoading =
-    isVendorLoading && (fromMaster ? isMasterLoading : true);
+  const isLoading = fromMaster ? isMasterLoading : isVendorLoading;
 
   const reviewMutation = useVendorReview(vendorId);
   const relationshipApprovalMutation = useApproveEntityRelationshipV2(vendorId);
@@ -188,7 +196,7 @@ function VendorDetailsPage() {
   }, [previewDocUrl]);
 
   // Payment Terms Query
-  const { data: companyPaymentTerms = [] } = useCompanyPaymentTermsList();
+  const { data: companyPaymentTerms = [] } = useCompanyPaymentTermsList(undefined, !fromMaster);
   const matchingPaymentTerms = useMemo(
     () => companyPaymentTerms.filter((term) => term.vendorId === vendorId),
     [companyPaymentTerms, vendorId],
@@ -206,6 +214,9 @@ function VendorDetailsPage() {
   }, [matchingPaymentTerms]);
 
   const paymentTermFromVendor = useMemo<Partial<VendorPaymentTerm> | null>(() => {
+    if (fromMaster) {
+      return isRecord(rawMaster.paymentTerms) ? rawMaster.paymentTerms as Partial<VendorPaymentTerm> : null;
+    }
     const raw =
       rawVendor.paymentTerm ||
       rawVendor.paymentTerms ||
@@ -213,7 +224,7 @@ function VendorDetailsPage() {
       rawVendor.pendingPaymentTerm;
     const candidate = Array.isArray(raw) ? raw[0] : raw;
     return isRecord(candidate) ? (candidate as Partial<VendorPaymentTerm>) : null;
-  }, [rawVendor]);
+  }, [fromMaster, rawMaster, rawVendor]);
 
   const pendingPaymentTermId =
     paymentTermFromList?.paymentTermId ||
@@ -225,10 +236,11 @@ function VendorDetailsPage() {
     null;
 
   const { data: paymentTermData } = useVendorPaymentTerms(
-    paymentTermFromList ? null : pendingPaymentTermId,
+    fromMaster || paymentTermFromList ? null : pendingPaymentTermId,
   );
-  const paymentTerm =
-    paymentTermFromList || paymentTermData || paymentTermFromVendor;
+  const paymentTerm = fromMaster
+    ? paymentTermFromVendor
+    : paymentTermFromList || paymentTermData || paymentTermFromVendor;
 
   const { legalEntityCount, legalEntities: connectedLegalEntities } = useMemo(
     () =>

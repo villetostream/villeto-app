@@ -42,6 +42,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   evaluateEmailCheckForExternalSupplier,
   useVendorNetworkEmailCheck,
+  useMasterVendorDetail,
 } from "@/queries/vendors/vendor-network";
 import {
   DEFAULT_EXTERNAL_SUPPLIER_CATEGORY,
@@ -64,6 +65,9 @@ import {
   type ExternalPayeeDraft,
   type ExternalPayeeOption,
 } from "./queries";
+
+import { externalPayeeCreationNotice } from "./creation-notice";
+import { SupplierMasterChoice } from "./SupplierMasterChoice";
 
 interface AddExternalSupplierModalProps {
   open: boolean;
@@ -140,6 +144,12 @@ export function AddExternalSupplierModal({
   const [taxId, setTaxId] = useState("");
   const [matches, setMatches] = useState<{ vendorId: string; legalName: string }[]>([]);
   const [masterChoice, setMasterChoice] = useState("");
+  const chosenMasterId = masterChoice && masterChoice !== "distinct" ? masterChoice : "";
+  const chosenMasterQuery = useMasterVendorDetail(chosenMasterId, open && Boolean(chosenMasterId));
+  const chosenMaster = asRecord(chosenMasterQuery.data?.data ?? chosenMasterQuery.data);
+  const isMasterChoiceLoading = Boolean(chosenMasterId) && chosenMasterQuery.isLoading;
+  const isMasterChoiceUnavailable = Boolean(chosenMasterId) &&
+    (chosenMasterQuery.isError || (!chosenMasterQuery.isLoading && chosenMaster.vendorId !== chosenMasterId));
 
   // Step 2: Setup method & manual-only fields
   const [paymentType, setPaymentType] =
@@ -186,13 +196,14 @@ export function AddExternalSupplierModal({
 
   // Hydrate form when opening an existing draft
   useEffect(() => {
-    if (!open || !draftId) return;
+    if (!open || !draftId || draftQuery.isFetching) return;
     if (!draftQuery.data || hydratedDraftId === draftQuery.data.draftId) return;
 
     const d = draftQuery.data.data ?? {};
     const bank = resolveBankSelection(d.bankName);
 
     setActiveDraftId(draftQuery.data.draftId);
+    setMasterChoice(d.createDistinctVendor ? "distinct" : d.vendorId || "");
     setHydratedDraftId(draftQuery.data.draftId);
     setMaskedSavedAccount(draftQuery.data.maskedAccountNumber ?? null);
     setNameDraft(d.name ?? "");
@@ -209,6 +220,8 @@ export function AddExternalSupplierModal({
     setAccountNumber("");
     setHydratedSnapshot(
       JSON.stringify({
+        vendorId: d.vendorId || null,
+        createDistinctVendor: d.createDistinctVendor === true,
         name: d.name?.trim() || undefined,
         preferredContactName: d.preferredContactName?.trim() || undefined,
         contactEmail: d.contactEmail?.trim() || undefined,
@@ -224,7 +237,7 @@ export function AddExternalSupplierModal({
     );
     setFieldErrors({});
     setFormError(null);
-  }, [open, draftId, draftQuery.data, hydratedDraftId]);
+  }, [open, draftId, draftQuery.data, draftQuery.isFetching, hydratedDraftId]);
 
   function resetState() {
     setStep("details");
@@ -261,6 +274,12 @@ export function AddExternalSupplierModal({
       resetState();
     }
     onOpenChange(nextOpen);
+  }
+
+  function clearMasterChoiceForIdentityEdit() {
+    setMasterChoice("");
+    setMatches([]);
+    setFormError(null);
   }
 
   function clearFieldError(field: string) {
@@ -307,7 +326,7 @@ export function AddExternalSupplierModal({
       setFieldErrors(errors);
       return;
     }
-    if (isEmailCheckPending) return;
+    if (isEmailCheckPending || isMasterChoiceLoading || isMasterChoiceUnavailable) return;
     if (isEmailBlocked) {
       setFormError(
         emailCheck?.message ||
@@ -334,6 +353,8 @@ export function AddExternalSupplierModal({
 
     return {
       legalEntityId,
+      vendorId: masterChoice && masterChoice !== "distinct" ? masterChoice : null,
+      createDistinctVendor: masterChoice === "distinct",
       name: name.trim() || undefined,
       preferredContactName: preferredContactName.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
@@ -440,6 +461,8 @@ export function AddExternalSupplierModal({
       if (activeDraftId) {
         const draftPayload = buildDraftInput();
         const currentSnapshot = JSON.stringify({
+          vendorId: draftPayload.vendorId,
+          createDistinctVendor: draftPayload.createDistinctVendor,
           name: draftPayload.name,
           preferredContactName: draftPayload.preferredContactName,
           contactEmail: draftPayload.contactEmail,
@@ -500,15 +523,8 @@ export function AddExternalSupplierModal({
       const createdPayee = toExternalPayeeOptionFromCreate(result, category);
       onSupplierCreated?.(createdPayee);
 
-      if (result.paymentMethodType === "manual") {
-        toast.success("External supplier created and activated.");
-      } else if (result.invitationSent) {
-        toast.success(
-          "External supplier created and secure details link emailed.",
-        );
-      } else {
-        toast.success("External supplier created.");
-      }
+      const notice = externalPayeeCreationNotice(result);
+      toast[notice.level](notice.message);
 
       setStep("confirmation");
     } catch (error) {
@@ -520,6 +536,7 @@ export function AddExternalSupplierModal({
           return { vendorId: String(row.vendorId), legalName: String(row.legalName) };
         }));
         setFormError("Choose the matching supplier master or confirm this is a distinct business.");
+        setStep("details");
         return;
       }
       const parsed = parseDraftIncompleteErrors(error);
@@ -613,7 +630,7 @@ export function AddExternalSupplierModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6">
 
-          {draftId && draftQuery.isLoading ? (
+          {draftId && (draftQuery.isLoading || (!hydratedDraftId && draftQuery.isFetching)) ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2 text-[13px] text-[#68726d]">
               <Loader2 className="h-6 w-6 animate-spin text-[#087f70]" />
               Restoring supplier draft...
@@ -645,6 +662,7 @@ export function AddExternalSupplierModal({
                       id="add-ext-supplier-name"
                       value={name}
                       onChange={(e) => {
+                        if (e.target.value !== name) clearMasterChoiceForIdentityEdit();
                         setNameDraft(e.target.value);
                         clearFieldError("name");
                       }}
@@ -696,6 +714,7 @@ export function AddExternalSupplierModal({
                           type="email"
                           value={contactEmail}
                           onChange={(e) => {
+                            if (e.target.value !== contactEmail) clearMasterChoiceForIdentityEdit();
                             setContactEmail(e.target.value);
                             clearFieldError("contactEmail");
                             setFormError(null);
@@ -873,6 +892,7 @@ export function AddExternalSupplierModal({
                         id="add-ext-supplier-tin"
                         value={taxId}
                         onChange={(e) => {
+                          if (e.target.value !== taxId) clearMasterChoiceForIdentityEdit();
                           setTaxId(e.target.value);
                           clearFieldError("taxId");
                         }}
@@ -883,17 +903,15 @@ export function AddExternalSupplierModal({
                     </div>
                   </div>
 
-                  {matches.length > 0 && (
-          <div className="px-6 pb-4">
-            <label htmlFor="supplier-master-choice" className="text-sm font-medium">Supplier master match</label>
-            <select id="supplier-master-choice" value={masterChoice} onChange={(event) => setMasterChoice(event.target.value)}
-              className="mt-2 w-full rounded border p-2 text-sm">
-              <option value="">Choose an existing supplier or create a distinct business</option>
-              {matches.map((match) => <option key={match.vendorId} value={match.vendorId}>{match.legalName}</option>)}
-              <option value="distinct">This is a distinct business</option>
-            </select>
-          </div>
-        )}
+                  <SupplierMasterChoice
+                    choice={masterChoice}
+                    selected={chosenMaster.vendorId === chosenMasterId && typeof chosenMaster.legalName === "string"
+                      ? { vendorId: chosenMasterId, legalName: chosenMaster.legalName } : undefined}
+                    loading={isMasterChoiceLoading}
+                    unavailable={isMasterChoiceUnavailable}
+                    candidates={matches}
+                    onChange={setMasterChoice}
+                  />
 
         <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 sm:justify-between">
                     <Button
@@ -923,6 +941,8 @@ export function AddExternalSupplierModal({
                           !name.trim() ||
                           !contactEmail.trim() ||
                           isEmailCheckPending ||
+                          isMasterChoiceLoading ||
+                          isMasterChoiceUnavailable ||
                           isEmailBlocked
                         }
                         className="h-10 gap-1.5 rounded-[10px] bg-[#087f70] text-[13px] font-semibold text-white hover:bg-[#076b5e]"
@@ -1306,7 +1326,9 @@ export function AddExternalSupplierModal({
                         <h3 className="text-[14px] font-bold text-[#10231d]">
                           {createdStatus === "active"
                             ? "External Supplier Active"
-                            : "Secure Link Emailed"}
+                            : createdResult.invitationStatus === "delivery_failed"
+                            ? "Supplier Created — Invitation Failed"
+                            : createdResult.invitationSent ? "Secure Link Emailed" : "Supplier Created"}
                         </h3>
                       </div>
                       <span
@@ -1325,6 +1347,10 @@ export function AddExternalSupplierModal({
                           has been set up manually and is immediately active for
                           Bill Pay operations.
                         </>
+                      ) : createdResult.invitationStatus === "delivery_failed" ? (
+                        <>The supplier is saved. Email delivery failed. Open the supplier record and use <strong>Resend Invitation</strong> to retry the existing invitation.</>
+                      ) : !createdResult.invitationSent ? (
+                        <>The supplier is saved. No invitation has been sent.</>
                       ) : (
                         <>
                           A secure one-time link has been sent to{" "}
