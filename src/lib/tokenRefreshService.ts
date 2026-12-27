@@ -158,6 +158,15 @@ export function refreshAccessToken(): Promise<void> {
       } else {
         await renew();
       }
+    } catch (error) {
+      assertCurrent();
+      if (axios.isAxiosError(error) && error.response?.status === 401 &&
+          (initial.isAuthenticated || initial.user)) {
+        const { endLocalSession } = await import("@/lib/logout");
+        assertCurrent();
+        endLocalSession();
+      }
+      throw error;
     } finally {
       channel?.close();
     }
