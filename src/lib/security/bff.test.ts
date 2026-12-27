@@ -145,6 +145,17 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
     }
   });
 
+  it("keeps recovery grant cookies scoped to completion and retains the scope on clear", () => {
+    for (const value of ["fixture", ""]) {
+      const cookie = rewriteUpstreamSetCookie(
+        "password_reset_grant=" + value + "; Path=/auth/password/reset/complete; HttpOnly; Secure; SameSite=Lax", true,
+      );
+      expect(cookie).toContain("Path=/api/bff/auth/password/reset/complete");
+      expect(cookie).toContain("HttpOnly");
+      expect(cookie).toContain("Secure");
+    }
+  });
+
   it("strips raw accessToken values from login/refresh JSON payloads", () => {
     const { sanitized, accessToken, expiresInMs } = stripAccessTokenFromPayload(
       {
@@ -261,6 +272,8 @@ describe("BFF proxy SSRF, CSRF, cookie rewriting, and JWT stripping", () => {
     ["users/me", 401, false, false], ["auth/refresh", 503, false, false],
     ["auth/refresh", 409, false, false], ["auth/logout-all", 200, false, true],
     ["auth/password/update", 200, false, true],
+    ["auth/password/reset/complete", 200, false, true],
+    ["auth/password/reset/complete", 400, false, false],
   ] as const)("handles %s status %i and revocation flag %s", async (route, status, flag, ended) => {
     vi.stubEnv("API_BASE_URL", "http://127.0.0.1:3317");
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, {
