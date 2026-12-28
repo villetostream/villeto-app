@@ -6,10 +6,10 @@ import { Input } from "@/components/ui/input";
 import { recoveryFeedback } from "@/features/auth/password-recovery";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Lock, Mail, Loader2, ArrowLeft } from "lucide-react";
+import { Lock, Mail, Loader2, ArrowLeft, Clock } from "lucide-react";
 import { useAxios } from "@/hooks/useAxios";
 import { API_KEYS } from "@/lib/constants/apis";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -50,10 +50,9 @@ export default function ForgotPassword() {
     return (
         <div className="flex h-full flex-col bg-white overflow-hidden">
             {/* Fixed Header */}
-            {retrySeconds > 0 && <p role="status" className="px-6 pt-4 text-sm">Try again in {retrySeconds} seconds.</p>}
             <header className="shrink-0 flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
                 <Link href="/" aria-label="Villeto home">
-                    <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority />
+                    <VilletoLogo />
                 </Link>
                 <div className="flex items-center gap-3">
                     <Link href="/login" className="flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#f5f7f6] px-3 py-1.5 text-[10px] font-semibold text-[#303834] hover:bg-[#eaedeb] transition-colors">
@@ -101,6 +100,16 @@ export default function ForgotPassword() {
                                     <FormMessage />
                                 </FormItem>
                             )} />
+
+                            {retrySeconds > 0 && (
+                                <div
+                                    role="status"
+                                    className="flex items-center gap-2 rounded-[10px] border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[13px] font-medium text-amber-900"
+                                >
+                                    <Clock className="size-4 shrink-0 text-amber-600" />
+                                    <span>Try again in {retrySeconds} seconds.</span>
+                                </div>
+                            )}
 
                             <Button
                                 type="submit"

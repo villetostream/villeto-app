@@ -366,14 +366,12 @@ function SiteDialogForm({
           maxLength={2}
         />
       </div>
-      <label className="flex items-center gap-3 rounded-[8px] border border-black/[0.08] p-3 text-[13px] font-medium text-[#0b100e]">
-        <input
-          type="checkbox"
+      <label className="flex cursor-pointer items-center gap-3 rounded-[8px] border border-black/[0.08] p-3 text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9]">
+        <Checkbox
           checked={draft.isPrimary}
-          onChange={(event) => update("isPrimary", event.target.checked)}
-          className="h-4 w-4 accent-[#087f70]"
+          onCheckedChange={(checked) => update("isPrimary", checked === true)}
         />
-        Make this the primary vendor site
+        <span>Make this the primary vendor site</span>
       </label>
       {site && inactivationMode && (
         <div className="rounded-[8px] border border-[#fbd5d5] bg-[#fdf2f2] p-3">

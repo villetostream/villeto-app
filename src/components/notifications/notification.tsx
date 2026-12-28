@@ -437,7 +437,7 @@ function NotificationView({
                     ].join(" ")}
                   >
                     <Image
-                      src="/images/villeto-logo-v.png"
+                      src="/images/Villeto.svg"
                       alt="Villeto"
                       width={20}
                       height={20}

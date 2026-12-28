@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -94,7 +94,7 @@ export default function LoginPage() {
       {/* Header */}
       <header className="flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
         <Link href="/" aria-label="Villeto home">
-          <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority />
+          <VilletoLogo />
         </Link>
         <div className="flex items-center gap-3">
           <span className="hidden text-[11px] font-medium text-[#737d78] sm:inline">No account yet?</span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
@@ -72,7 +72,7 @@ export default function GetStarted() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-white">
-      <header className="flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14"><Link href="/" aria-label="Villeto home"><Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority /></Link><div className="flex items-center gap-3"><span className="hidden text-[11px] font-medium text-[#737d78] sm:inline">Account setup</span><span className="rounded-full bg-[#e7f6f2] px-3 py-1.5 text-[10px] font-semibold text-[#087f70]">2 of 2</span></div></header>
+      <header className="flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14"><Link href="/" aria-label="Villeto home"><VilletoLogo /></Link><div className="flex items-center gap-3"><span className="hidden text-[11px] font-medium text-[#737d78] sm:inline">Account setup</span><span className="rounded-full bg-[#e7f6f2] px-3 py-1.5 text-[10px] font-semibold text-[#087f70]">2 of 2</span></div></header>
       <div className="mx-auto w-full max-w-[660px] flex-1 px-6 py-8 sm:px-10 lg:py-10 xl:px-14">
         <div className="max-w-[560px]">
           <span className="inline-flex items-center gap-2 rounded-full bg-[#e7f6f2] px-3 py-1.5 text-[11px] font-semibold text-[#087f70]"><Building2 className="size-3.5" /> Company profile</span>

@@ -11,6 +11,7 @@ import {
   RotateCcw,
   RefreshCw,
   Link2,
+  Plus,
 } from "lucide-react";
 import { format } from "date-fns";
 import { AddVendorDialog } from "@/components/vendors/AddVendorDialog";
@@ -348,8 +349,18 @@ export default function MasterVendorListPage() {
           </div>
 
           {/* Right Controls: Search & Custom Filter */}
-          <div className="flex items-center gap-3">
-            {policies.vendors.canCreate && <Button variant="outline" onClick={() => setShowMasterModal(true)}>Create supplier master</Button>}
+          <div className="flex flex-wrap items-center gap-3">
+            {policies.vendors.canCreate && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowMasterModal(true)}
+                className="h-9 shrink-0 gap-1.5 rounded-[8px] border-[#087f70]/30 bg-[#f0faf8] px-3.5 text-[12px] font-semibold text-[#087f70] hover:bg-[#e7f6f2] hover:text-[#087f70]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create supplier master
+              </Button>
+            )}
             <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 text-[#84908a] absolute left-3 top-1/2 -translate-y-1/2" />
               <input

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -113,7 +113,7 @@ export default function Page() {
   return (
     <div className="flex h-full flex-col bg-white">
       <header className="flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
-        <Link href="/" aria-label="Villeto home"><Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority /></Link>
+        <Link href="/" aria-label="Villeto home"><VilletoLogo /></Link>
         <div className="flex items-center gap-3"><span className="hidden text-[11px] font-medium text-[#737d78] sm:inline">Account setup</span><span className="rounded-full border border-black/[0.08] bg-[#f5f7f6] px-3 py-1.5 text-[10px] font-semibold text-[#303834]">1 of 2</span></div>
       </header>
 

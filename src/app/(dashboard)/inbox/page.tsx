@@ -648,7 +648,7 @@ function InboxWorkspaceView() {
                     ].join(" ")}
                   >
                     <Image
-                      src="/images/villeto-logo-v.png"
+                      src="/images/Villeto.svg"
                       alt="Villeto"
                       width={24}
                       height={24}
@@ -716,7 +716,7 @@ function InboxWorkspaceView() {
                 <div className="flex items-start gap-3 flex-1 min-w-0 pr-4">
                   <div className="w-10 h-10 rounded-xl bg-white border border-gray-100 shadow-sm flex items-center justify-center shrink-0">
                     <Image
-                      src="/images/villeto-logo-v.png"
+                      src="/images/Villeto.svg"
                       alt="Villeto"
                       width={24}
                       height={24}

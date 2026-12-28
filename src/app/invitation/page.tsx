@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowRight, Loader2 } from "lucide-react";
 import SetPasswordModal from "@/components/invitation/SetPasswordModal";
 import Link from "next/link";
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 import { useAxios } from "@/hooks/useAxios";
 import { API_KEYS } from "@/lib/constants/apis";
 import { getApiErrorMessage } from "@/lib/types/api-error";
@@ -124,7 +124,7 @@ export default function InvitationPage() {
             <div className="flex h-full flex-col bg-white">
                 <header className="flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
                     <Link href="/" aria-label="Villeto home">
-                        <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover" priority />
+                        <VilletoLogo />
                     </Link>
                     <div className="flex items-center gap-3">
                         <span className="hidden text-[11px] font-medium text-[#737d78] sm:inline">Invitation</span>
