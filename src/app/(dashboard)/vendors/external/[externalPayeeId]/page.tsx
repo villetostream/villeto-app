@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   Building2,
+  CheckCircle2,
   FilePlus2,
   Landmark,
+  Loader2,
   Mail,
+  Send,
   ShieldCheck,
   Tag,
   User,
@@ -195,23 +198,66 @@ function ExternalSupplierDetailsPage() {
           </div>
 
           {vendors.canCreate && vendors.canInvite && (
-            <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 space-y-3">
-              <h2 className="text-[14px] font-bold">Supplier registration</h2>
-              <p className="text-[13px] text-[#68726d]">
-                {supplier.vendorId
-                  ? "Invite this supplier to create a portal account and complete onboarding."
-                  : "This supplier needs a master vendor link before it can be invited to register."}
-              </p>
-              <Button
-                disabled={!supplier.vendorId || !effectiveEntityId || registration.isPending || registration.isSuccess}
-                onClick={() => registration.mutate(effectiveEntityId)}
-              >
-                {registration.isSuccess ? "Registration invited" : registration.isPending ? "Inviting…" : "Invite to register"}
-              </Button>
-              {registration.data && <p className="text-[12px] text-[#68726d]">
-                Vendor ID · {registration.data.vendorId}<br />
-                External payee ID · {registration.data.externalPayeeId}
-              </p>}
+            <div className="rounded-[16px] border border-black/[0.06] bg-white p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="space-y-1">
+                  <h2 className="text-[14px] font-bold text-[#10231d]">
+                    Supplier registration
+                  </h2>
+                  <p className="text-[13px] text-[#68726d]">
+                    {supplier.vendorId
+                      ? "Invite this supplier to create a portal account and complete onboarding."
+                      : "This supplier needs a master vendor link before it can be invited to register."}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  disabled={
+                    !supplier.vendorId ||
+                    !effectiveEntityId ||
+                    registration.isPending ||
+                    registration.isSuccess
+                  }
+                  onClick={() => registration.mutate(effectiveEntityId)}
+                  className="h-10 shrink-0 gap-1.5 rounded-[10px] bg-[#087f70] px-4 text-[13px] font-semibold text-white hover:bg-[#076b5e]"
+                >
+                  {registration.isSuccess ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      Registration invited
+                    </>
+                  ) : registration.isPending ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Inviting…
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      Invite to register
+                    </>
+                  )}
+                </Button>
+              </div>
+              {registration.data && (
+                <div className="flex flex-wrap gap-3 rounded-[10px] border border-[#c8ece4] bg-[#f0faf8]/70 px-4 py-3 text-[12px] text-[#10231d]">
+                  <span>
+                    <strong className="text-[#087f70]">Vendor ID:</strong>{" "}
+                    <span className="font-mono">
+                      {registration.data.vendorId}
+                    </span>
+                  </span>
+                  <span className="text-[#84908a]">·</span>
+                  <span>
+                    <strong className="text-[#087f70]">
+                      External payee ID:
+                    </strong>{" "}
+                    <span className="font-mono">
+                      {registration.data.externalPayeeId}
+                    </span>
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

@@ -1,10 +1,10 @@
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 
 export default function PreOnboardingLoading({ registration = false }: { registration?: boolean }) {
   return (
     <div className="flex min-h-dvh animate-pulse flex-col bg-white">
       <header className="flex items-center justify-between px-6 py-5 sm:px-10 sm:py-7 xl:px-14">
-        <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-9 w-[118px] object-cover opacity-75" priority />
+        <VilletoLogo className="opacity-75" />
         <span className="h-7 w-14 rounded-full bg-[#edf1ef]" />
       </header>
 

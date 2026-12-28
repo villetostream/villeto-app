@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 
 /**
  * SplashScreen
@@ -24,14 +24,7 @@ export function SplashScreen() {
       <div className="relative flex flex-col items-center gap-6" suppressHydrationWarning>
         {/* Logo container */}
         <div className="relative" suppressHydrationWarning>
-          <Image
-            src="/images/villeto-logo.png"
-            alt="Villeto"
-            width={160}
-            height={50}
-            className="w-auto h-12 object-contain"
-            priority
-          />
+          <VilletoLogo iconWidth={38} iconHeight={30} wordmarkClassName="text-[28px]" />
         </div>
         
         {/* Sleek, indeterminate progress bar matching new design tokens */}

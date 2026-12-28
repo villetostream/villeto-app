@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { VilletoLogo } from "@/components/ui/villeto-logo";
 import { Check, ShieldCheck } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -43,7 +44,7 @@ export const OnboardingSidebar = () => {
     <>
       <header className="sticky top-0 z-30 border-b border-black/[0.07] bg-white px-5 py-4 lg:hidden">
         <div className="flex items-center justify-between gap-4">
-          <Image src="/images/logo.png" alt="Villeto" width={118} height={36} className="h-8 w-[106px] object-cover" priority />
+          <VilletoLogo iconWidth={25} iconHeight={20} wordmarkClassName="text-[18px]" />
           <span className="rounded-full bg-[#e7f6f2] px-3 py-1.5 text-[10px] font-semibold text-[#087f70]">Step {currentStep} of {steps.length}</span>
         </div>
         <div className="mt-3 flex items-center justify-between gap-4">
@@ -64,7 +65,7 @@ export const OnboardingSidebar = () => {
             <span className="truncate text-[13px] font-semibold">{businessName}</span>
           </div>
         ) : (
-          <Image src="/images/logo.png" alt="Villeto" width={132} height={40} className="h-9 w-[118px] object-cover brightness-0 invert" priority />
+          <VilletoLogo inverted iconWidth={28} iconHeight={22} />
         )}
         <div className="mt-10">
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6edbca]">Workspace setup</p>

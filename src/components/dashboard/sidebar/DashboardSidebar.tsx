@@ -828,7 +828,7 @@ export function DashboardSidebar({
               >
                 <div className="flex w-8 items-center justify-center shrink-0">
                   <Image
-                    src="/images/villeto-logo-v.png"
+                    src="/images/Villeto.svg"
                     alt="Villeto"
                     width={27}
                     height={24}
@@ -846,7 +846,7 @@ export function DashboardSidebar({
                 className="flex items-center justify-center hover:opacity-90 transition-opacity"
               >
                 <Image
-                  src="/images/villeto-logo-v.png"
+                  src="/images/Villeto.svg"
                   alt="Villeto"
                   width={27}
                   height={24}
