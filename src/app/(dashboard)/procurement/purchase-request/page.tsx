@@ -16,6 +16,7 @@ import { useAuthStore } from "@/stores/auth-stores";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/custom-pagination";
 import withPermissions from "@/components/permissions/permission-protected-routes";
@@ -28,6 +29,44 @@ import { toast } from "sonner";
 import { parseDateOnly } from "@/lib/date-only";
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
+
+function TruncatedText({
+  text,
+  className,
+}: {
+  text: string;
+  className?: string;
+}) {
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  const checkTruncation = () => {
+    const el = textRef.current;
+    if (el) {
+      setIsTruncated(el.scrollWidth > el.clientWidth);
+    }
+  };
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <p
+          ref={textRef}
+          onMouseEnter={checkTruncation}
+          onFocus={checkTruncation}
+          className={className}
+        >
+          {text}
+        </p>
+      </TooltipTrigger>
+      {isTruncated && (
+        <TooltipContent side="top" sideOffset={6} className="max-w-[320px] break-words">
+          {text}
+        </TooltipContent>
+      )}
+    </Tooltip>
+  );
+}
 
 function SortableHeader({ title, sortKey, currentSort, onSort, className }: { title: string, sortKey: string, currentSort: { key: string, direction: 'asc'|'desc' } | null, onSort: (key: string) => void, className?: string }) {
   const isSorted = currentSort?.key === sortKey;
@@ -469,7 +508,7 @@ function PRTable({
 
   // Lightweight overview query for per-tab count badges
   const { data: tabCountsData, isLoading: isTabCountsLoading } = useGetPurchaseRequests(
-    { scope, page: 1, limit: 200 },
+    { scope, page: 1, limit: 100 },
     { staleTime: 60_000 }
   );
   const statusCounts = useMemo(() => {
@@ -790,10 +829,18 @@ function PRTable({
                     }`}
                   >
                     <td className="px-5 py-3.5 font-semibold text-[#0b100e] whitespace-nowrap">{pr.requestNumber}</td>
-                    <td className="px-5 py-3.5">
-                      <div>
-                        <p className="font-semibold text-[13px] text-[#0b100e]">{pr.title}</p>
-                        {pr.description && <p className="text-[12px] text-[#84908a] mt-0.5 truncate max-w-[220px]">{pr.description}</p>}
+                    <td className="px-5 py-3.5 max-w-[240px]">
+                      <div className="min-w-0">
+                        <TruncatedText
+                          text={pr.title}
+                          className="font-semibold text-[13px] text-[#0b100e] truncate max-w-[220px]"
+                        />
+                        {pr.description && (
+                          <TruncatedText
+                            text={pr.description}
+                            className="text-[12px] text-[#84908a] mt-0.5 truncate max-w-[220px]"
+                          />
+                        )}
                         {pendingOtherApprover && (
                           <span className="inline-flex items-center gap-1 mt-1 text-[10px] text-[#84908a] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />

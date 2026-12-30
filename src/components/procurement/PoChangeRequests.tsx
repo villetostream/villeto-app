@@ -171,7 +171,7 @@ export function PoChangeRequests({ purchaseOrderId }: PoChangeRequestsProps) {
   const needsReviewCount = needsReviewData?.meta?.totalCount ?? 0;
 
   const { data: overviewData, isLoading: isOverviewLoading } = usePoChangeRequests(
-    { limit: 200, purchaseOrderId },
+    { limit: 100, purchaseOrderId },
     { enabled: canRead, staleTime: 60_000 },
   );
 

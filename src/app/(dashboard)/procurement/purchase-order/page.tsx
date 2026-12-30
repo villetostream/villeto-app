@@ -324,7 +324,7 @@ function POTable({
 
   // Lightweight overview query for per-tab count badges
   const { data: tabCountsData, isLoading: isTabCountsLoading } = usePurchaseOrders(
-    1, 200, undefined, undefined, undefined, scope,
+    1, 100, undefined, undefined, undefined, scope,
     { staleTime: 60_000 }
   );
   const statusCounts = useMemo(() => {
