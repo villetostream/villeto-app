@@ -1,5 +1,10 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
 
@@ -109,6 +114,7 @@ export function useProcurementInvoices(
         })
       ).data,
     staleTime: STALE_TIMES.LIVE,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
     refetchInterval: refetchInterval ?? false,
   });

@@ -172,10 +172,10 @@ export function RuleConfigurationModal({
 }: RuleConfigurationModalProps) {
   const { data: ruleDefsResponse, isLoading: isLoadingDefs } = useGetSpendProgramRuleDefinitions(group);
   const { data: categoriesResponse } = useGetProcurementCategories();
-  const { data: legalEntitiesResponse } = useLegalEntities();
-  const { data: departmentsResponse } = useGetAllDepartmentsApi();
-  const { data: mgmtLevelsResponse } = useGetManagementLevelsApi();
-  const { data: jobGradesResponse } = useGetJobGradesApi();
+  const { data: legalEntitiesResponse } = useLegalEntities({ enabled: isOpen });
+  const { data: departmentsResponse } = useGetAllDepartmentsApi({ enabled: isOpen });
+  const { data: mgmtLevelsResponse } = useGetManagementLevelsApi({ enabled: isOpen });
+  const { data: jobGradesResponse } = useGetJobGradesApi({ enabled: isOpen });
 
   const ruleDefinitions = ruleDefsResponse?.data || [];
   const legalEntities = legalEntitiesResponse?.data || [];

@@ -1,7 +1,9 @@
 import { z } from "zod";
-import { type UseMutationResult, useMutation } from "@tanstack/react-query";
+import { type UseMutationResult, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { API_KEYS } from "@/lib/constants/apis";
+import { QUERY_KEYS } from "@/shared/lib/query/keys";
+import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useOnboardingStore } from "@/stores/useVilletoStore";
 import { onboardingBusinessSchema } from "@/lib/schemas/schemas";
 
@@ -28,9 +30,18 @@ export const useUpdateOnboardingCompanyDetailsApi = (): UseMutationResult<
   payload
 > => {
   const axiosInstance = useAxios();
+  const queryClient = useQueryClient();
 
   return useMutation<Response, Error, payload>({
     retry: false,
+    onSuccess: () => {
+      const { onboardingId } = useOnboardingStore.getState();
+      if (onboardingId) {
+        void queryClient.invalidateQueries({
+          queryKey: workspaceQueryKey(QUERY_KEYS.onboarding.details(onboardingId)),
+        });
+      }
+    },
     mutationFn: async (payload: payload) => {
       const { onboardingId } = useOnboardingStore.getState();
       const latestPayload: Partial<payload> = { ...payload };

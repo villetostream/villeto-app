@@ -62,34 +62,34 @@ export default function ExpensePolicy() {
     ];
 
     return (
-        <div className="min-h-screen bg-dashboard-bg">
-            <div className="p-6 space-y-6">
-                {/* Header */}
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h1 className="text-3xl font-bold text-dashboard-text-primary">Expense Policy</h1>
-                        <p className="text-dashboard-text-secondary mt-1">
-                            Manage approval workflows, expense guidelines, and policy documents
-                        </p>
-                    </div>
-                    <div className="flex gap-3">
-                        <Button variant="outline">
-                            <Upload className="w-4 h-4 mr-2" />
-                            Upload Policy
-                        </Button>
-                        <Button className="bg-dashboard-accent hover:bg-dashboard-accent/90">
-                            Save Changes
-                        </Button>
-                    </div>
-                </div>
-
+        <div className="space-y-6 pb-12">
+            <div>
                 <Tabs defaultValue="approvals" className="space-y-6">
-                    <TabsList className="grid w-full grid-cols-4">
-                        <TabsTrigger value="approvals">Approvals</TabsTrigger>
-                        <TabsTrigger value="submitting">Submitting Expenses</TabsTrigger>
-                        <TabsTrigger value="guidelines">Spend Guidelines</TabsTrigger>
-                        <TabsTrigger value="policies">Policy Documents</TabsTrigger>
-                    </TabsList>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <TabsList className="inline-flex h-auto rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] overflow-x-auto max-w-full">
+                            <TabsTrigger value="approvals" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Approvals
+                            </TabsTrigger>
+                            <TabsTrigger value="submitting" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Submitting Expenses
+                            </TabsTrigger>
+                            <TabsTrigger value="guidelines" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Spend Guidelines
+                            </TabsTrigger>
+                            <TabsTrigger value="policies" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Policy Documents
+                            </TabsTrigger>
+                        </TabsList>
+                        <div className="flex items-center gap-2.5">
+                            <Button variant="outline" className="h-9 rounded-[8px] border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9]">
+                                <Upload className="w-3.5 h-3.5 mr-2 text-[#68726d]" />
+                                Upload Policy
+                            </Button>
+                            <Button className="h-9 rounded-[8px] bg-[#087f70] hover:bg-[#076b5e] text-white text-[13px] font-semibold">
+                                Save Changes
+                            </Button>
+                        </div>
+                    </div>
 
                     {/* Approvals Tab */}
                     <TabsContent value="approvals" className="space-y-6">

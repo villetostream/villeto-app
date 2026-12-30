@@ -35,13 +35,12 @@ const DataIntegration = () => {
                     />
                 </div>
 
-                <div className="flex justify-end mt-30">
+                <div className="flex justify-end mt-8">
                     <Button
                         onClick={handleContinue}
                         disabled={!selectedMethod}
                         size={"md"}
-
-                        className="gap-2 px-12!"
+                        className="h-9 gap-2 rounded-[8px] bg-[#087f70] hover:bg-[#076b5e] text-white px-6 text-[13px] font-semibold"
                     >
                         Continue
                         <ArrowRight className="h-4 w-4" />

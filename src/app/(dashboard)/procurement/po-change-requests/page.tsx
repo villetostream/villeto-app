@@ -2,7 +2,7 @@ import { PoChangeRequests } from "@/components/procurement/PoChangeRequests";
 
 export default function PoChangeRequestsPage() {
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto w-full">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden h-full">
       <PoChangeRequests />
     </div>
   );

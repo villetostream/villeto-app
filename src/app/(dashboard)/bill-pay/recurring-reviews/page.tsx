@@ -1,9 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ChevronsUpDown,
+  RefreshCw,
+} from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -12,6 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Pagination } from "@/components/ui/custom-pagination";
+import { Skeleton } from "@/components/ui/skeleton";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { useRecurringEntity } from "@/features/bill-pay/recurring/use-recurring-entity";
 import { useRecurringReviews } from "@/features/bill-pay/recurring/queries";
@@ -28,39 +35,62 @@ const REVIEW_STATUS_TABS: Array<{ value: ReviewStatus; label: string }> = [
   { value: "dismissed", label: "Dismissed" },
 ];
 
+type SortKey = "invoice" | "supplier" | "amount" | "period" | "status" | "updatedAt";
+
+function SortableHeader({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: SortKey;
+  currentSort: { key: SortKey; direction: "asc" | "desc" } | null;
+  onSort: (key: SortKey) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
+
 function RecurringReviewsPage() {
   const entity = useRecurringEntity();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-12">
-      <div>
+    <div className="space-y-4 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <Link
           prefetch={false}
           href="/bill-pay"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#087f70] hover:underline"
+          className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#087f70] hover:underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Bill Pay
         </Link>
-        <h1 className="mt-2.5 text-2xl font-bold text-[#10231d]">
-          Recurring invoice reviews
-        </h1>
-        <p className="mt-1 text-sm text-[#68726d]">
-          Finance exceptions for recurring association. Supplier invoices
-          continue through Standard Bills.
-        </p>
-      </div>
 
-      {!entity.entities.workspaceEnabled && entity.options.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-black/[0.06] bg-white p-4 shadow-sm">
-          <label className="text-xs font-semibold text-[#10231d]">
-            Legal entity
-          </label>
+        {!entity.entities.workspaceEnabled && entity.options.length > 0 && (
           <Select value={entity.id} onValueChange={entity.setChoice}>
-            <SelectTrigger className="h-9.5 w-64 rounded-[10px] border-black/10 bg-white text-xs">
+            <SelectTrigger className="h-9 w-64 rounded-[8px] border-black/[0.08] bg-white text-[13px]">
               <SelectValue placeholder="Select an entity" />
             </SelectTrigger>
-            <SelectContent className="rounded-xl">
+            <SelectContent className="rounded-[10px]">
               {entity.options.map((e) => (
                 <SelectItem key={e.legalEntityId} value={e.legalEntityId}>
                   {e.legalName}
@@ -68,13 +98,13 @@ function RecurringReviewsPage() {
               ))}
             </SelectContent>
           </Select>
-        </div>
-      )}
+        )}
+      </div>
 
       {entity.entities.isError ? (
         <div
           role="alert"
-          className="rounded-2xl border border-red-200 bg-red-50 p-5 text-xs text-red-700"
+          className="rounded-[14px] border border-red-200 bg-red-50 p-5 text-[13px] text-red-700"
         >
           Could not load legal entities.{" "}
           <button
@@ -86,7 +116,7 @@ function RecurringReviewsPage() {
           </button>
         </div>
       ) : !entity.id ? (
-        <div className="rounded-2xl border border-black/[0.06] bg-white p-8 text-center text-sm text-[#68726d] shadow-sm">
+        <div className="rounded-[16px] border border-black/[0.06] bg-white p-12 text-center text-[13px] text-[#68726d] shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
           Select one finance-enabled legal entity to review recurring invoices.
         </div>
       ) : (
@@ -99,15 +129,63 @@ function RecurringReviewsPage() {
 function ReviewQueue({ legalEntityId }: { legalEntityId: string }) {
   const [status, setStatus] = useState<ReviewStatus>("needs_review");
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(20);
   const [selected, setSelected] = useState("");
-  const query = useRecurringReviews(legalEntityId, status, page);
+  const [sortConfig, setSortConfig] = useState<{
+    key: SortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
+
+  const query = useRecurringReviews(legalEntityId, status, page, perPage);
+
+  const rows = useMemo(() => {
+    const base = query.data?.data || [];
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "invoice") {
+        valA = a.invoiceNumber || a.vendorInvoiceId;
+        valB = b.invoiceNumber || b.vendorInvoiceId;
+      } else if (sortConfig.key === "supplier") {
+        valA = (a.vendorName || "").toLowerCase();
+        valB = (b.vendorName || "").toLowerCase();
+      } else if (sortConfig.key === "amount") {
+        valA = Number(a.amount || 0);
+        valB = Number(b.amount || 0);
+      } else if (sortConfig.key === "period") {
+        valA = a.servicePeriodStart ? new Date(a.servicePeriodStart).getTime() : 0;
+        valB = b.servicePeriodStart ? new Date(b.servicePeriodStart).getTime() : 0;
+      } else if (sortConfig.key === "status") {
+        valA = a.status || "";
+        valB = b.status || "";
+      } else if (sortConfig.key === "updatedAt") {
+        valA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+        valB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [query.data?.data, sortConfig]);
+
+  const handleSort = (key: SortKey) => {
+    setSortConfig((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border border-black/[0.06] bg-white p-5 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
+        {/* Toolbar */}
+        <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-4 shrink-0">
           <div
-            className="inline-flex flex-wrap gap-1.5 rounded-xl bg-[#edeef0] p-1"
+            className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full"
             role="tablist"
             aria-label="Review status"
           >
@@ -124,10 +202,10 @@ function ReviewQueue({ legalEntityId }: { legalEntityId: string }) {
                     setPage(1);
                     setSelected("");
                   }}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  className={`rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-all whitespace-nowrap cursor-pointer ${
                     active
-                      ? "bg-white text-[#10231d] shadow-sm"
-                      : "text-[#68726d] hover:text-[#10231d]"
+                      ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                      : "text-[#68726d] hover:text-[#0b100e]"
                   }`}
                 >
                   {tab.label}
@@ -136,151 +214,133 @@ function ReviewQueue({ legalEntityId }: { legalEntityId: string }) {
             })}
           </div>
 
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
-            className="h-8.5 gap-1.5 rounded-[10px] border-black/10 text-xs font-semibold text-[#087f70]"
+            className="h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9] transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-60 shrink-0"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-[#087f70] ${
+                query.isFetching ? "animate-spin" : ""
+              }`}
+            />
+            <span>Refresh</span>
+          </button>
         </div>
 
-        {query.isPending ? (
-          <div className="flex items-center justify-center gap-2 py-14 text-xs text-[#68726d]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#087f70]" />
-            Loading reviews…
-          </div>
-        ) : query.isError ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700"
-          >
-            Could not load recurring reviews.{" "}
-            <button
-              type="button"
-              onClick={() => void query.refetch()}
-              className="font-semibold underline"
+        {/* Table Body */}
+        <div className="flex-1 overflow-auto">
+          {query.isPending ? (
+            <div className="p-5 space-y-3">
+              {[1, 2, 3, 4, 5].map((row) => (
+                <Skeleton key={row} className="h-12 w-full rounded-[8px]" />
+              ))}
+            </div>
+          ) : query.isError ? (
+            <div
+              role="alert"
+              className="m-5 rounded-[12px] border border-red-200 bg-red-50 p-4 text-[13px] text-red-700"
             >
-              Retry
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto -mx-5 px-5">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-                    <th className="py-3 px-4">Invoice</th>
-                    <th className="py-3 px-4">Supplier</th>
-                    <th className="py-3 px-4">Amount</th>
-                    <th className="py-3 px-4">Service period</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Reason</th>
-                    <th className="py-3 px-4">Updated</th>
-                    <th className="py-3 px-4 text-right">Action</th>
+              Could not load recurring reviews.{" "}
+              <button
+                type="button"
+                onClick={() => void query.refetch()}
+                className="font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          ) : rows.length === 0 ? (
+            <p className="py-20 text-center text-[13px] text-[#68726d]">
+              No invoices in this review status.
+            </p>
+          ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-black/[0.06] text-[11px] font-bold uppercase tracking-wider text-[#84908a]">
+                  <SortableHeader title="Invoice" sortKey="invoice" currentSort={sortConfig} onSort={handleSort} />
+                  <SortableHeader title="Supplier" sortKey="supplier" currentSort={sortConfig} onSort={handleSort} />
+                  <SortableHeader title="Amount" sortKey="amount" currentSort={sortConfig} onSort={handleSort} />
+                  <SortableHeader title="Service period" sortKey="period" currentSort={sortConfig} onSort={handleSort} />
+                  <SortableHeader title="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} />
+                  <th className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap">Reason</th>
+                  <SortableHeader title="Updated" sortKey="updatedAt" currentSort={sortConfig} onSort={handleSort} />
+                  <th className="py-3.5 px-5 bg-white sticky top-0 z-10 text-right whitespace-nowrap">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/[0.04]">
+                {rows.map((row) => (
+                  <tr
+                    key={row.vendorInvoiceId}
+                    className={`transition-colors hover:bg-[#f9faf9] text-[13px] ${
+                      selected === row.vendorInvoiceId ? "bg-[#f0faf8]/50" : ""
+                    }`}
+                  >
+                    <td className="py-3.5 px-5 font-semibold whitespace-nowrap">
+                      <Link
+                        prefetch={false}
+                        className="text-[#087f70] hover:underline"
+                        href={`/bill-pay/${row.vendorInvoiceId}`}
+                      >
+                        {row.invoiceNumber || row.vendorInvoiceId.slice(0, 8)}
+                      </Link>
+                    </td>
+                    <td className="py-3.5 px-5 font-semibold text-[#0b100e]">
+                      {row.vendorName || "—"}
+                    </td>
+                    <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
+                      {row.amount != null
+                        ? formatCurrency(row.amount, row.currency || "NGN")
+                        : "—"}
+                    </td>
+                    <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
+                      {row.servicePeriodStart || row.servicePeriodEnd
+                        ? `${formatDate(row.servicePeriodStart || null)} – ${formatDate(row.servicePeriodEnd || null)}`
+                        : "—"}
+                    </td>
+                    <td className="py-3.5 px-5">
+                      <StatusBadge status={row.status} className="border-transparent" />
+                    </td>
+                    <td className="py-3.5 px-5 font-normal text-[#68726d]">
+                      {row.reasonCodes.map(reasonLabel).join("; ") ||
+                        "Awaiting evaluation"}
+                    </td>
+                    <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
+                      {formatDate(row.updatedAt)}
+                    </td>
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(row.vendorInvoiceId)}
+                        className="h-8 px-3 rounded-[8px] border border-black/[0.08] bg-white hover:bg-[#f9faf9] text-[12px] font-medium text-[#0b100e] transition-colors cursor-pointer"
+                      >
+                        Review evidence
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {query.data.data.map((row) => (
-                    <tr
-                      key={row.vendorInvoiceId}
-                      className={`transition-colors hover:bg-gray-50/70 ${
-                        selected === row.vendorInvoiceId ? "bg-[#f0faf8]/50" : ""
-                      }`}
-                    >
-                      <td className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                        <Link
-                          prefetch={false}
-                          className="text-[#087f70] hover:underline"
-                          href={`/bill-pay/${row.vendorInvoiceId}`}
-                        >
-                          {row.invoiceNumber || row.vendorInvoiceId.slice(0, 8)}
-                        </Link>
-                      </td>
-                      <td className="py-3.5 px-4 font-medium text-[#10231d]">
-                        {row.vendorName || "—"}
-                      </td>
-                      <td className="py-3.5 px-4 font-bold text-[#10231d] whitespace-nowrap">
-                        {row.amount != null
-                          ? formatCurrency(row.amount, row.currency || "NGN")
-                          : "—"}
-                      </td>
-                      <td className="py-3.5 px-4 text-[#52605b] whitespace-nowrap">
-                        {row.servicePeriodStart || row.servicePeriodEnd
-                          ? `${formatDate(row.servicePeriodStart || null)} – ${formatDate(row.servicePeriodEnd || null)}`
-                          : "—"}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <StatusBadge status={row.status} />
-                      </td>
-                      <td className="py-3.5 px-4 text-[#52605b]">
-                        {row.reasonCodes.map(reasonLabel).join("; ") ||
-                          "Awaiting evaluation"}
-                      </td>
-                      <td className="py-3.5 px-4 text-[#68726d] whitespace-nowrap">
-                        {formatDate(row.updatedAt)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setSelected(row.vendorInvoiceId)}
-                          className="h-8 rounded-lg border-black/10 text-xs font-semibold text-[#10231d]"
-                        >
-                          Review evidence
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!query.data.data.length && (
-                <p className="py-12 text-center text-xs text-[#68726d]">
-                  No invoices in this review status.
-                </p>
-              )}
-            </div>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3 text-xs text-[#68726d]">
-              <p>
-                {query.data.meta.totalCount} reviews · Page {page} of{" "}
-                {Math.max(1, query.data.meta.totalPages)}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => {
-                    setPage((p) => p - 1);
-                    setSelected("");
-                  }}
-                  className="h-8 rounded-lg border-black/10 text-xs"
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= query.data.meta.totalPages}
-                  onClick={() => {
-                    setPage((p) => p + 1);
-                    setSelected("");
-                  }}
-                  className="h-8 rounded-lg border-black/10 text-xs"
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          </>
+        {query.data && query.data.meta.totalCount > 0 && (
+          <Pagination
+            total={query.data.meta.totalCount}
+            page={query.data.meta.currentPage ?? page}
+            perPage={perPage}
+            totalPages={query.data.meta.totalPages}
+            onPage={(nextPage) => {
+              setPage(nextPage);
+              setSelected("");
+            }}
+            onPerPage={(nextPerPage) => {
+              setPerPage(nextPerPage);
+              setPage(1);
+              setSelected("");
+            }}
+          />
         )}
       </div>
 

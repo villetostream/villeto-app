@@ -37,7 +37,10 @@ export function StepApproval({ approverIds, requiresApproval, onChange }: Props)
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const usersQ = useGetAllUsersApi({ enabled: true });
+  const usersQ = useGetAllUsersApi({
+    enabled: requiresApproval && (open || approverIds.length > 0),
+    params: { status: "Active" },
+  });
 
   // Filter: Active (invited & accepted) + manager level and above
   const eligibleUsers = (usersQ.data?.data ?? []).filter(

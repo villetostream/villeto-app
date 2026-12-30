@@ -5,6 +5,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/lib/react-query";
 
 import { endLocalSession, SESSION_ENDED_EVENT } from "@/lib/logout";
+import {
+  AUTHORIZATION_CHECK_MS,
+  refreshAuthorization,
+} from "@/features/auth/use-authorization-refresh";
 import { useAuthStore } from "@/stores/auth-stores";
 import { useAxios } from "@/hooks/useAxios";
 
@@ -18,8 +22,14 @@ const QueryProvider = ({ children }: { children: ReactNode }) => {
         endLocalSession(false);
     };
     const checkOnReturn = () => {
-      if (document.visibilityState === "visible" && useAuthStore.getState().isAuthenticated)
-        void api.get("users/me?view=bootstrap", { _skipErrorToast: true }).catch(() => {});
+      const authState = useAuthStore.getState();
+      if (
+        document.visibilityState === "visible" &&
+        authState.isAuthenticated &&
+        authState.isAuthorizationStale(AUTHORIZATION_CHECK_MS)
+      ) {
+        void refreshAuthorization(api).catch(() => {});
+      }
     };
     window.addEventListener(SESSION_ENDED_EVENT, clearCache);
     window.addEventListener("storage", onStorage);

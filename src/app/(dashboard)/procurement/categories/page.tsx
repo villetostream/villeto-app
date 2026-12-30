@@ -190,51 +190,45 @@ function ExpenseCategoriesPage() {
   const totalSubs = rawCategories.reduce((acc, c) => acc + (c.children?.length || 0), 0);
 
   return (
-    <div className="flex flex-col gap-4" style={{ height: "calc(100vh - 7rem)" }}>
-      {/* Description + Stats strip */}
-      <div className="flex items-center justify-between flex-wrap gap-3 shrink-0">
-        <p className="text-sm text-[#68726d]">Manage categories and subcategories for purchase requests.</p>
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card border border-black/[0.06] text-xs font-medium text-[#68726d]">
-            <FolderOpen className="w-3.5 h-3.5 text-[#087f70]" />
-            {rawCategories.length} Categories
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card border border-black/[0.06] text-xs font-medium text-[#68726d]">
-            <Tag className="w-3.5 h-3.5 text-teal-500" />
-            {totalSubs} Subcategories
-          </span>
-        </div>
-      </div>
-
-      {/* ── Split panel (fills remaining height) ── */}
-      <div className="flex-1 bg-card rounded-[1.25rem] border border-black/[0.06] shadow-sm flex flex-col md:flex-row overflow-hidden min-h-0">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      {/* ── Split panel (fills full height) ── */}
+      <div className="flex-1 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col md:flex-row overflow-hidden min-h-0">
 
         {/* ── LEFT: Category list ── */}
-        <div className="w-full md:w-72 h-[45%] md:h-auto shrink-0 border-b md:border-b-0 md:border-r border-black/[0.06] flex flex-col bg-[#f9faf9]">
-          {/* Search + Sort */}
-          <div className="p-4 border-b border-black/[0.06] space-y-2">
+        <div className="w-full md:w-72 h-[45%] md:h-auto shrink-0 border-b md:border-b-0 md:border-r border-black/[0.06] flex flex-col bg-[#f9faf9]/60">
+          {/* Header + Search + Sort */}
+          <div className="p-4 border-b border-black/[0.06] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-bold uppercase tracking-wider text-[#84908a]">
+                Categories
+              </span>
+              <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#e7f6f2] text-[#087f70] text-[10px] font-bold leading-none">
+                {rawCategories.length}
+              </span>
+            </div>
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#68726d]" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
               <input
                 placeholder="Search..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full h-9 pl-8 pr-3 rounded-[12px] border border-black/[0.06] bg-white text-sm placeholder:text-[#68726d] focus:outline-none focus:border-[#087f70] transition-colors"
+                className="w-full h-9 pl-9 pr-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] transition-colors"
               />
             </div>
             {/* Sort control */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setSortOpen(v => !v)}
-                className="w-full h-8 px-3 rounded-[12px] border border-black/[0.06] bg-white text-xs font-medium text-[#68726d] hover:text-[#0b100e] hover:border-border/80 flex items-center gap-2 transition-colors"
+                className="w-full h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] font-medium text-[#68726d] hover:text-[#0b100e] hover:bg-[#f9faf9] flex items-center gap-2 transition-colors cursor-pointer"
               >
-                <ArrowUpDown className="w-3 h-3 shrink-0" />
+                <ArrowUpDown className="w-3.5 h-3.5 shrink-0 text-[#84908a]" />
                 <span className="flex-1 text-left">
                   {sortBy === "az" ? "A → Z" : sortBy === "za" ? "Z → A" : sortBy === "most" ? "Most subcategories" : "Fewest subcategories"}
                 </span>
               </button>
               {sortOpen && (
-                <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-black/[0.06] rounded-[12px] shadow-lg overflow-hidden">
+                <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-black/[0.08] rounded-[10px] shadow-lg overflow-hidden">
                   {([
                     { key: "az", label: "A → Z" },
                     { key: "za", label: "Z → A" },
@@ -243,11 +237,12 @@ function ExpenseCategoriesPage() {
                   ] as { key: typeof sortBy; label: string }[]).map(opt => (
                     <button
                       key={opt.key}
+                      type="button"
                       onClick={() => { setSortBy(opt.key); setSortOpen(false); }}
-                      className="w-full text-left px-4 py-2.5 text-xs font-medium flex items-center justify-between hover:bg-[#f9faf9] transition-colors"
+                      className="w-full text-left px-3.5 py-2 text-[12px] font-medium flex items-center justify-between hover:bg-[#f9faf9] transition-colors cursor-pointer"
                     >
-                      <span className={sortBy === opt.key ? "text-[#087f70]" : "text-[#0b100e]"}>{opt.label}</span>
-                      {sortBy === opt.key && <Check className="w-3 h-3 text-[#087f70]" />}
+                      <span className={sortBy === opt.key ? "text-[#087f70] font-semibold" : "text-[#0b100e]"}>{opt.label}</span>
+                      {sortBy === opt.key && <Check className="w-3.5 h-3.5 text-[#087f70]" />}
                     </button>
                   ))}
                 </div>
@@ -263,7 +258,7 @@ function ExpenseCategoriesPage() {
               </div>
             ) : filteredCategories.length === 0 ? (
               <div className="text-center py-10 px-4">
-                <p className="text-sm text-[#68726d]">{search ? "No matches found." : "No categories yet."}</p>
+                <p className="text-[13px] text-[#68726d]">{search ? "No matches found." : "No categories yet."}</p>
               </div>
             ) : (
               filteredCategories.map((cat) => {
@@ -272,24 +267,26 @@ function ExpenseCategoriesPage() {
                 return (
                   <button
                     key={cat.categoryId}
+                    type="button"
                     onClick={() => setSelectedId(cat.categoryId)}
-                    className={`w-full text-left px-4 py-3 flex items-center gap-3 transition-all group relative ${
+                    className={`w-full text-left px-4 py-3 flex items-center gap-3 transition-all group relative cursor-pointer ${
                       isActive
-                        ? "bg-primary/[0.07] border-r-[3px] border-[#087f70]"
-                        : "hover:bg-[#f9faf9] border-r-[3px] border-transparent"
+                        ? "bg-[#e7f6f2]/60 border-r-[3px] border-[#087f70]"
+                        : "hover:bg-[#f5f7f6]/70 border-r-[3px] border-transparent"
                     }`}
                   >
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-sm font-bold ${isActive ? "bg-[#087f70] text-white" : "bg-[#f5f7f6] text-[#68726d]"}`}>
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[12px] font-bold ${isActive ? "bg-[#087f70] text-white" : "bg-[#f5f7f6] text-[#68726d]"}`}>
                       {cat.name.charAt(0).toUpperCase()}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-medium truncate ${isActive ? "text-[#087f70]" : "text-[#0b100e]"}`}>{cat.name}</p>
-                      <p className="text-xs text-[#68726d]">{subCount} subcategor{subCount === 1 ? "y" : "ies"}</p>
+                      <p className={`text-[13px] font-semibold truncate ${isActive ? "text-[#087f70]" : "text-[#0b100e]"}`}>{cat.name}</p>
+                      <p className="text-[12px] text-[#84908a]">{subCount} subcategor{subCount === 1 ? "y" : "ies"}</p>
                     </div>
                     {/* Delete parent — shows on hover */}
                     <button
+                      type="button"
                       onClick={(e) => { e.stopPropagation(); setCategoryToDelete({ id: cat.categoryId, name: cat.name }); }}
-                      className="opacity-0 group-hover:opacity-100 w-6 h-6 flex items-center justify-center rounded-md text-[#68726d] hover:text-destructive hover:bg-destructive/10 transition-all shrink-0"
+                      className="opacity-0 group-hover:opacity-100 w-6 h-6 flex items-center justify-center rounded-md text-[#68726d] hover:text-[#d33d44] hover:bg-[#fdf2f2] transition-all shrink-0 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -302,8 +299,9 @@ function ExpenseCategoriesPage() {
           {/* Add category */}
           <div className="p-3 border-t border-black/[0.06]">
             <button
+              type="button"
               onClick={() => { setParentForAdd(null); setIsAddOpen(true); }}
-              className="w-full h-9 rounded-[12px] border border-dashed border-black/[0.06] text-sm font-medium text-[#68726d] hover:text-[#087f70] hover:border-[#087f70]/60 hover:bg-[#f0faf8] flex items-center justify-center gap-2 transition-all"
+              className="w-full h-9 rounded-[8px] border border-dashed border-black/[0.12] text-[13px] font-medium text-[#68726d] hover:text-[#087f70] hover:border-[#087f70]/60 hover:bg-[#f0faf8] flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Add Category
             </button>
@@ -314,31 +312,34 @@ function ExpenseCategoriesPage() {
         <div className="flex-1 flex flex-col min-w-0">
           {!selectedCategory ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center px-8 py-12">
-              <div className="w-16 h-16 rounded-[14px] bg-[#f9faf9] flex items-center justify-center mb-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#f5f7f6] flex items-center justify-center mb-4">
                 <FolderOpen className="w-7 h-7 text-[#84908a]" strokeWidth={1.5} />
               </div>
-              <p className="text-sm font-medium text-[#68726d]">Select a category to view its subcategories</p>
+              <p className="text-[14px] font-semibold text-[#0b100e]">Select a category</p>
+              <p className="text-[13px] text-[#68726d] mt-1">Choose a category on the left to view its subcategories.</p>
             </div>
           ) : (
             <>
               {/* Right panel header */}
-              <div className="px-6 py-4 border-b border-black/[0.06] flex items-center justify-between gap-4 shrink-0">
+              <div className="p-4 sm:p-5 border-b border-black/[0.06] flex items-center justify-between gap-4 shrink-0">
                 <div>
-                  <h2 className="text-base font-semibold text-[#0b100e]">{selectedCategory.name}</h2>
-                  <p className="text-xs text-[#68726d] mt-0.5">
+                  <h2 className="text-[15px] font-semibold text-[#0b100e]">{selectedCategory.name}</h2>
+                  <p className="text-[12px] text-[#84908a] mt-0.5">
                     {(selectedCategory.children || []).length} subcategor{(selectedCategory.children || []).length === 1 ? "y" : "ies"}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <button
+                    type="button"
                     onClick={() => refetch()}
-                    className="h-8 w-8 rounded-lg border border-black/[0.06] bg-white flex items-center justify-center text-[#68726d] hover:bg-[#f9faf9] transition-colors"
+                    className="h-9 w-9 rounded-[8px] border border-black/[0.08] bg-white flex items-center justify-center text-[#68726d] hover:text-[#0b100e] hover:bg-[#f9faf9] transition-colors cursor-pointer"
                   >
                     <RefreshCcw className="w-3.5 h-3.5" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => { setParentForAdd({ id: selectedCategory.categoryId, name: selectedCategory.name }); setIsAddOpen(true); }}
-                    className="h-8 px-4 rounded-lg bg-[#087f70] text-white text-xs font-semibold hover:opacity-90 transition-opacity flex items-center gap-1.5"
+                    className="h-9 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076c5f] transition-colors flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add Subcategory
                   </button>
@@ -348,32 +349,34 @@ function ExpenseCategoriesPage() {
               {/* Subcategory list */}
               <div className="flex-1 overflow-y-auto">
                 {(selectedCategory.children || []).length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-center px-6">
-                    <div className="w-12 h-12 rounded-[12px] bg-[#f9faf9] flex items-center justify-center mb-3">
-                      <Tag className="w-5 h-5 text-[#84908a]" strokeWidth={1.5} />
+                  <div className="flex flex-col items-center justify-center py-20 text-center px-6">
+                    <div className="w-14 h-14 rounded-2xl bg-[#f5f7f6] flex items-center justify-center mb-4">
+                      <Tag className="w-6 h-6 text-[#84908a]" strokeWidth={1.5} />
                     </div>
-                    <p className="text-sm font-medium text-[#0b100e] mb-1">No subcategories</p>
-                    <p className="text-xs text-[#68726d] mb-5">Add subcategories to help teams classify purchase items more precisely.</p>
+                    <p className="text-[15px] font-semibold text-[#0b100e] mb-1">No subcategories</p>
+                    <p className="text-[13px] text-[#68726d] mb-5 max-w-xs">Add subcategories to help teams classify purchase items more precisely.</p>
                     <button
+                      type="button"
                       onClick={() => { setParentForAdd({ id: selectedCategory.categoryId, name: selectedCategory.name }); setIsAddOpen(true); }}
-                      className="h-9 px-5 rounded-[12px] bg-[#087f70] text-white text-sm font-semibold hover:opacity-90 transition-opacity flex items-center gap-2"
+                      className="h-9 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076c5f] transition-colors flex items-center gap-2 cursor-pointer"
                     >
                       <Plus className="w-4 h-4" /> Add Subcategory
                     </button>
                   </div>
                 ) : (
-                  <div className="divide-y divide-border">
+                  <div className="divide-y divide-black/[0.04]">
                     {(selectedCategory.children || []).map((sub, i) => (
-                      <div key={sub.categoryId || i} className="flex items-center justify-between px-6 py-3.5 group hover:bg-[#f9faf9] transition-colors">
+                      <div key={sub.categoryId || i} className="flex items-center justify-between px-5 py-3.5 group hover:bg-[#f9faf9] transition-colors">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-7 h-7 rounded-lg bg-[#f9faf9] flex items-center justify-center shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-[#f5f7f6] flex items-center justify-center shrink-0">
                             <Tag className="w-3.5 h-3.5 text-[#68726d]" />
                           </div>
-                          <span className="text-sm font-medium text-[#0b100e] truncate">{sub.name}</span>
+                          <span className="text-[13px] font-semibold text-[#0b100e] truncate">{sub.name}</span>
                         </div>
                         <button
+                          type="button"
                           onClick={() => setCategoryToDelete({ id: sub.categoryId, name: sub.name })}
-                          className="h-7 w-7 rounded-lg flex items-center justify-center text-[#68726d] opacity-0 group-hover:opacity-100 hover:text-destructive hover:bg-destructive/10 transition-all shrink-0 ml-4"
+                          className="h-7 w-7 rounded-[6px] flex items-center justify-center text-[#68726d] opacity-0 group-hover:opacity-100 hover:text-[#d33d44] hover:bg-[#fdf2f2] transition-all shrink-0 ml-4 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

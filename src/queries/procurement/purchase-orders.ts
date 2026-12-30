@@ -1,5 +1,6 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import {
+  keepPreviousData,
   useQuery,
   useMutation,
   useQueryClient,
@@ -122,6 +123,7 @@ export const usePurchaseOrders = <TData = PaginatedPurchaseOrdersResponse>(
       return response.data;
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...queryOptions,
   });
 };
@@ -173,6 +175,7 @@ export const useConfirmationOrders = <TData = PaginatedPurchaseOrdersResponse>(
       return response.data;
     },
     staleTime: STALE_TIMES.LIVE,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };

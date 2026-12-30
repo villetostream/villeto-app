@@ -10,6 +10,7 @@ import { useDataTable } from "@/components/datatable/useDataTable";
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
 
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useGetBillPayInvoices, BillPayInvoice } from "@/queries/bill-pay";
 import { format } from "date-fns";
 
@@ -23,6 +24,7 @@ export function RegisteredVendorsTable() {
 
   const tableprops = useDataTable({
     initialPage: 1,
+    initialPageSize: 20,
     totalItems: 0,
     manualSorting: false,
     manualFiltering: true,
@@ -30,13 +32,19 @@ export function RegisteredVendorsTable() {
   });
 
   const [filters, setFilters] = useState<Record<string, any>>({});
+  const debouncedSearch = useDebouncedValue(tableprops.globalSearch.trim(), 300);
+  const searchReady = debouncedSearch === tableprops.globalSearch.trim();
+
+  useEffect(() => {
+    tableprops.setPage(1);
+  }, [legalEntityId, tableprops.setPage]);
 
   const { data: invoicesResponse, isLoading, refetch, isFetching } = useGetBillPayInvoices(
     {
       legalEntityId,
       page: tableprops.page,
       limit: tableprops.pageSize,
-      search: tableprops.globalSearch,
+      search: debouncedSearch || undefined,
       source: "vendor_portal",
       workflowStage: filters["filters[workflowStage]"] as string,
       invoiceDateFrom: filters["dateRanges[invoiceDate][startDate]"] as string,
@@ -44,16 +52,17 @@ export function RegisteredVendorsTable() {
       dueDateFrom: filters["dateRanges[dueDate][startDate]"] as string,
       dueDateTo: filters["dateRanges[dueDate][endDate]"] as string,
     },
+    { enabled: Boolean(legalEntityId) && searchReady },
   );
 
   const invoices = invoicesResponse?.data?.data || [];
   const meta = invoicesResponse?.data?.meta;
 
   useEffect(() => {
-    if (meta?.totalCount !== undefined) {
-      tableprops.setTotalItems(meta.totalCount);
+    if (meta) {
+      tableprops.setBackendMeta(meta);
     }
-  }, [meta?.totalCount, tableprops.setTotalItems]);
+  }, [meta, tableprops.setBackendMeta]);
 
   const columns = useMemo(
     () => [

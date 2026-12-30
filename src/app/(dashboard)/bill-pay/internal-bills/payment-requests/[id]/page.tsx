@@ -52,18 +52,23 @@ function InternalBillPaymentRequestPage() {
   const [bankCsv, setBankCsv] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
   const recordKey = useRef(`internal-record-${id}-${crypto.randomUUID()}`);
-  const bankQuery = useGetBankTransactions(entityId, bankPage);
+  const payment =
+    request?.payments?.find((item) => item.status === "externally_recorded") ||
+    request?.payments?.find((item) => item.status === "completed") ||
+    request?.payments?.find((item) => item.status === "reversed");
+  const canReconcileBank = Boolean(
+    payment?.status === "externally_recorded" &&
+      policies.canManageReconciliation,
+  );
+  const bankQuery = useGetBankTransactions(entityId, bankPage, 20, {
+    enabled: canReconcileBank,
+  });
   const submit = useSubmitPaymentRequest();
   const authorize = useAuthorizePaymentRequest();
   const record = useRecordExternalPayment();
   const importBank = useImportBankTransactions();
   const reconcile = useReconcilePayment();
   const reverse = useReversePaymentReconciliation();
-
-  const payment =
-    request?.payments?.find((item) => item.status === "externally_recorded") ||
-    request?.payments?.find((item) => item.status === "completed") ||
-    request?.payments?.find((item) => item.status === "reversed");
   const billId = request?.allocations?.[0]?.financialObligation.sourceId;
   const matchingBank = (bankQuery.data?.data || []).filter(
     (item) =>

@@ -1,5 +1,10 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
 import { invalidateInvoiceLists } from "@/features/bill-pay/shared/query-utils";
@@ -7,8 +12,14 @@ import type { Payment, PaginatedResult } from "@/features/bill-pay/shared/types"
 
 // Payments
 
-export function useGetPayments(legalEntityId: string, page = 1, limit = 20) {
+export function useGetPayments(
+  legalEntityId: string,
+  page = 1,
+  limit = 20,
+  options?: { enabled?: boolean },
+) {
   const axios = useAxios();
+  const safeLimit = Math.min(100, Math.max(1, limit));
   return useQuery({
     queryKey: workspaceQueryKey([
       "bill-pay",
@@ -16,12 +27,12 @@ export function useGetPayments(legalEntityId: string, page = 1, limit = 20) {
       "paginated",
       legalEntityId,
       page,
-      limit,
+      safeLimit,
     ]),
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
         page: String(page),
-        limit: String(limit),
+        limit: String(safeLimit),
       });
       if (legalEntityId !== "all") params.set("legalEntityId", legalEntityId);
       const res = await axios.get(`/bill-pay/payments?${params.toString()}`, {
@@ -30,7 +41,8 @@ export function useGetPayments(legalEntityId: string, page = 1, limit = 20) {
       return res.data.data as PaginatedResult<Payment>;
     },
     staleTime: STALE_TIMES.LIVE,
-    enabled: !!legalEntityId,
+    placeholderData: keepPreviousData,
+    enabled: !!legalEntityId && (options?.enabled ?? true),
   });
 }
 

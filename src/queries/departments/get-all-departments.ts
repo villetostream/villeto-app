@@ -1,5 +1,6 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import {
+  keepPreviousData,
   UseQueryOptions,
   UseQueryResult,
   useQuery,
@@ -94,19 +95,38 @@ export interface Department {
   members?: any[];
 }
 
+export interface GetDepartmentsParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  isActive?: boolean;
+}
+
 export const useGetAllDepartmentsApi = (
-  options?: Omit<UseQueryOptions<Response, Error>, "queryKey" | "queryFn">,
+  options?: Omit<UseQueryOptions<Response, Error>, "queryKey" | "queryFn"> & {
+    params?: GetDepartmentsParams;
+  },
 ): UseQueryResult<Response, Error> => {
   const axiosInstance = useAxios();
+  const { params, ...queryOptions } = options ?? {};
 
   return useQuery<Response, Error>({
-    queryKey: workspaceQueryKey(QUERY_KEYS.people.departments),
-    queryFn: async () => {
+    queryKey: workspaceQueryKey(
+      params
+        ? [...QUERY_KEYS.people.departments, params]
+        : QUERY_KEYS.people.departments,
+    ),
+    queryFn: async ({ signal }) => {
       const apiUrl = `${API_KEYS.DEPARTMENT.DEPARTMENTS}`;
-      const response = await axiosInstance.get(apiUrl);
+      const response = await axiosInstance.get(apiUrl, {
+        params,
+        signal,
+      });
       return response.data;
     },
     staleTime: STALE_TIMES.SLOW,
-    ...options,
+    placeholderData: keepPreviousData,
+    ...queryOptions,
   });
 };

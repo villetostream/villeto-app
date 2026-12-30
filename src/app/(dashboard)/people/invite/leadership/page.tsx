@@ -29,6 +29,7 @@ import { useRouter } from "next/navigation";
 import { useGetVilletoRolesApi } from "@/queries/role/get-all-roles";
 import { EditInvitedUserModal } from "@/components/dashboard/people/modals/EditInvitedUserModal";
 import { useGetAllUsersApi } from "@/queries/users/get-all-users";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { AppUser } from "@/queries/departments/get-all-departments";
 import { useAxios } from "@/hooks/useAxios";
 import { API_KEYS } from "@/lib/constants/apis";
@@ -67,10 +68,21 @@ function InviteLeadershipPage() {
   const router = useRouter();
   const axios = useAxios();
   const rolesApi = useGetVilletoRolesApi();
-  const directoryApi = useGetAllUsersApi({
-    params: { status: "all", invited: false },
-  });
   const [isUserAlreadyInvited, setIsUserAlreadyInvited] = useState(false);
+
+  // --- Email autocomplete state ---
+  const [emailQuery, setEmailQuery] = useState("");
+  const debouncedEmail = useDebouncedValue(emailQuery.trim(), 250);
+  const directoryApi = useGetAllUsersApi({
+    enabled: debouncedEmail.length >= 2,
+    params: {
+      status: "all",
+      invited: false,
+      view: "lookup",
+      search: debouncedEmail || undefined,
+      limit: 20,
+    },
+  });
 
   // Memoize to keep array reference stable and avoid infinite useEffect loops
   const directoryUsers: AppUser[] = useMemo(
@@ -78,8 +90,6 @@ function InviteLeadershipPage() {
     [directoryApi?.data?.data],
   );
 
-  // --- Email autocomplete state ---
-  const [emailQuery, setEmailQuery] = useState("");
   const [selectedDirUser, setSelectedDirUser] = useState<AppUser | null>(null);
   const [isEmailNotFound, setIsEmailNotFound] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);

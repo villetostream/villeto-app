@@ -153,7 +153,10 @@ export function ProcurementPolicyDetailsModal({
   // Use the fetched data preferentially; fall back to initialData while loading.
   const policy = programData?.data ? mapSpendProgramFromBackend(programData.data) : initialData;
 
-  const { formatExceptionSummary } = useExceptionFormatter();
+  const { formatExceptionSummary } = useExceptionFormatter({
+    enabled: Boolean(policyId),
+    groups: policy?.groups,
+  });
   const currentUserId = currentUser?.userId || (currentUser as any)?.id || (currentUser as any)?._id || "";
   const userFullName = `${currentUser?.firstName || ''} ${currentUser?.lastName || ''}`.trim().toLowerCase();
   const userEmail = (currentUser?.email || '').trim().toLowerCase();

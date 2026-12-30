@@ -16,6 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OwnershipScopeBadge } from "@/components/accounting/OwnershipScopeBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -71,6 +72,7 @@ export function ChartOfAccountsScreen() {
   const [newType, setNewType] = useState<AccountType>("EXPENSE");
   const [newOrigin, setNewOrigin] =
     useState<PostingOriginClass>("OPERATIONAL");
+  const [newParentAccountId, setNewParentAccountId] = useState<string>("NONE");
   const [newExternalId, setNewExternalId] = useState("");
   const [newPostingAllowed, setNewPostingAllowed] = useState(true);
   const [newReqDept, setNewReqDept] = useState(false);
@@ -203,6 +205,8 @@ export function ChartOfAccountsScreen() {
       normalBalance:
         newType === "ASSET" || newType === "EXPENSE" ? "DEBIT" : "CREDIT",
       postingOriginClass: newPostingAllowed ? newOrigin : "SUMMARY_HEADER",
+      parentAccountId:
+        newParentAccountId !== "NONE" ? newParentAccountId : undefined,
       externalAccountId: newExternalId.trim() || undefined,
       isActive: true,
       isPostingAllowed: newPostingAllowed,
@@ -220,6 +224,7 @@ export function ChartOfAccountsScreen() {
     setShowCreateModal(false);
     setNewCode("");
     setNewName("");
+    setNewParentAccountId("NONE");
     setNewExternalId("");
     store.setHasUnsavedDraft(false);
   }
@@ -351,12 +356,23 @@ export function ChartOfAccountsScreen() {
       <div className="rounded-2xl border border-black/[0.07] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#10231d]">
-              Chart of Accounts
-            </h2>
-            <p className="mt-0.5 text-xs text-[#68726d]">
-              Entity-specific GL accounts. Control and header accounts are
-              protected from accidental expense mapping.
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[#10231d]">
+                Master Chart of Accounts
+              </h2>
+              <OwnershipScopeBadge
+                scope="organization"
+                label="Organization · Codes, names & hierarchy"
+              />
+              <OwnershipScopeBadge
+                scope="legal_entity"
+                label="Legal entity · Availability"
+              />
+            </div>
+            <p className="mt-1 text-xs text-[#68726d]">
+              Standard codes, names, classifications, and hierarchy are shared
+              across the Organization. Account availability, external ERP IDs,
+              and posting controls are managed independently per Legal Entity.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -473,12 +489,12 @@ export function ChartOfAccountsScreen() {
           <table className="w-full text-left text-xs">
             <thead className="bg-[#f7faf9] text-[11px] font-semibold text-[#586660]">
               <tr>
-                <th className="px-4 py-3">Account</th>
-                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Master Account</th>
+                <th className="px-4 py-3">Classification</th>
                 {requiresExternalErpIds && (
                   <th className="px-4 py-3">External ERP Ref</th>
                 )}
-                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Entity Availability</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
@@ -487,6 +503,9 @@ export function ChartOfAccountsScreen() {
                 const entityMeta = DEMO_LEGAL_ENTITIES.find(
                   (e) => e.id === acc.legalEntityId
                 );
+                const parentAcc = acc.parentAccountId
+                  ? store.accounts.find((p) => p.id === acc.parentAccountId)
+                  : undefined;
                 return (
                   <tr
                     key={acc.id}
@@ -512,6 +531,11 @@ export function ChartOfAccountsScreen() {
                           </span>
                         )}
                       </div>
+                      {parentAcc && (
+                        <p className="text-[10px] text-[#68726d]">
+                          Parent: {parentAcc.code} · {parentAcc.name}
+                        </p>
+                      )}
                       {isAllMode && (
                         <p className="text-[10px] text-[#68726d]">
                           {entityMeta?.legalName} ({entityMeta?.functionalCurrency})
@@ -539,14 +563,14 @@ export function ChartOfAccountsScreen() {
                             : "bg-slate-100 text-slate-500"
                         }`}
                       >
-                        {acc.isActive ? "Active" : "Inactive"}
+                        {acc.isActive ? "Available" : "Unavailable"}
                       </span>
                     </td>
                     <td
                       className="px-4 py-3 text-right"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {acc.isActive && (
+                      {acc.isActive ? (
                         <Button
                           variant="outline"
                           size="sm"
@@ -558,7 +582,25 @@ export function ChartOfAccountsScreen() {
                           className="h-7 px-2.5 text-[11px] text-red-700 hover:bg-red-50 disabled:bg-transparent disabled:opacity-40"
                         >
                           <Ban className="size-3" />
-                          Deactivate
+                          Disable
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={!canEdit}
+                          onClick={() => {
+                            const res = store.enableAccountForEntity(acc.id);
+                            if (!res.ok) toast.error(res.error);
+                            else
+                              toast.success(
+                                `Enabled ${acc.code} — ${acc.name} for this legal entity`
+                              );
+                          }}
+                          className="h-7 border-[#c8ece4] bg-[#f0faf8] px-2.5 text-[11px] font-semibold text-[#087f70] hover:bg-[#e3f5f1] disabled:bg-transparent disabled:opacity-40"
+                        >
+                          <CheckCircle2 className="size-3" />
+                          Enable for entity
                         </Button>
                       )}
                     </td>
@@ -581,9 +623,11 @@ export function ChartOfAccountsScreen() {
       >
         <DialogContent className="rounded-2xl sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Add GL Account</DialogTitle>
+            <DialogTitle>Add Master COA Account</DialogTitle>
             <DialogDescription>
-              Create a new account for the currently selected legal entity.
+              Adds a standard account code, name, and classification to the
+              Organization Master Chart of Accounts and enables availability for
+              this legal entity.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3.5 py-2 sm:grid-cols-2">
@@ -622,6 +666,27 @@ export function ChartOfAccountsScreen() {
                 placeholder="e.g. Marketing & Brand Events"
                 className="h-9 w-full text-xs"
               />
+            </div>
+            <div className="min-w-0 space-y-1.5 sm:col-span-2">
+              <Label className="text-xs">Parent Account (Hierarchy · Optional)</Label>
+              <Select
+                value={newParentAccountId}
+                onValueChange={setNewParentAccountId}
+              >
+                <SelectTrigger className="h-9 w-full text-xs">
+                  <SelectValue placeholder="Top-level account" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">Top-level account (No parent)</SelectItem>
+                  {entityAccounts
+                    .filter((a) => a.accountType === newType)
+                    .map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.code} — {a.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="min-w-0 space-y-1.5">
               <Label className="text-xs">Account Usage</Label>

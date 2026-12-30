@@ -1,3 +1,3 @@
-import PageLoading from '@/components/ui/page-loading';  
-  
-export default PageLoading; 
+import { PersonalSettingsSkeleton } from "@/components/ui/skeletons";
+
+export default PersonalSettingsSkeleton;

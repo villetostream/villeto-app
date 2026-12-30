@@ -3,6 +3,7 @@ import {
   useEntityWorkspaceStore,
 } from "@/features/entity-workspace/store";
 import {
+  keepPreviousData,
   useQuery,
   useMutation,
   useQueryClient,
@@ -215,6 +216,7 @@ export const useGetPurchaseRequests = <TData = ApiResponse<PurchaseRequest[]>>(
       return res.data;
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };

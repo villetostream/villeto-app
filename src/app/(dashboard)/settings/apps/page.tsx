@@ -121,28 +121,26 @@ export default function Apps() {
     );
 
     return (
-        <div className="min-h-screen bg-dashboard-bg">
-            <div className="p-6 space-y-6">
-                {/* Header */}
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h1 className="text-3xl font-bold text-dashboard-text-primary">Apps & Integrations</h1>
-                        <p className="text-dashboard-text-secondary mt-1">
-                            Connect ExpenseFlow with your favorite business tools and services
-                        </p>
-                    </div>
-                    <Button variant="outline">
-                        <ExternalLink className="w-4 h-4 mr-2" />
-                        Browse App Store
-                    </Button>
-                </div>
-
+        <div className="space-y-6 pb-12">
+            <div>
                 <Tabs defaultValue="connected" className="space-y-6">
-                    <TabsList className="grid w-full grid-cols-3">
-                        <TabsTrigger value="connected">Connected Apps ({connectedApps.length})</TabsTrigger>
-                        <TabsTrigger value="available">Available Apps</TabsTrigger>
-                        <TabsTrigger value="custom">Custom Integrations</TabsTrigger>
-                    </TabsList>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <TabsList className="inline-flex h-auto rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] overflow-x-auto max-w-full">
+                            <TabsTrigger value="connected" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Connected Apps ({connectedApps.length})
+                            </TabsTrigger>
+                            <TabsTrigger value="available" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Available Apps
+                            </TabsTrigger>
+                            <TabsTrigger value="custom" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                                Custom Integrations
+                            </TabsTrigger>
+                        </TabsList>
+                        <Button variant="outline" className="h-9 rounded-[8px] border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9]">
+                            <ExternalLink className="w-3.5 h-3.5 mr-2 text-[#68726d]" />
+                            Browse App Store
+                        </Button>
+                    </div>
 
                     {/* Connected Apps Tab */}
                     <TabsContent value="connected" className="space-y-6">

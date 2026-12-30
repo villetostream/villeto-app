@@ -1,5 +1,10 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useListStatistics, useListCount } from "@/queries/list-summary";
 import { useAxios } from "@/hooks/useAxios";
 
@@ -142,6 +147,7 @@ export function useAccountingData(
           page: options.journalPage ?? 1,
           limit: 20,
         }),
+      placeholderData: keepPreviousData,
       enabled: enabled && options.activeTab === "journals",
     }),
     journalCount: useListCount(
@@ -168,6 +174,7 @@ export function useAccountingData(
           page: options.obligationPage ?? 1,
           limit: 20,
         }),
+      placeholderData: keepPreviousData,
       enabled: enabled && options.activeTab === "obligations",
     }),
     trialBalance: useQuery({
@@ -177,7 +184,7 @@ export function useAccountingData(
         legalEntityId,
       ]),
       queryFn: () => get<TrialBalanceResponse>("accounting/trial-balance"),
-      enabled,
+      enabled: enabled && options.activeTab === "trial",
     }),
   };
 }

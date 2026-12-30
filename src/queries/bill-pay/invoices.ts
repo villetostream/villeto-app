@@ -1,10 +1,15 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
-import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { STALE_TIMES } from "@/lib/constants/stale-times";
 import type { PaginatedResult } from "@/features/bill-pay/shared/types";
 
 export interface ExternalPayeeBillSummary {
+  vendorId?: string | null;
   externalPayeeId: string;
   name: string;
   status: string;
@@ -91,6 +96,7 @@ export function useGetBillPayInvoices(
       return res.data as { data: PaginatedResult<BillPayInvoice> };
     },
     staleTime: STALE_TIMES.LIVE,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
     refetchInterval: false,
     ...options,

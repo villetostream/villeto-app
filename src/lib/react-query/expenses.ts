@@ -5,6 +5,7 @@ import { logger } from "@/lib/logger";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { PersonalExpenseStatus } from "@/components/expenses/table/personalColumns";
 import {
+  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -226,7 +227,7 @@ export interface CompanyExpensesResponse {
 // Query for fetching personal expenses (scope=own)
 export const usePersonalExpenses = (
   page: number = 1,
-  limit: number = 10,
+  limit: number = 20,
   status?: string | null,
   sortBy?: string,
   sortOrder?: "asc" | "desc",
@@ -239,12 +240,13 @@ export const usePersonalExpenses = (
   const axios = useAxios();
   const authReady = useAuthStore((state) => !state.isLoading);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const safeLimit = Math.min(100, Math.max(1, limit));
 
   return useQuery({
     queryKey: workspaceQueryKey([
       ...QUERY_KEYS.expenses.reports("own"),
       page,
-      limit,
+      safeLimit,
       status,
       sortBy,
       sortOrder,
@@ -255,7 +257,7 @@ export const usePersonalExpenses = (
       params.append("scope", "own");
       if (status) params.append("status", status);
       params.append("page", page.toString());
-      params.append("limit", limit.toString());
+      params.append("limit", safeLimit.toString());
       if (sortBy) params.append("sortBy", sortBy);
       if (sortOrder) params.append("sortOrder", sortOrder);
 
@@ -269,6 +271,7 @@ export const usePersonalExpenses = (
       } as PersonalExpensesResponse;
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -276,7 +279,7 @@ export const usePersonalExpenses = (
 // Query for fetching draft expenses
 export const useDraftExpenses = (
   page: number = 1,
-  limit: number = 10,
+  limit: number = 20,
   sortBy?: string,
   sortOrder?: "asc" | "desc",
   options?: Omit<
@@ -287,13 +290,14 @@ export const useDraftExpenses = (
   const axios = useAxios();
   const authReady = useAuthStore((state) => !state.isLoading);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const safeLimit = Math.min(100, Math.max(1, limit));
 
   return useQuery({
     queryKey: workspaceQueryKey([
       ...QUERY_KEYS.expenses.drafts,
       "summary",
       page,
-      limit,
+      safeLimit,
       sortBy,
       sortOrder,
     ]),
@@ -303,7 +307,7 @@ export const useDraftExpenses = (
       const params = new URLSearchParams();
       params.set("view", "summary");
       params.append("page", page.toString());
-      params.append("limit", limit.toString());
+      params.append("limit", safeLimit.toString());
       if (sortBy) params.append("sortBy", sortBy);
       if (sortOrder) params.append("sortOrder", sortOrder);
 
@@ -346,6 +350,7 @@ export const useDraftExpenses = (
       } as PersonalExpensesResponse;
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -357,7 +362,7 @@ export const useDraftExpenses = (
 // previously only destructured `data` and `isLoading`.
 export const useCompanyExpenses = (
   page: number = 1,
-  limit: number = 10,
+  limit: number = 20,
   scope: "team" | "company" | "department" = "company",
   sortBy?: string,
   sortOrder?: "asc" | "desc",
@@ -366,16 +371,19 @@ export const useCompanyExpenses = (
     UseQueryOptions<CompanyExpensesResponse, Error>,
     "queryKey" | "queryFn"
   >,
+  status?: string | null,
 ) => {
   const axios = useAxios();
   const authReady = useAuthStore((state) => !state.isLoading);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const safeLimit = Math.min(100, Math.max(1, limit));
 
   return useQuery({
     queryKey: workspaceQueryKey([
       ...QUERY_KEYS.expenses.reports(scope),
       page,
-      limit,
+      safeLimit,
+      status,
       sortBy,
       sortOrder,
     ]),
@@ -383,8 +391,9 @@ export const useCompanyExpenses = (
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams();
       params.append("scope", scope);
+      if (status) params.append("status", status);
       params.append("page", page.toString());
-      params.append("limit", limit.toString());
+      params.append("limit", safeLimit.toString());
       if (sortBy) params.append("sortBy", sortBy);
       if (sortOrder) params.append("sortOrder", sortOrder);
 
@@ -398,6 +407,7 @@ export const useCompanyExpenses = (
       } as CompanyExpensesResponse;
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };

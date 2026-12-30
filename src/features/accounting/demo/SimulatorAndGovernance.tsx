@@ -18,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OwnershipScopeBadge } from "@/components/accounting/OwnershipScopeBadge";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
@@ -297,9 +298,15 @@ export function DryRunSimulatorScreen() {
       <div className="rounded-2xl border border-black/[0.07] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#10231d]">
-              Booking Preview
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[#10231d]">
+                Booking Preview
+              </h2>
+              <OwnershipScopeBadge
+                scope="legal_entity"
+                label="Legal entity · Journals, balances & trial balance"
+              />
+            </div>
             <p className="mt-0.5 text-xs text-[#68726d]">
               Before real transactions go live, enter a sample expense, bill, or
               payout below to see the exact Debit and Credit entry your setup

@@ -1,3 +1,5 @@
-import PageLoading from '@/components/ui/page-loading';  
-  
-export default PageLoading; 
+import { SettingsCardsSkeleton } from "@/components/ui/skeletons";
+
+export default function Loading() {
+  return <SettingsCardsSkeleton topTabs={0} cards={6} />;
+}

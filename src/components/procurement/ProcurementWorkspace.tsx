@@ -91,28 +91,34 @@ export function ProcurementMetric({
   isLoading?: boolean;
 }) {
   const tones = {
-    teal: "bg-[#e8f8f5] text-[#087f70]",
-    amber: "bg-[#fff6df] text-[#a46709]",
-    blue: "bg-[#edf4ff] text-[#3b67b0]",
-    rose: "bg-[#fff0f1] text-[#b93643]",
+    teal: "bg-[#087f70]/10 text-[#087f70]",
+    amber: "bg-[#d97706]/10 text-[#d97706]",
+    blue: "bg-[#3b67b0]/10 text-[#3b67b0]",
+    rose: "bg-[#ef4444]/10 text-[#ef4444]",
   };
   return (
-    <div className="rounded-[14px] border border-black/[0.07] bg-white p-4 shadow-[0_8px_24px_-22px_rgba(14,28,23,0.6)]">
+    <div className="flex flex-col justify-between rounded-[14px] border border-black/[0.06] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[12px] font-medium text-[#7a8580]">{label}</p>
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-[#68726d]">{label}</p>
           {isLoading ? (
             <div className="mt-2 h-7 w-16 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
           ) : (
-            <p className="mt-2 text-[24px] font-semibold tracking-[-0.04em] text-[#0b100e]">{value}</p>
+            <p className="mt-2 text-[26px] font-bold leading-none text-[#0b100e] truncate">
+              {value}
+            </p>
           )}
         </div>
-        <span className={`flex size-9 items-center justify-center rounded-[10px] ${tones[tone]}`}>{icon}</span>
+        <span
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${tones[tone]}`}
+        >
+          {icon}
+        </span>
       </div>
       {isLoading ? (
-        <div className="mt-2 h-3 w-24 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+        <div className="mt-4 h-3 w-24 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
       ) : (
-        <p className="mt-2 text-[11px] text-[#89918d]">{detail}</p>
+        <p className="mt-4 text-[12px] text-[#84908a]">{detail}</p>
       )}
     </div>
   );

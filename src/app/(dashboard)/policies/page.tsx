@@ -532,8 +532,19 @@ function PolicyDetailsModal({
   const detailData = isDraft ? draftDetailData : activeDetailData;
   const isLoading = isDraft ? isDraftLoading : isActiveLoading;
   const fullPolicy = detailData?.data;
+  const needsDepartmentLookup = Boolean(
+    policy &&
+      fullPolicy &&
+      getString(asRecord(fullPolicy).scopeType) !== "all" &&
+      getString(asRecord(fullPolicy).scopeType) !== "all_employees" &&
+      fullPolicy.scope?.type !== "all" &&
+      fullPolicy.scope?.type !== "all_employees" &&
+      !(fullPolicy as any)?.isApplicableToAllRoles,
+  );
 
-  const departmentsApi = useGetAllDepartmentsApi({ enabled: !!policy });
+  const departmentsApi = useGetAllDepartmentsApi({
+    enabled: needsDepartmentLookup,
+  });
 
   if (!policy) return null;
 
@@ -1302,10 +1313,11 @@ function PoliciesPage() {
     can("policy.domain", "expense") ||
     can("policy.domain", "procurement");
 
+  const isRedirectingRoot = pathname === "/policies";
   const { query: expCatApi, ...expenseTableProps } = useSummaryPage<Record<string, unknown>>(
     "companies/categories/policy-coverage", [...QUERY_KEYS.expenses.categories, "coverage-admin"], activeTab === "expense" ? search : "",
     { module: "expense", scope: "all", status: "all", includeCategoriesWithoutPolicies: true, view: activeTab === "expense" ? "summary" : "statistics" },
-    policyType === "expense" && canReadExpenseCategories, "name",
+    !isRedirectingRoot && policyType === "expense" && canReadExpenseCategories, "name",
   );
   const canManageCategories = can("expense.category", "manage");
   const canCreatePolicy = can("policy", "create");
@@ -1346,7 +1358,7 @@ function PoliciesPage() {
   const queryClient = useQueryClient();
 
   const { query: policiesApi, ...policyTableProps } = usePolicyListPage(
-    search, activeTab, policyType === "expense" && canReadPolicies,
+    search, activeTab, !isRedirectingRoot && policyType === "expense" && canReadPolicies,
   );
 
   const capitalizeName = (n: string) =>
@@ -1665,8 +1677,14 @@ function PoliciesPage() {
       // ── Verify in the background that this user is still an approver ──────────
       // If verification fails we quietly close the modal and notify the user.
       try {
-        const res = await axios.get(API_KEYS.EXPENSE.POLICY_BY_ID(policy.id));
-        const freshPolicy = asRecord(res.data?.data);
+        const detailRes = await queryClient.fetchQuery({
+          queryKey: workspaceQueryKey([
+            ...QUERY_KEYS.expenses.policy(policy.id),
+          ]),
+          queryFn: async () => (await axios.get(API_KEYS.EXPENSE.POLICY_BY_ID(policy.id))).data,
+          staleTime: 30_000,
+        });
+        const freshPolicy = asRecord(detailRes?.data ?? detailRes);
         const currentUserRoleId =
           user?.companyRole?.roleId ||
           (user as any)?.villetoRole?.roleId ||
@@ -2326,30 +2344,36 @@ function PoliciesPage() {
           />
         ) : (
           <>
-            <PolicySummaryStrip
-              items={policySummary}
-              isLoading={policiesApi.isLoading || expCatApi.isLoading}
-            />
-
             {/* ── Main card ── */}
-            <div className="bg-white rounded-[15px] border border-black/[0.07] shadow-[0_12px_35px_-30px_rgba(14,28,23,0.7)] overflow-hidden flex flex-col flex-1 min-h-0 mt-5">
+            <div className="bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden flex flex-col flex-1 min-h-0">
               {/* Tab row */}
-              <div className="flex items-center justify-between px-4 md:px-5 py-4 shrink-0 flex-wrap gap-3 border-b border-black/[0.055]">
+              <div className="flex items-center justify-between p-4 sm:p-5 shrink-0 flex-wrap gap-4 border-b border-black/[0.06]">
                 {/* Pill tabs */}
-                <div className="flex max-w-full overflow-x-auto bg-[#f5f7f6] rounded-[10px] p-1 h-10">
+                <div className="inline-flex max-w-full overflow-x-auto bg-[#f5f7f6] rounded-[10px] p-1">
                   <button
                     data-tour="policies-tab"
                     onClick={() => {
                       switchTab("policies");
                       setSearch("");
                     }}
-                    className={`h-full px-6 text-[13px] rounded-[6px] transition-all whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-[13px] rounded-[8px] transition-all whitespace-nowrap cursor-pointer ${
                       activeTab === "policies"
-                        ? "bg-white text-[#0b100e] font-semibold shadow-sm"
-                        : "text-[#68726d] font-semibold hover:text-[#0b100e]"
+                        ? "bg-white text-[#0b100e] font-semibold shadow-xs"
+                        : "text-[#68726d] font-medium hover:text-[#0b100e]"
                     }`}
                   >
-                    Policies
+                    <span>Policies</span>
+                    {!policiesApi.isLoading && (
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                          activeTab === "policies"
+                            ? "bg-[#e7f6f2] text-[#087f70]"
+                            : "bg-black/[0.06] text-[#52605b]"
+                        }`}
+                      >
+                        {policiesApi.data?.summary?.active ?? activePolicies.length}
+                      </span>
+                    )}
                   </button>
                   {canManageCategories && (
                     <button
@@ -2358,13 +2382,24 @@ function PoliciesPage() {
                         switchTab("expense");
                         setSearch("");
                       }}
-                      className={`h-full px-6 text-[13px] rounded-[6px] transition-all whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-[13px] rounded-[8px] transition-all whitespace-nowrap cursor-pointer ${
                         activeTab === "expense"
-                          ? "bg-white text-[#0b100e] font-semibold shadow-sm"
-                          : "text-[#68726d] font-semibold hover:text-[#0b100e]"
+                          ? "bg-white text-[#0b100e] font-semibold shadow-xs"
+                          : "text-[#68726d] font-medium hover:text-[#0b100e]"
                       }`}
                     >
-                      Expense Category
+                      <span>Expense Category</span>
+                      {!expCatApi.isLoading && (
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                            activeTab === "expense"
+                              ? "bg-[#e7f6f2] text-[#087f70]"
+                              : "bg-black/[0.06] text-[#52605b]"
+                          }`}
+                        >
+                          {expCatApi.data?.summary?.categories ?? filteredCategories.length}
+                        </span>
+                      )}
                     </button>
                   )}
                   <button
@@ -2372,30 +2407,41 @@ function PoliciesPage() {
                       switchTab("archived");
                       setSearch("");
                     }}
-                    className={`h-full px-6 text-[13px] rounded-[6px] transition-all whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-[13px] rounded-[8px] transition-all whitespace-nowrap cursor-pointer ${
                       activeTab === "archived"
-                        ? "bg-white text-[#0b100e] font-semibold shadow-sm"
-                        : "text-[#68726d] font-semibold hover:text-[#0b100e]"
+                        ? "bg-white text-[#0b100e] font-semibold shadow-xs"
+                        : "text-[#68726d] font-medium hover:text-[#0b100e]"
                     }`}
                   >
-                    Archived
+                    <span>Archived</span>
+                    {!policiesApi.isLoading && (
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                          activeTab === "archived"
+                            ? "bg-[#e7f6f2] text-[#087f70]"
+                            : "bg-black/[0.06] text-[#52605b]"
+                        }`}
+                      >
+                        {policiesApi.data?.summary?.archived ?? archivedPolicies.length}
+                      </span>
+                    )}
                   </button>
                 </div>
 
-                {/* Search + Filter + Refresh */}
-                <div className="flex w-full items-center gap-2 sm:w-auto">
+                {/* Search + Refresh */}
+                <div className="flex w-full items-center gap-2.5 sm:w-auto">
                   <div className="relative flex-1 sm:flex-none">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#68726d]" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
                     <input
                       placeholder={
                         activeTab === "expense"
-                          ? "Search categories"
-                          : "Search policies"
+                          ? "Search categories..."
+                          : "Search..."
                       }
                       value={search}
                       maxLength={100}
                       onChange={(e) => setSearch(e.target.value)}
-                      className="h-10 w-full rounded-[9px] border border-black/[0.07] bg-white pl-9 pr-4 text-[13px] placeholder:text-[#929c97] focus:outline-none focus:border-[#0ea894] transition-colors sm:w-[220px]"
+                      className="h-9 w-full rounded-[8px] border border-black/[0.08] bg-white pl-9 pr-3 text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] transition-colors sm:w-64"
                     />
                   </div>
                   <button
@@ -2410,10 +2456,10 @@ function PoliciesPage() {
                         ? expCatApi.isRefetching
                         : policiesApi.isRefetching
                     }
-                    className="flex size-10 shrink-0 items-center justify-center rounded-[9px] border border-black/[0.07] bg-white text-[#68726d] hover:bg-[#f4f8f6] hover:text-[#087f70] transition-colors"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-black/[0.08] bg-white text-[#68726d] hover:bg-[#f9faf9] hover:text-[#087f70] transition-colors cursor-pointer"
                   >
                     <RefreshCcw
-                      className={`w-4 h-4 ${(activeTab === "expense" ? expCatApi.isRefetching : policiesApi.isRefetching) ? "animate-spin" : ""}`}
+                      className={`w-3.5 h-3.5 ${(activeTab === "expense" ? expCatApi.isRefetching : policiesApi.isRefetching) ? "animate-spin" : ""}`}
                     />
                     <span className="sr-only">Refresh policy data</span>
                   </button>
@@ -2463,8 +2509,9 @@ function PoliciesPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex-1 border-t border-black/[0.06] overflow-hidden flex flex-col">
+                    <div className="flex-1 overflow-hidden flex flex-col">
                       <DataTable
+                        embedded
                         data={activePolicies}
                         columns={policyColumns}
                         initialSorting={policyTableProps.sorting}
@@ -2529,8 +2576,9 @@ function PoliciesPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex-1 border-t border-black/[0.06] overflow-hidden flex flex-col">
+                    <div className="flex-1 overflow-hidden flex flex-col">
                       <DataTable
+                        embedded
                         data={filteredCategories}
                         columns={columns}
                         height="auto"
@@ -2580,8 +2628,9 @@ function PoliciesPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex-1 border-t border-black/[0.06] overflow-hidden flex flex-col">
+                    <div className="flex-1 overflow-hidden flex flex-col">
                       <DataTable
+                        embedded
                         data={archivedPolicies}
                         columns={archivedColumns}
                         manualPagination
@@ -2610,20 +2659,22 @@ function PoliciesPage() {
       </>
 
       {/* ── Modals ── */}
-      <PolicyCreationModal
-        open={isCreatePolicyOpen}
-        onOpenChange={(open) => {
-          setIsCreatePolicyOpen(open);
-          if (!open) {
-            setEditingPolicyId(null);
-            setEditingDraftId(null);
-          }
-        }}
-        onSuccess={handleCreated}
-        policyId={editingPolicyId}
-        initialDraftId={editingDraftId}
-        initialStep={editingStep}
-      />
+      {policyType === "expense" && (
+        <PolicyCreationModal
+          open={isCreatePolicyOpen}
+          onOpenChange={(open) => {
+            setIsCreatePolicyOpen(open);
+            if (!open) {
+              setEditingPolicyId(null);
+              setEditingDraftId(null);
+            }
+          }}
+          onSuccess={handleCreated}
+          policyId={editingPolicyId}
+          initialDraftId={editingDraftId}
+          initialStep={editingStep}
+        />
+      )}
 
       <AlertDialog
         open={categoryToDelete !== null}

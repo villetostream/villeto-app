@@ -6,6 +6,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useOnboardingStore } from "@/stores/useVilletoStore";
 import { useVerifyOtpApi } from "@/queries/pre-onboarding/verify-otp";
 import { useConfirmationOnboardingApi } from "@/queries/pre-onboarding/confirm-onbarding-status";
+import { useQueryClient } from "@tanstack/react-query";
+import { workspaceQueryKey } from "@/features/entity-workspace/store";
+import { QUERY_KEYS } from "@/shared/lib/query/keys";
 import { toast } from "sonner";
 import { OnboardingSidebar } from "@/components/onboarding/_shared/OnboardingSidebar";
 
@@ -18,6 +21,7 @@ export default function VerifyOtp() {
     const emailParam = searchParams.get("email");
 
     const onboarding = useOnboardingStore();
+    const queryClient = useQueryClient();
     const verifyOtp = useVerifyOtpApi();
     const loading = verifyOtp.isPending;
 
@@ -88,6 +92,15 @@ export default function VerifyOtp() {
             if ((isExistingUser || Boolean(onboardingData?.company)) && onboardingData) {
                 const step = onboardingData.step;
                 const company = onboardingData.company as any;
+
+                // Seed React Query cache so /onboarding/* steps don't immediately
+                // re-fetch GET /onboardings/:id right after POST /onboardings/fetch.
+                if (onboardingData.onboardingId) {
+                    queryClient.setQueryData(
+                        workspaceQueryKey(QUERY_KEYS.onboarding.details(onboardingData.onboardingId)),
+                        response,
+                    );
+                }
 
                 // ── Core IDs & pre-onboarding contact info ──────────────────────────
                 onboarding.setOnboardingId(onboardingData.onboardingId);

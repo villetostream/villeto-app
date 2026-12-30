@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   buildFiscalYearPeriods,
+  DEMO_LEGAL_ENTITIES,
   DEMO_PERSONAS,
   INITIAL_ACCOUNTS,
   INITIAL_AUDIT_LOGS,
@@ -131,6 +132,10 @@ interface AccountingPhase1DemoState {
   deactivateAccountWithReplacement: (
     accountId: string,
     replacementAccountId?: string
+  ) => { ok: boolean; error?: string };
+
+  enableAccountForEntity: (
+    accountId: string
   ) => { ok: boolean; error?: string };
 
   assignRoleAccount: (
@@ -383,19 +388,39 @@ export const useAccountingPhase1DemoStore = create<AccountingPhase1DemoState>()(
               error: `Account code ${input.code} already exists in this legal entity.`,
             };
           }
+          const nowTs = Date.now();
           const newAcc: AccountingAccount = {
             ...input,
-            id: `acc_${input.legalEntityId}_${input.code}_${Date.now()}`,
+            id: `acc_${input.legalEntityId}_${input.code}_${nowTs}`,
             hasPostings: false,
           };
 
+          // Master Chart of Accounts (code, name, classification, hierarchy) is Organization-owned;
+          // propagate the shared master definition to peer legal entities as unavailable until enabled.
+          const peerAccounts: AccountingAccount[] = DEMO_LEGAL_ENTITIES.filter(
+            (ent) =>
+              ent.id !== input.legalEntityId &&
+              !get().accounts.some(
+                (a) =>
+                  a.legalEntityId === ent.id &&
+                  a.code.trim() === input.code.trim()
+              )
+          ).map((ent) => ({
+            ...input,
+            id: `acc_${ent.id}_${input.code}_${nowTs}`,
+            legalEntityId: ent.id,
+            externalAccountId: undefined,
+            isActive: false,
+            hasPostings: false,
+          }));
+
           set((s) => ({
-            accounts: [...s.accounts, newAcc],
+            accounts: [...s.accounts, newAcc, ...peerAccounts],
             auditLogs: [
               pushAudit(
                 input.legalEntityId,
                 "CREATE_GL_ACCOUNT",
-                `Created GL account ${newAcc.code} — ${newAcc.name} (${newAcc.accountType}).`
+                `Added ${newAcc.code} — ${newAcc.name} (${newAcc.accountType}) to Organization Master COA and enabled for ${input.legalEntityId}.`
               ),
               ...s.auditLogs,
             ],
@@ -418,24 +443,56 @@ export const useAccountingPhase1DemoStore = create<AccountingPhase1DemoState>()(
               ? patch.externalAccountId.trim() || undefined
               : target.externalAccountId;
 
+          // Account name & description are Organization Master COA attributes (synced by standard code);
+          // externalAccountId and requiredDimensions remain Legal Entity-owned.
           set((s) => ({
-            accounts: s.accounts.map((a) =>
-              a.id === accountId
-                ? {
-                    ...a,
-                    name: nextName,
-                    description: patch.description ?? a.description,
-                    externalAccountId: nextExt,
-                    requiredDimensions:
-                      patch.requiredDimensions ?? a.requiredDimensions,
-                  }
-                : a
-            ),
+            accounts: s.accounts.map((a) => {
+              if (a.id === accountId) {
+                return {
+                  ...a,
+                  name: nextName,
+                  description: patch.description ?? a.description,
+                  externalAccountId: nextExt,
+                  requiredDimensions:
+                    patch.requiredDimensions ?? a.requiredDimensions,
+                };
+              }
+              if (a.code.trim() === target.code.trim()) {
+                return {
+                  ...a,
+                  name: nextName,
+                  description: patch.description ?? a.description,
+                };
+              }
+              return a;
+            }),
             auditLogs: [
               pushAudit(
                 target.legalEntityId,
                 "UPDATE_GL_ACCOUNT",
-                `Updated metadata for GL account ${target.code} (${nextName}).`
+                `Updated Master COA name (${nextName}) and entity metadata for account ${target.code}.`
+              ),
+              ...s.auditLogs,
+            ],
+          }));
+          return { ok: true };
+        },
+
+        enableAccountForEntity: (accountId) => {
+          const target = get().accounts.find((a) => a.id === accountId);
+          if (!target) return { ok: false, error: "Account not found." };
+          const err = checkWritable(target.legalEntityId);
+          if (err) return { ok: false, error: err };
+
+          set((s) => ({
+            accounts: s.accounts.map((a) =>
+              a.id === accountId ? { ...a, isActive: true } : a
+            ),
+            auditLogs: [
+              pushAudit(
+                target.legalEntityId,
+                "ENABLE_ENTITY_ACCOUNT",
+                `Enabled Master COA account ${target.code} — ${target.name} for ${target.legalEntityId}.`
               ),
               ...s.auditLogs,
             ],

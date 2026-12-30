@@ -80,8 +80,10 @@ export type DataTableProps<Data extends object, Value = unknown> = {
   columns: ColumnDef<Data, Value>[];
   paginationProps?: {
     page: number;
+    currentPage?: number;
     pageSize: number;
     total: number;
+    totalPages?: number;
     setPage: (e: number) => void;
     setPageSize: (e: number) => void;
   };
@@ -106,6 +108,7 @@ export type DataTableProps<Data extends object, Value = unknown> = {
   onColumnVisibilityChange?: (visibility: VisibilityState) => void;
   onRowClick?: (row: Data) => void;
   emptyState?: React.ReactNode;
+  embedded?: boolean;
 };
 
 function DataTable<Data extends object, Value = unknown>(
@@ -141,6 +144,7 @@ function DataTable<Data extends object, Value = unknown>(
     onColumnVisibilityChange,
     onRowClick,
     emptyState,
+    embedded = false,
   } = props;
 
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
@@ -203,8 +207,10 @@ function DataTable<Data extends object, Value = unknown>(
 
   const pagination = useMemo<PaginationState>(
     () => ({
-      pageIndex: paginationProps ? paginationProps.page - 1 : 0,
-      pageSize: paginationProps?.pageSize || 5,
+      pageIndex: paginationProps
+        ? Math.max(0, (paginationProps.currentPage ?? paginationProps.page) - 1)
+        : 0,
+      pageSize: paginationProps?.pageSize || 20,
     }),
     [paginationProps]
   );
@@ -246,7 +252,11 @@ function DataTable<Data extends object, Value = unknown>(
     enableRowSelection: enableRowSelection,
     enableColumnFilters: true,
     pageCount: paginationProps
-      ? Math.ceil(paginationProps.total / pagination.pageSize)
+      ? Math.max(
+          1,
+          paginationProps.totalPages ??
+            Math.ceil(paginationProps.total / pagination.pageSize),
+        )
       : -1,
     ...tableProps,
   });
@@ -323,10 +333,14 @@ function DataTable<Data extends object, Value = unknown>(
   };
 
   //  pagination helpers here
-  const currentPage = paginationProps?.page ?? 1;
-  const pageSize = paginationProps?.pageSize ?? 5;
+  const currentPage =
+    paginationProps?.currentPage ?? paginationProps?.page ?? 1;
+  const pageSize = paginationProps?.pageSize ?? 20;
   const total = paginationProps?.total ?? 0;
-  const totalPages = Math.ceil(total / pageSize);
+  const totalPages = Math.max(
+    1,
+    paginationProps?.totalPages ?? Math.ceil(total / pageSize),
+  );
 
   const getPageNumbers = (current: number, total: number) => {
     const delta = 2; // how many pages before/after current
@@ -353,23 +367,29 @@ function DataTable<Data extends object, Value = unknown>(
         enableColumnVisibility={enableColumnVisibility}
         table={table as unknown as TanStackTable<object>}
       />
-      <div className="rounded-[12px] overflow-hidden border border-black/[0.06] bg-white flex-1 min-h-0 flex flex-col">
-        <Table wrapperClassName="flex-1 overflow-auto" className="min-w-full divide-y divide-gray-200">
-          <TableHead className="bg-gray-50">
+      <div
+        className={
+          embedded
+            ? "overflow-hidden bg-white flex-1 min-h-0 flex flex-col"
+            : "rounded-[16px] overflow-hidden border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex-1 min-h-0 flex flex-col"
+        }
+      >
+        <Table wrapperClassName="flex-1 overflow-auto" className="min-w-full border-collapse">
+          <TableHead className="bg-white">
             {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>
+              <tr key={headerGroup.id} className="border-b border-black/[0.06]">
                 {headerGroup.headers.map((header) => {
                   return (
                     <th
                       key={header.id}
-                      className={`sticky top-0 z-10 bg-gray-50 px-4 py-4 text-left text-xs font-semibold text-gray-700 tracking-wider whitespace-nowrap ${
+                      className={`sticky top-0 z-10 bg-white px-5 py-3.5 text-left text-[11px] font-bold text-[#84908a] uppercase tracking-wider whitespace-nowrap ${
                         header.column.getCanSort()
-                          ? 'cursor-pointer select-none hover:bg-gray-100 transition-colors'
+                          ? 'cursor-pointer select-none group hover:text-[#0b100e] transition-colors'
                           : 'select-none'
                       }`}
                       onClick={header.column.getToggleSortingHandler()}
                     >
-                      <div className="flex items-center justify-start gap-1.5">
+                      <div className="inline-flex items-center gap-1.5">
                         {header.id !== "select" &&
                           flexRender(
                             header.column.columnDef.header,
@@ -377,11 +397,11 @@ function DataTable<Data extends object, Value = unknown>(
                           )}
                         {header.column.getCanSort() && header.column.getIsSorted() && (
                             header.column.getIsSorted() === 'asc'
-                              ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" />
-                              : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+                              ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+                              : <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
                         )}
                         {header.column.getCanSort() && !header.column.getIsSorted() && (
-                            <ChevronsUpDown className="w-3.5 h-3.5 opacity-40 hover:opacity-100" />
+                            <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
                         )}
                       </div>
                     </th>
@@ -390,15 +410,15 @@ function DataTable<Data extends object, Value = unknown>(
               </tr>
             ))}
           </TableHead>
-          <TableBody className="bg-white divide-y divide-gray-200">
+          <TableBody className="bg-white divide-y divide-black/[0.04]">
             {!isLoading ? (
               table.getRowModel().rows.length > 0 ? (
                 table.getRowModel().rows.map((row) => (
                   <TableRow
                     key={row.id}
-                    className={
-                      expensesClickMode || onRowClick ? "cursor-pointer" : undefined
-                    }
+                    className={`border-0 hover:bg-[#f9faf9] transition-colors text-[13px] ${
+                      expensesClickMode || onRowClick ? "cursor-pointer" : ""
+                    }`}
                     onClick={(e) => {
                       const target = e.target as HTMLElement;
                       // Ignore clicks on interactive elements
@@ -439,7 +459,7 @@ function DataTable<Data extends object, Value = unknown>(
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
                         key={cell.id}
-                        className="px-4 py-4 whitespace-nowrap text-left text-[#181D27] text-sm"
+                        className="px-5 py-3.5 whitespace-nowrap text-left text-[#0b100e] text-[13px]"
                       >
                         {flexRender(
                           cell.column.columnDef.cell,
@@ -481,21 +501,20 @@ function DataTable<Data extends object, Value = unknown>(
             )}
           </TableBody>
         </Table>
-      </div>
       {paginationProps?.total ? (
-        <>
-          <div className="flex md:flex-row items-center justify-between bg-gray-50 py-2 px-4 rounded-b-md w-full -mt-1.5">
-            <div className="flex items-center gap-2 w-full sm:w-auto mb-2 md:mb-0">
-              <span className="text-sm text-gray-700 whitespace-nowrap">
-                {total > 0 ? (
-                  <>
-                    Showing {(currentPage - 1) * pageSize + 1}-
-                    {Math.min(currentPage * pageSize, total)} of {total} entries
-                  </>
-                ) : (
-                  <>Showing 0 of 0 entries</>
-                )}
-              </span>
+        <div className="p-4 sm:p-5 border-t border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0 text-[13px] text-[#68726d] bg-white">
+          <div className="flex items-center gap-2">
+            <span className="whitespace-nowrap">
+              {total > 0 ? (
+                <>
+                  Showing {(currentPage - 1) * pageSize + 1}-
+                  {Math.min(currentPage * pageSize, total)} of {total} entries
+                </>
+              ) : (
+                <>Showing 0 of 0 entries</>
+              )}
+            </span>
+            <div className="w-18">
               <Select
                 value={String(paginationProps.pageSize)}
                 onValueChange={(value) => {
@@ -503,133 +522,97 @@ function DataTable<Data extends object, Value = unknown>(
                   paginationProps.setPage(1);
                 }}
               >
-                <SelectTrigger className="w-fit min-w-20">
+                <SelectTrigger className="h-8 rounded-[8px] border-black/[0.1] text-[12px] bg-white">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="min-w-[4.5rem]">
                   {PAGE_SIZE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
+                    <SelectItem key={option.value} value={option.value} className="text-[12px]">
                       {option.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex w-full md:w-auto justify-end gap-2">
-              <Pagination>
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      onClick={(e) => {
-                        e.preventDefault();
-                        paginationProps.setPage(
-                          Math.max(1, paginationProps.page - 1)
-                        );
-                      }}
-                      href="#"
-                      isDisabled={currentPage === 1}
-                      isActive={currentPage > 1}
-                      size={"sm"}
-                    />
-                  </PaginationItem>
-                  {/* First page + Ellipsis */}
-                  {pageNumbers[0] > 1 && (
-                    <>
-                      <PaginationItem>
-                        <PaginationLink
-                          onClick={(e) => {
-                            e.preventDefault();
-                            paginationProps.setPage(1);
-                          }}
-                          href="#"
-                          isActive={1 === paginationProps.page}
-                          size={"sm"}
-                        >
-                          1
-                        </PaginationLink>
-                      </PaginationItem>
-                      {pageNumbers[0] > 2 && (
-                        <PaginationItem>
-                          <PaginationEllipsis />
-                        </PaginationItem>
-                      )}
-                    </>
-                  )}
-                  <div className="hidden md:flex ">
-                    {/* Visible page numbers */}
-                    {pageNumbers.map((page) => (
-                      <PaginationItem key={page}>
-                        <PaginationLink
-                          className={`${
-                            paginationProps.page !== page
-                              ? "text-muted-foreground"
-                              : ""
-                          }`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            paginationProps.setPage(page);
-                          }}
-                          href="#"
-                          isActive={page === paginationProps.page}
-                          size={"sm"}
-                        >
-                          {page}
-                        </PaginationLink>
-                      </PaginationItem>
-                    ))}
-
-                    {/* Ellipsis + Last page */}
-                    {pageNumbers[pageNumbers.length - 1] < totalPages && (
-                      <>
-                        {pageNumbers[pageNumbers.length - 1] <
-                          totalPages - 1 && (
-                          <PaginationItem>
-                            <PaginationEllipsis />
-                          </PaginationItem>
-                        )}
-                        <PaginationItem>
-                          <PaginationLink
-                            href="#"
-                            size="sm"
-                            isActive={totalPages === currentPage}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              paginationProps?.setPage(totalPages);
-                            }}
-                          >
-                            {totalPages}
-                          </PaginationLink>
-                        </PaginationItem>
-                      </>
-                    )}
-                  </div>
-                  <div className="md:hidden block">
-                    {/* Current Page - always visible */}
-                    <PaginationItem>
-                      <PaginationLink isActive size="sm" href={""}>
-                        {paginationProps.page}
-                      </PaginationLink>
-                    </PaginationItem>
-                  </div>
-                  {/* Next */}
-                  <PaginationItem>
-                    <PaginationNext
-                      onClick={(e) => {
-                        e.preventDefault();
-                        paginationProps.setPage(paginationProps.page + 1);
-                      }}
-                      href="#"
-                      size={"sm"}
-                      isActive={paginationProps.page < totalPages}
-                      isDisabled={paginationProps.page === totalPages}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
-            </div>
           </div>
-        </>
+
+          <div className="flex items-center gap-1.5 self-end sm:self-auto">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => paginationProps.setPage(Math.max(1, currentPage - 1))}
+              className="px-2.5 h-8 rounded-[6px] text-[12px] text-[#68726d] hover:bg-[#f5f7f6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer font-medium"
+            >
+              Previous
+            </button>
+
+            {pageNumbers[0] > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => paginationProps.setPage(1)}
+                  className={`w-8 h-8 rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                    1 === currentPage ? "bg-[#00a389] text-white" : "text-[#68726d] hover:bg-[#f5f7f6]"
+                  }`}
+                >
+                  1
+                </button>
+                {pageNumbers[0] > 2 && (
+                  <span className="w-8 h-8 inline-flex items-center justify-center text-[12px] text-[#84908a]">
+                    …
+                  </span>
+                )}
+              </>
+            )}
+
+            {pageNumbers.map((page) => (
+              <button
+                key={page}
+                type="button"
+                onClick={() => paginationProps.setPage(page)}
+                className={`w-8 h-8 rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                  page === currentPage
+                    ? "bg-[#00a389] text-white"
+                    : "text-[#68726d] hover:bg-[#f5f7f6]"
+                }`}
+              >
+                {page}
+              </button>
+            ))}
+
+            {pageNumbers[pageNumbers.length - 1] < totalPages && (
+              <>
+                {pageNumbers[pageNumbers.length - 1] < totalPages - 1 && (
+                  <span className="w-8 h-8 inline-flex items-center justify-center text-[12px] text-[#84908a]">
+                    …
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => paginationProps.setPage(totalPages)}
+                  className={`w-8 h-8 rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                    totalPages === currentPage
+                      ? "bg-[#00a389] text-white"
+                      : "text-[#68726d] hover:bg-[#f5f7f6]"
+                  }`}
+                >
+                  {totalPages}
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => paginationProps.setPage(Math.min(totalPages, currentPage + 1))}
+              className="px-2.5 h-8 rounded-[6px] text-[12px] text-[#68726d] hover:bg-[#f5f7f6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer font-medium"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       ) : null}
+      </div>
     </div>
   );
 }

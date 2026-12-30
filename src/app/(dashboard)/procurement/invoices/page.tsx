@@ -66,20 +66,21 @@ function ColHeader({
   const active = current?.key === sortKey;
   return (
     <button
+      type="button"
       onClick={() => onSort(sortKey)}
-      className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider select-none transition-colors ${
-        active ? "text-[#0b100e]" : "text-[#89918d] hover:text-[#34413b]"
+      className={`group flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider select-none transition-colors cursor-pointer ${
+        active ? "text-[#0b100e]" : "text-[#84908a] hover:text-[#0b100e]"
       } ${className}`}
     >
       {label}
       {active ? (
         current!.dir === "asc" ? (
-          <ArrowUp className="w-3 h-3 text-[#087f70] shrink-0" />
+          <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
         ) : (
-          <ArrowDown className="w-3 h-3 text-[#087f70] shrink-0" />
+          <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
         )
       ) : (
-        <ChevronsUpDown className="w-3 h-3 opacity-35 shrink-0" />
+        <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
       )}
     </button>
   );
@@ -160,73 +161,85 @@ function ProcurementInvoicesPage() {
       .map((currency) => money(amountStatistics(statistics.data, currency, ["approved", "paid"]), currency))
       .join(" · ") || money(0, "USD");
 
-  return (
-    <div className="space-y-4 pb-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
-      <div className="grid gap-3 sm:grid-cols-3 shrink-0">
-        <ProcurementMetric
-          label="New submissions"
-          value={awaiting}
-          detail="Waiting to enter review"
-          icon={<ReceiptText className="size-4" />}
-          tone="blue"
-          isLoading={statistics.isLoading}
-        />
-        <ProcurementMetric
-          label="Under review"
-          value={underReview}
-          detail="Matching and accounting checks"
-          icon={<AlertCircle className="size-4" />}
-          tone="amber"
-          isLoading={statistics.isLoading}
-        />
-        <ProcurementMetric
-          label="Approved value"
-          value={approvedValueLabel}
-          detail="Posted to the AP subledger"
-          icon={<FileCheck2 className="size-4" />}
-          isLoading={statistics.isLoading}
-        />
-      </div>
+  const allInvoiceCount = countStatistics(statistics.data);
+  const approvedCount = countStatistics(statistics.data, ["approved"]);
+  const paidCount = countStatistics(statistics.data, ["paid"]);
+  const rejectedCount = countStatistics(statistics.data, ["rejected"]);
 
-      <section className="overflow-hidden rounded-[15px] border border-black/[0.07] bg-white shadow-[0_12px_35px_-30px_rgba(14,28,23,0.7)] flex-1 flex flex-col min-h-0">
+  return (
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      <section className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex-1 flex flex-col min-h-0">
         {/* Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-black/[0.06] p-4 lg:flex-row lg:items-center lg:justify-between shrink-0">
-          <div className="flex max-w-full gap-1 overflow-x-auto rounded-[9px] bg-[#f3f6f5] p-1">
-            {TABS.map((item) => (
-              <button
-                key={item.key}
-                onClick={() => {
-                  setTab(item.key);
-                  setPage(1);
-                }}
-                className={`h-8 whitespace-nowrap rounded-[7px] px-4 text-[11px] font-semibold transition flex items-center ${
-                  tab === item.key
-                    ? "bg-white text-[#111815] shadow-sm"
-                    : "text-[#75807b] hover:text-[#111815]"
-                }`}
-              >
-                {item.label}
-                {item.key === "all" && <ActionBadge count={actionRequiredAll} />}
-                {item.key === "submitted" && <ActionBadge count={awaiting} />}
-                {item.key === "under_review" && <ActionBadge count={underReview} />}
-              </button>
-            ))}
+        <div className="flex flex-col gap-4 border-b border-black/[0.06] p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between shrink-0">
+          <div className="inline-flex max-w-full overflow-x-auto rounded-[10px] bg-[#f5f7f6] p-1">
+            {TABS.map((item) => {
+              const isActive = tab === item.key;
+              const urgentCount =
+                item.key === "submitted"
+                  ? awaiting
+                  : item.key === "under_review"
+                    ? underReview
+                    : 0;
+              const tabCount =
+                item.key === "all"
+                  ? allInvoiceCount
+                  : item.key === "submitted"
+                    ? awaiting
+                    : item.key === "under_review"
+                      ? underReview
+                      : item.key === "approved"
+                        ? approvedCount
+                        : item.key === "paid"
+                          ? paidCount
+                          : rejectedCount;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.key);
+                    setPage(1);
+                  }}
+                  className={`whitespace-nowrap rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
+                    isActive
+                      ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                      : "text-[#68726d] hover:text-[#0b100e]"
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {!statistics.isLoading && (
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                        urgentCount > 0
+                          ? "bg-[#d33d44] text-white"
+                          : isActive
+                            ? "bg-[#e7f6f2] text-[#087f70]"
+                            : "bg-black/[0.06] text-[#52605b]"
+                      }`}
+                    >
+                      {tabCount > 99 ? "99+" : tabCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
             <div className="relative flex-1 sm:w-64">
-              <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#89918d]" />
+              <Search className="absolute left-3 top-1/2 w-4 h-4 -translate-y-1/2 text-[#84908a] pointer-events-none" />
               <input
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
                   setPage(1);
                 }}
-                placeholder="Search invoice, PO, or vendor"
-                className="h-9 w-full rounded-[9px] border border-black/[0.08] bg-white pl-9 pr-3 text-[11px] outline-none focus:border-[#0ea894]"
+                placeholder="Search..."
+                className="h-9 w-full rounded-[8px] border border-black/[0.08] bg-white pl-9 pr-3 text-[13px] text-[#0b100e] placeholder:text-[#84908a] outline-none focus:border-[#087f70] transition-colors"
               />
             </div>
             <button
+              type="button"
               onClick={() => {
                 refetch();
                 statistics.refetch();
@@ -234,10 +247,10 @@ function ProcurementInvoicesPage() {
               }}
               disabled={isPending || isFetching}
               title="Refresh invoice queue"
-              className="flex items-center gap-1.5 h-9 px-3 rounded-[9px] border border-black/[0.08] bg-white hover:bg-[#f9faf9] text-[11px] font-semibold text-[#111815] transition shrink-0 disabled:opacity-60 cursor-pointer"
+              className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white hover:bg-[#f9faf9] text-[13px] font-medium text-[#0b100e] transition shrink-0 disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw
-                className={`size-3.5 text-[#087f70] ${isPending || isFetching ? "animate-spin" : ""}`}
+                className={`w-3.5 h-3.5 text-[#087f70] ${isPending || isFetching ? "animate-spin" : ""}`}
               />
               <span>{isPending || isFetching ? "Refreshing..." : "Refresh"}</span>
             </button>
@@ -247,7 +260,7 @@ function ProcurementInvoicesPage() {
         {/* Body */}
         <div className="overflow-y-auto overflow-x-hidden flex-1 min-h-0 flex flex-col modal-scrollbar">
           {/* Sticky column header */}
-          <div className="hidden lg:grid lg:grid-cols-[1.5fr_1fr_1fr_140px_120px] gap-3 px-5 py-3 border-b border-black/[0.055] bg-[#f9faf9] sticky top-0 z-10 shrink-0">
+          <div className="hidden lg:grid lg:grid-cols-[1.5fr_1fr_1fr_140px_120px] gap-3 px-5 py-3.5 border-b border-black/[0.06] bg-white sticky top-0 z-10 shrink-0">
             <ColHeader label="Invoice Details" sortKey="invoiceNumber" current={sortState} onSort={handleSort} />
             <ColHeader label="Entity & Amount" sortKey="amount" current={sortState} onSort={handleSort} />
             <ColHeader label="Dates" sortKey="date" current={sortState} onSort={handleSort} />
@@ -256,23 +269,23 @@ function ProcurementInvoicesPage() {
           </div>
 
           {isPending ? (
-            <div className="divide-y divide-black/[0.055]">
+            <div className="divide-y divide-black/[0.04]">
               {Array.from({ length: 5 }).map((_, idx) => (
                 <div
                   key={`skeleton-${idx}`}
                   className="grid gap-3 px-5 py-3.5 lg:grid-cols-[1.5fr_1fr_1fr_140px_120px] lg:items-center"
                 >
                   <div className="space-y-1.5">
-                    <div className="h-3.5 w-36 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
-                    <div className="h-2.5 w-48 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+                    <div className="h-3.5 w-36 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
+                    <div className="h-2.5 w-48 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
                   </div>
                   <div className="hidden lg:block space-y-1.5">
-                    <div className="h-3.5 w-24 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
-                    <div className="h-2.5 w-28 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+                    <div className="h-3.5 w-24 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
+                    <div className="h-2.5 w-28 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
                   </div>
                   <div className="hidden lg:block space-y-1.5">
-                    <div className="h-3.5 w-24 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
-                    <div className="h-2.5 w-28 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+                    <div className="h-3.5 w-24 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
+                    <div className="h-2.5 w-28 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
                   </div>
                   <div className="hidden lg:flex">
                     <div className="h-5 w-20 animate-pulse rounded-full bg-[#f0f2f1]" />
@@ -285,48 +298,48 @@ function ProcurementInvoicesPage() {
             </div>
           ) : isError ? (
             <div className="flex flex-col items-center justify-center flex-1 py-16 text-center">
-              <p className="text-[12px] text-[#b93643]">Unable to load invoices.</p>
+              <p className="text-[13px] text-[#d33d44]">Unable to load invoices.</p>
               <button
                 onClick={() => refetch()}
-                className="mt-3 text-[11px] font-semibold text-[#087f70]"
+                className="mt-3 text-[13px] font-semibold text-[#087f70]"
               >
                 Try again
               </button>
             </div>
           ) : filtered.length ? (
-            <div className="divide-y divide-black/[0.055]">
+            <div className="divide-y divide-black/[0.04]">
               {filtered.map((invoice) => (
                 <div
                   key={invoice.vendorInvoiceId}
                   onClick={() => router.push(`/procurement/invoices/${invoice.vendorInvoiceId}`)}
-                  className="group grid gap-3 px-5 py-3.5 transition hover:bg-[#f8fbfa] lg:grid-cols-[1.5fr_1fr_1fr_140px_120px] lg:items-center cursor-pointer"
+                  className="group grid gap-3 px-5 py-3.5 transition-colors hover:bg-[#f9faf9] lg:grid-cols-[1.5fr_1fr_1fr_140px_120px] lg:items-center cursor-pointer text-[13px]"
                 >
                   <div>
-                    <p className="text-[12px] font-semibold text-[#17211d] group-hover:text-[#087f70] transition-colors">
+                    <p className="text-[13px] font-semibold text-[#0b100e] group-hover:text-[#087f70] transition-colors">
                       {invoice.invoiceNumber || "Invoice"}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-[#89918d]">
+                    <p className="mt-0.5 text-[12px] text-[#84908a]">
                       {invoice.vendor?.displayName || invoice.vendor?.legalName || "Vendor pending"} ·{" "}
                       {invoice.poNumber || "Non-PO invoice"}
                     </p>
                   </div>
                   <div className="hidden lg:block">
-                    <p className="text-[11px] font-medium text-[#34413b]">
+                    <p className="text-[13px] font-semibold text-[#0b100e]">
                       {money(invoice.totalAmount, invoice.currency)}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-[#89918d]">
+                    <p className="mt-0.5 text-[12px] text-[#84908a]">
                       {invoice.legalEntity.legalName}
                     </p>
                   </div>
                   <div className="hidden lg:block">
-                    <p className="text-[11px] font-medium text-[#34413b]">
+                    <p className="text-[13px] font-normal text-[#68726d]">
                       {invoice.invoiceDate
                         ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
                             new Date(invoice.invoiceDate),
                           )
                         : "—"}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-[#89918d]">
+                    <p className="mt-0.5 text-[12px] text-[#84908a]">
                       Due:{" "}
                       {invoice.dueDate || invoice.deliveryDate
                         ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
@@ -339,34 +352,39 @@ function ProcurementInvoicesPage() {
                     <StatusBadge
                       status={invoice.status}
                       label={invoice.status.replaceAll("_", " ")}
+                      className="border-transparent"
                     />
                   </div>
                   <div className="hidden lg:flex lg:items-center">
                     <StatusBadge
                       status={invoice.accountingSyncStatus}
                       label={invoice.accountingSyncStatus.replaceAll("_", " ")}
-                      className="bg-[#f0faf8] text-[#087f70] border-[#087f70]/10 capitalize"
+                      className="bg-[#e7f6f2] text-[#087f70] border-transparent capitalize"
                     />
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center py-16 text-center text-[12px] text-[#89918d] flex-1">
-              No invoices match this view.
+            <div className="flex flex-col items-center justify-center py-20 text-center flex-1">
+              <div className="w-14 h-14 rounded-2xl bg-[#f5f7f6] flex items-center justify-center mb-4">
+                <ReceiptText className="w-7 h-7 text-[#84908a]" />
+              </div>
+              <p className="text-[15px] font-semibold text-[#0b100e]">No invoices match this view</p>
+              <p className="mt-1 text-[13px] text-[#68726d] max-w-xs">
+                Try switching tabs or clearing your search criteria.
+              </p>
             </div>
           )}
         </div>
-        <div className="shrink-0">
-          <Pagination
-            total={totalCount}
-            page={meta?.currentPage ?? page}
-            perPage={meta?.limit ?? perPage}
-            onPage={setPage}
-            onPerPage={setPerPage}
-            totalPages={totalPages}
-          />
-        </div>
+        <Pagination
+          total={totalCount}
+          page={meta?.currentPage ?? page}
+          perPage={perPage}
+          onPage={setPage}
+          onPerPage={setPerPage}
+          totalPages={totalPages}
+        />
       </section>
     </div>
   );

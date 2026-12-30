@@ -5,9 +5,12 @@ import { ListPagination } from "@/components/ui/list-pagination";
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   CalendarRange,
   CheckCircle2,
+  ChevronsUpDown,
   CircleDollarSign,
   FileText,
   FlaskConical,
@@ -21,6 +24,7 @@ import {
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
+import { OwnershipScopeBadge } from "@/components/accounting/OwnershipScopeBadge";
 import {
   Select,
   SelectContent,
@@ -108,6 +112,13 @@ function AccountingPage() {
   }, [data.obligationStatistics.data]);
   const currency = entity?.baseCurrency || "USD";
   const outstanding = outstandingByCurrency.find(([code]) => code === currency)?.[1] ?? 0;
+  const openObligationCount = useMemo(
+    () =>
+      (data.obligationStatistics.data ?? [])
+        .filter((bucket) => bucket.status !== "settled")
+        .reduce((sum, bucket) => sum + bucket.count, 0),
+    [data.obligationStatistics.data],
+  );
   const postedJournalCount = data.journalCount.data ?? 0;
   const openPeriods = periods.filter((item) => item.status === "open");
   const trialTotals = useMemo(
@@ -146,83 +157,69 @@ function AccountingPage() {
       data.journalCount.refetch(),
       data.obligationStatistics.refetch(),
       accountingTab === "obligations" ? data.obligations.refetch() : Promise.resolve(),
-      data.trialBalance.refetch(),
+      accountingTab === "trial" ? data.trialBalance.refetch() : Promise.resolve(),
     ]);
   };
 
   return (
-    <div className="space-y-5 pb-8">
-      <section className="flex flex-col gap-5 border-b border-black/[0.07] pb-5 pt-1 xl:flex-row xl:items-end xl:justify-between">
-        <div className="max-w-2xl">
-          <h1 className="text-[25px] font-semibold tracking-[-0.035em] text-[#10231d] md:text-[28px]">
-            Accounting control center
-          </h1>
-          <p className="mt-2 text-sm leading-5 text-[#718079]">
-            Review the AP subledger, fiscal periods, immutable journals,
-            obligations, and account balances for each legal entity.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {!entitiesQuery.workspaceEnabled && (
-            <Select value={legalEntityId || ""} onValueChange={setSelectedId}>
-              <SelectTrigger className="h-10! w-full rounded-[10px] border-black/[0.08] bg-white px-3 shadow-none sm:w-72">
-                <SelectValue placeholder="Select legal entity" />
-              </SelectTrigger>
-              <SelectContent className="rounded-[10px] border-black/[0.08]">
-                {entities.map((item) => (
-                  <SelectItem
-                    key={item.legalEntityId}
-                    value={item.legalEntityId}
-                    className="rounded-[7px]"
-                  >
-                    {item.legalName} · {item.baseCurrency}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          {entitiesQuery.workspaceEnabled && (
-            <span className="text-sm">{entity?.legalName}</span>
-          )}
+    <div className="space-y-6 pb-8">
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        {!entitiesQuery.workspaceEnabled && (
+          <Select value={legalEntityId || ""} onValueChange={setSelectedId}>
+            <SelectTrigger className="h-9 w-full rounded-[8px] border-black/[0.08] bg-white px-3 text-[13px] shadow-none sm:w-72">
+              <SelectValue placeholder="Select legal entity" />
+            </SelectTrigger>
+            <SelectContent className="rounded-[10px] border-black/[0.08]">
+              {entities.map((item) => (
+                <SelectItem
+                  key={item.legalEntityId}
+                  value={item.legalEntityId}
+                  className="rounded-[7px]"
+                >
+                  {item.legalName} · {item.baseCurrency}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={refresh}
+          disabled={!legalEntityId}
+          className="h-9 w-9 rounded-[8px] border-black/[0.08] bg-white text-[#68726d] shadow-none hover:bg-[#f9faf9] hover:text-[#087f70]"
+        >
+          <RefreshCcw className="size-3.5" />
+          <span className="sr-only">Refresh accounting data</span>
+        </Button>
+        <Button
+          variant="outlinePrimary"
+          size="md"
+          asChild
+          className="h-9 rounded-[8px] px-3.5 text-[13px] font-semibold"
+        >
+          <Link href="/accounting/demo">
+            <FlaskConical className="size-3.5" />
+            Accounting Setup Demo
+          </Link>
+        </Button>
+        {policies.accounting.canManageConfiguration && (
           <Button
-            variant="outline"
-            size="icon"
-            onClick={refresh}
-            disabled={!legalEntityId}
-            className="size-10 rounded-[10px] border-black/[0.08] bg-white text-[#64716c] shadow-none hover:bg-[#f3f8f6] hover:text-[#087f70]"
+            onClick={provisionChart}
+            disabled={!legalEntityId || provision.isPending}
+            className="h-9 rounded-[8px] bg-[#087f70] hover:bg-[#076b5e] text-white px-4 text-[13px] font-semibold shadow-none"
           >
-            <RefreshCcw className="size-4" />
-            <span className="sr-only">Refresh accounting data</span>
+            {provision.isPending ? (
+              <Loader2 className="mr-2 size-3.5 animate-spin" />
+            ) : (
+              <Settings2 className="mr-2 size-3.5" />
+            )}
+            {accounts.length
+              ? "Refresh configuration"
+              : "Configure subledger"}
           </Button>
-          <Button
-            variant="outlinePrimary"
-            size="md"
-            asChild
-            className="text-xs font-semibold"
-          >
-            <Link href="/accounting/demo">
-              <FlaskConical className="size-3.5" />
-              Accounting Setup Demo
-            </Link>
-          </Button>
-          {policies.accounting.canManageConfiguration && (
-            <Button
-              onClick={provisionChart}
-              disabled={!legalEntityId || provision.isPending}
-              className="h-10 rounded-[10px] px-4 text-[11px] font-semibold shadow-none"
-            >
-              {provision.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : (
-                <Settings2 className="mr-2 size-4" />
-              )}
-              {accounts.length
-                ? "Refresh configuration"
-                : "Configure subledger"}
-            </Button>
-          )}
-        </div>
-      </section>
+        )}
+      </div>
 
       {!legalEntityId ? (
         <AccountingEmpty
@@ -232,13 +229,13 @@ function AccountingPage() {
         />
       ) : (
         <>
-          <section className="overflow-hidden rounded-[16px] border border-black/[0.07] bg-white shadow-[0_12px_35px_-30px_rgba(14,28,23,0.7)]">
+          <section className="overflow-hidden rounded-[14px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
             <div className="grid lg:grid-cols-[1.35fr_repeat(3,0.65fr)]">
               <div className="border-b border-black/[0.06] p-5 lg:border-b-0 lg:border-r">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[#e8f8f5] text-[#087f70]">
-                      <Landmark className="size-4.5" />
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#087f70]/10 text-[#087f70]">
+                      <Landmark className="w-5 h-5" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -252,7 +249,15 @@ function AccountingPage() {
                         )}
                       </div>
                       <p className="mt-1 text-[10px] text-[#82908a]">
-                        {allMode ? "Authorized entities · totals by currency below" : [entity?.code, entity?.countryOfRegistration, currency].filter(Boolean).join(" · ")}
+                        {allMode
+                          ? "Authorized entities · totals by currency below"
+                          : [
+                              entity?.code,
+                              entity?.countryOfRegistration,
+                              `Functional currency: ${currency}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                       </p>
                     </div>
                   </div>
@@ -286,7 +291,7 @@ function AccountingPage() {
                 value={
                   allMode ? "By currency below" : money(outstanding, currency)
                 }
-                detail={`${obligations.filter((item) => item.status !== "settled").length} obligations`}
+                detail={`${openObligationCount} obligations`}
                 icon={<CircleDollarSign />}
                 isLoading={isLoading}
               />
@@ -305,7 +310,7 @@ function AccountingPage() {
           )}
           <Tabs value={accountingTab} onValueChange={setAccountingTab} className="gap-4">
             <div className="overflow-x-auto">
-              <TabsList className="h-10 min-w-max rounded-[10px] border border-black/[0.06] bg-[#eaf0ed] p-1">
+              <TabsList className="inline-flex h-auto min-w-max rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
                 <AccountingTab value="accounts" icon={<BookOpen />}>
                   Chart of accounts
                 </AccountingTab>
@@ -327,12 +332,24 @@ function AccountingPage() {
             <TabsContent value="accounts">
               <AccountingPanel
                 title="Chart of accounts"
-                description="Purpose-led accounts used by automated invoice posting"
+                description="Master COA codes, names, classifications, and hierarchy are shared at the Organization level; posting availability is controlled per Legal Entity."
                 isLoading={isLoading}
                 empty="Configure the subledger to seed the required accounts."
+                aside={
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <OwnershipScopeBadge
+                      scope="organization"
+                      label="Organization · Master COA"
+                    />
+                    <OwnershipScopeBadge
+                      scope="legal_entity"
+                      label="Legal entity · Availability"
+                    />
+                  </div>
+                }
               >
                 <AccountingTable
-                  headers={["Account", "Type", "Purpose", "Status"]}
+                  headers={["Account", "Classification", "Purpose", "Availability"]}
                 >
                   {accounts.map((item) => (
                     <tr
@@ -370,6 +387,7 @@ function AccountingPage() {
                 description="Posting windows that control when journals may be recorded"
                 isLoading={data.periods.isLoading}
                 empty="No fiscal periods configured."
+                aside={<OwnershipScopeBadge scope="entity_or_shared" />}
               >
                 <AccountingTable
                   headers={["Period", "Start date", "End date", "Status"]}
@@ -404,6 +422,7 @@ function AccountingPage() {
                 description={`${postedJournalCount} posted entries · corrections are recorded by reversal`}
                 isLoading={data.journals.isLoading}
                 empty="No invoice approvals have posted yet."
+                aside={<OwnershipScopeBadge scope="legal_entity" />}
               >
                 <AccountingTable
                   headers={[
@@ -447,6 +466,7 @@ function AccountingPage() {
                 description="Approved invoices awaiting full or partial settlement"
                 isLoading={data.obligations.isLoading}
                 empty="Approved invoice obligations will appear here."
+                aside={<OwnershipScopeBadge scope="legal_entity" />}
               >
                 <AccountingTable
                   headers={[
@@ -505,18 +525,21 @@ function AccountingPage() {
                 isLoading={data.trialBalance.isLoading}
                 empty="No posted balances."
                 aside={
-                  allMode ? undefined : (
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px] font-semibold ${isBalanced ? "bg-[#e8f8f5] text-[#087f70]" : "bg-[#fff0f1] text-[#b93643]"}`}
-                    >
-                      {isBalanced ? (
-                        <CheckCircle2 className="size-3" />
-                      ) : (
-                        <AlertCircle className="size-3" />
-                      )}
-                      {isBalanced ? "Balanced" : "Out of balance"}
-                    </span>
-                  )
+                  <div className="flex flex-wrap items-center gap-2">
+                    <OwnershipScopeBadge scope="legal_entity" />
+                    {!allMode && (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px] font-semibold ${isBalanced ? "bg-[#e8f8f5] text-[#087f70]" : "bg-[#fff0f1] text-[#b93643]"}`}
+                      >
+                        {isBalanced ? (
+                          <CheckCircle2 className="size-3" />
+                        ) : (
+                          <AlertCircle className="size-3" />
+                        )}
+                        {isBalanced ? "Balanced" : "Out of balance"}
+                      </span>
+                    )}
+                  </div>
                 }
               >
                 <AccountingTable
@@ -587,26 +610,26 @@ function OverviewMetric({
   isLoading?: boolean;
 }) {
   return (
-    <div className="border-b border-black/[0.06] p-5 last:border-b-0 lg:border-b-0 lg:border-r lg:last:border-r-0">
+    <div className="flex flex-col justify-between border-b border-black/[0.06] p-5 last:border-b-0 lg:border-b-0 lg:border-r lg:last:border-r-0">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[12px] font-medium text-[#84918b]">{label}</p>
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-[#68726d]">{label}</p>
           {isLoading ? (
             <div className="mt-2 h-7 w-16 animate-pulse rounded-[6px] bg-[#f0f2f1]" />
           ) : (
-            <p className="mt-2 text-[22px] font-semibold tracking-[-0.035em] text-[#15231e]">
+            <p className="mt-2 text-[26px] font-bold leading-none text-[#0b100e] truncate">
               {value}
             </p>
           )}
         </div>
-        <span className="flex size-8 items-center justify-center rounded-[9px] bg-[#eff7f4] text-[#087f70] [&>svg]:size-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#087f70]/10 text-[#087f70] [&>svg]:size-5">
           {icon}
         </span>
       </div>
       {isLoading ? (
-        <div className="mt-2 h-3 w-24 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+        <div className="mt-4 h-3 w-24 animate-pulse rounded-[4px] bg-[#f0f2f1]" />
       ) : (
-        <p className="mt-2 text-[11px] text-[#96a09c]">{detail}</p>
+        <p className="mt-4 text-[12px] text-[#84908a]">{detail}</p>
       )}
     </div>
   );
@@ -624,7 +647,7 @@ function AccountingTab({
   return (
     <TabsTrigger
       value={value}
-      className="h-8 flex-none rounded-[7px] px-4 text-[13px] font-semibold text-[#69766f] data-[state=active]:bg-white data-[state=active]:text-[#10231d] data-[state=active]:shadow-sm [&>svg]:size-4"
+      className="flex-none rounded-[9px] px-4 py-2 text-[13px] font-semibold text-[#68726d] hover:text-[#10231d] data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs transition-colors cursor-pointer [&>svg]:size-4"
     >
       {icon}
       {children}
@@ -658,31 +681,44 @@ function AccountingPanel({
           ?.children,
       );
   return (
-    <section className="overflow-hidden rounded-[15px] border border-black/[0.07] bg-white shadow-[0_12px_35px_-30px_rgba(14,28,23,0.7)]">
-      <div className="flex items-center justify-between gap-4 border-b border-black/[0.06] px-5 py-4">
+    <section className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-black/[0.06] p-4 sm:p-5">
         <div>
-          <h2 className="text-[15px] font-semibold text-[#14231e]">{title}</h2>
+          <h2 className="text-[15px] font-semibold text-[#0b100e]">{title}</h2>
           <p className="mt-0.5 text-[12px] text-[#84908a]">{description}</p>
         </div>
         {aside}
       </div>
       {isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-[#7d8984]">
+        <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-[#68726d]">
           <Loader2 className="size-4 animate-spin text-[#087f70]" /> Loading
           accounting data
         </div>
       ) : hasRows ? (
         children
       ) : (
-        <div className="flex flex-col items-center py-16 text-center">
-          <span className="flex size-10 items-center justify-center rounded-[11px] bg-[#eff7f4] text-[#087f70]">
-            <FileText className="size-4" />
+        <div className="flex flex-col items-center py-20 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f5f7f6] text-[#84908a]">
+            <FileText className="size-5" />
           </span>
-          <p className="mt-3 text-[13px] font-medium text-[#6d7974]">{empty}</p>
+          <p className="mt-3 text-[13px] font-medium text-[#68726d]">{empty}</p>
         </div>
       )}
     </section>
   );
+}
+
+function extractCellText(node: React.ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractCellText).join(" ").trim();
+  if (typeof node === "object" && "props" in node) {
+    const props = (node as React.ReactElement<{ title?: string; value?: string; children?: React.ReactNode }>).props;
+    if (typeof props.title === "string") return props.title;
+    if (typeof props.value === "string") return props.value;
+    return extractCellText(props.children);
+  }
+  return "";
 }
 
 function AccountingTable({
@@ -692,22 +728,76 @@ function AccountingTable({
   headers: string[];
   children: React.ReactNode;
 }) {
+  const [sort, setSort] = useState<{ col: number; dir: "asc" | "desc" } | null>(
+    null,
+  );
+
+  const sortedRows = useMemo(() => {
+    const rows = Array.isArray(children) ? children : [children];
+    if (!sort) return rows;
+    return [...rows].sort((a, b) => {
+      const cellsA = Array.isArray(a?.props?.children)
+        ? a.props.children
+        : [a?.props?.children];
+      const cellsB = Array.isArray(b?.props?.children)
+        ? b.props.children
+        : [b?.props?.children];
+      const rawA = extractCellText(cellsA[sort.col]).toLowerCase();
+      const rawB = extractCellText(cellsB[sort.col]).toLowerCase();
+      const numA = parseFloat(rawA.replace(/[^0-9.-]/g, ""));
+      const numB = parseFloat(rawB.replace(/[^0-9.-]/g, ""));
+      if (!Number.isNaN(numA) && !Number.isNaN(numB) && /^[\s₦$€£0-9.,+-]+$/.test(rawA) && /^[\s₦$€£0-9.,+-]+$/.test(rawB)) {
+        return sort.dir === "asc" ? numA - numB : numB - numA;
+      }
+      if (rawA < rawB) return sort.dir === "asc" ? -1 : 1;
+      if (rawA > rawB) return sort.dir === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [children, sort]);
+
+  const handleSort = (col: number) => {
+    setSort((curr) =>
+      curr?.col === col
+        ? curr.dir === "asc"
+          ? { col, dir: "desc" }
+          : null
+        : { col, dir: "asc" },
+    );
+  };
+
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[700px] text-left">
-        <thead className="bg-[#fafcfb]">
-          <tr>
-            {headers.map((header) => (
-              <th
-                key={header}
-                className="px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#8a9590]"
-              >
-                {header}
-              </th>
-            ))}
+      <table className="w-full min-w-[700px] text-left border-collapse">
+        <thead>
+          <tr className="border-b border-black/[0.06] text-[11px] font-bold uppercase tracking-wider text-[#84908a]">
+            {headers.map((header, idx) => {
+              const isSorted = sort?.col === idx;
+              return (
+                <th
+                  key={header}
+                  onClick={() => handleSort(idx)}
+                  className="px-5 py-3.5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+                >
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className={isSorted ? "text-[#0b100e]" : ""}>
+                      {header}
+                    </span>
+                    {isSorted ? (
+                      sort.dir === "asc" ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+                      )
+                    ) : (
+                      <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+                    )}
+                  </div>
+                </th>
+              );
+            })}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        <tbody className="divide-y divide-black/[0.04]">{sortedRows}</tbody>
       </table>
     </div>
   );
@@ -716,10 +806,10 @@ function AccountingTable({
 function PrimaryCell({ title, detail }: { title: string; detail: string }) {
   return (
     <td className="max-w-xs px-5 py-3.5">
-      <p className="truncate text-[13px] font-semibold text-[#17251f]">
+      <p className="truncate text-[13px] font-semibold text-[#0b100e]">
         {title}
       </p>
-      <p className="mt-0.5 truncate text-[11px] text-[#929c97]">{detail}</p>
+      <p className="mt-0.5 truncate text-[12px] text-[#84908a]">{detail}</p>
     </td>
   );
 }
@@ -735,7 +825,7 @@ function TextCell({
 }) {
   return (
     <td
-      className={`px-5 py-3.5 text-[13px] text-[#67736e] ${capitalize ? "capitalize" : ""} ${strong ? "font-semibold text-[#26342e]" : ""}`}
+      className={`px-5 py-3.5 text-[13px] ${capitalize ? "capitalize" : ""} ${strong ? "font-semibold text-[#0b100e]" : "font-normal text-[#68726d]"}`}
     >
       {value}
     </td>
@@ -760,7 +850,7 @@ function StatusPill({ value }: { value: string }) {
   ].includes(normalized);
   return (
     <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold capitalize ${positive ? "bg-[#e8f8f5] text-[#087f70]" : warning ? "bg-[#fff6df] text-[#9a650b]" : "bg-[#f0f3f2] text-[#65716c]"}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${positive ? "bg-[#e7f6f2] text-[#087f70]" : warning ? "bg-[#fff9e6] text-[#b27b00]" : "bg-[#f5f7f6] text-[#68726d]"}`}
     >
       {value.replaceAll("_", " ")}
     </span>

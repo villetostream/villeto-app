@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { unwrap } from "@/features/bill-pay/shared/query-utils";
@@ -139,6 +144,7 @@ export function useInternalBills(params: {
       unwrap<PaginatedResult<InternalBillSummary>>(
         (await axios.get("/bill-pay/internal-bills", { params, signal })).data,
       ),
+    placeholderData: keepPreviousData,
     enabled: Boolean(params.legalEntityId && params.legalEntityId !== "all"),
   });
 }

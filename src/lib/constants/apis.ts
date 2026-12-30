@@ -15,15 +15,15 @@ export const API_KEYS = {
   },
   AUTH: {
     LOGIN: "auth/login",
-    CHECK: "users/",
-    PERMISSIONS: "auth/permissions/",
+    CHECK: "users",
+    PERMISSIONS: "auth/permissions",
     PASSWORD_UPDATE: "auth/password/update",
     PASSWORD_RESET_INITIATE: "auth/password/reset/initiate",
     PASSWORD_RESET_VERIFY: "auth/password/reset/verify",
     PASSWORD_RESET_COMPLETE: "auth/password/reset/complete",
   },
   DEPARTMENT: {
-    DEPARTMENTS: "departments/",
+    DEPARTMENTS: "departments",
   },
   ROLE: {
     /** Base path — always use helpers below rather than concatenating manually. */

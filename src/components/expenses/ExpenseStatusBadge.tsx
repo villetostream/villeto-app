@@ -37,9 +37,11 @@ export function normalizeExpenseReportStatus(rawStatus: string): PersonalExpense
 export function ExpenseStatusBadge({
   status,
   context = "personal",
+  className,
 }: {
   status: string;
   context?: ExpenseStatusContext;
+  className?: string;
 }) {
   let label = status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ");
 
@@ -68,5 +70,5 @@ export function ExpenseStatusBadge({
     }
   }
 
-  return <StatusBadge status={status} label={label} />;
+  return <StatusBadge status={status} label={label} className={className} />;
 }

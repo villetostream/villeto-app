@@ -14,7 +14,7 @@ import type { PurchaseRequest } from "@/queries/procurement/purchase-requests";
 import { useGetAllDepartmentsApi } from "@/queries/departments/get-all-departments";
 import { useAuthStore } from "@/stores/auth-stores";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/custom-pagination";
@@ -25,7 +25,6 @@ import {
   getPRDisplayStatus,
 } from "@/lib/constants/purchase-request-status";
 import { toast } from "sonner";
-import { ProcurementPageHeader } from "@/components/procurement/ProcurementWorkspace";
 import { parseDateOnly } from "@/lib/date-only";
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
@@ -34,22 +33,22 @@ function SortableHeader({ title, sortKey, currentSort, onSort, className }: { ti
   const isSorted = currentSort?.key === sortKey;
   
   if (sortKey === "action") {
-    return <th className={`px-5 py-3.5 text-left text-[11px] font-semibold text-[#84908a] uppercase tracking-widest bg-[#f9faf9] ${className || ""}`}>{title}</th>;
+    return <th className={`px-5 py-3.5 text-left text-[11px] font-bold text-[#84908a] uppercase tracking-wider bg-white sticky top-0 z-10 whitespace-nowrap ${className || ""}`}>{title}</th>;
   }
 
   return (
     <th 
-      className={`px-5 py-3.5 text-left text-[11px] font-semibold text-[#84908a] uppercase tracking-widest bg-[#f9faf9] cursor-pointer hover:bg-black/[0.02] transition-colors select-none ${className || ""}`}
+      className={`px-5 py-3.5 text-left text-[11px] font-bold text-[#84908a] uppercase tracking-wider bg-white sticky top-0 z-10 whitespace-nowrap cursor-pointer group hover:text-[#0b100e] transition-colors select-none ${className || ""}`}
       onClick={() => onSort(sortKey)}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="inline-flex items-center gap-1.5">
         <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
         {isSorted ? (
           currentSort.direction === 'asc' 
-            ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" /> 
-            : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+            ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" /> 
+            : <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
         ) : (
-          <ChevronsUpDown className="w-3.5 h-3.5 opacity-40 hover:opacity-100" />
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
         )}
       </div>
     </th>
@@ -423,8 +422,6 @@ function PRTable({
 
   const user        = useAuthStore(s => s.user);
   const canChangeDept = policies.people.canManageDepartments;
-  const { data: deptData } = useGetAllDepartmentsApi({ enabled: canChangeDept });
-  const departments = deptData?.data || [];
 
   const { data, isLoading, isFetching, isError, refetch } = useGetPurchaseRequests({
     scope,
@@ -436,6 +433,16 @@ function PRTable({
     page,
     limit: perPage,
   }, { staleTime: 30_000 });
+
+  // Only fetch full departments list if a loaded PR row lacks an embedded departmentName
+  const needsDepartmentLookup = Boolean(
+    canChangeDept &&
+      (data?.data ?? []).some((pr) => Boolean(pr.departmentId && !pr.departmentName)),
+  );
+  const { data: deptData } = useGetAllDepartmentsApi({
+    enabled: needsDepartmentLookup,
+  });
+  const departments = deptData?.data || [];
 
   // ── Badge count queries (lightweight — reads meta.totalCount only) ──────────
 
@@ -459,6 +466,23 @@ function PRTable({
     { enabled: canConvert, select: (d) => d.meta?.totalCount ?? 0 }
   );
   const partialPOCount = (partialConversionCountData as unknown as number) ?? 0;
+
+  // Lightweight overview query for per-tab count badges
+  const { data: tabCountsData, isLoading: isTabCountsLoading } = useGetPurchaseRequests(
+    { scope, page: 1, limit: 200 },
+    { staleTime: 60_000 }
+  );
+  const statusCounts = useMemo(() => {
+    const items = tabCountsData?.data ?? [];
+    const counts: Record<string, number> = {
+      all: tabCountsData?.meta?.totalCount ?? items.length,
+    };
+    for (const item of items) {
+      const s = String(item.status || "").toLowerCase();
+      counts[s] = (counts[s] ?? 0) + 1;
+    }
+    return counts;
+  }, [tabCountsData]);
 
   // ── Mutations ──────────────────────────────────────────────────────────────
 
@@ -563,9 +587,9 @@ function PRTable({
         isPending={isRejecting}
       />
 
-      <div className="bg-white rounded-[14px] border border-black/[0.06] overflow-hidden flex-1 flex flex-col min-h-0">
+      <div className="bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden flex-1 flex flex-col min-h-0">
         {/* Status tabs + filters */}
-        <div className="flex items-center justify-between px-5 py-4 gap-4 flex-wrap">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-black/[0.06] gap-4 flex-wrap shrink-0">
           <style>{`.no-scrollbar::-webkit-scrollbar { display: none; }`}</style>
 
           <div className="relative flex flex-1 items-center min-w-0">
@@ -588,25 +612,47 @@ function PRTable({
               }}
             >
               <Tabs value={activeTab} onValueChange={v => { setActiveTab(v); setPage(1); }}>
-                <TabsList className="bg-[#f5f7f6] p-1 h-9 rounded-[8px] border border-black/[0.06] flex shrink-0">
-                  {statusTabs.map(tab => (
-                    <TabsTrigger
-                      key={tab.key}
-                      value={tab.key}
-                      className="px-3 py-1 text-[12px] font-semibold rounded-[6px] whitespace-nowrap shrink-0 data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] flex items-center"
-                    >
-                      {tab.label}
-                      {tab.key === "awaiting_approval" && (
-                        <ActionBadge count={awaitingCount} />
-                      )}
-                      {tab.key === "ready_for_po" && (
-                        <ActionBadge count={readyForPOCount} />
-                      )}
-                      {tab.key === "action_partially_converted" && (
-                        <ActionBadge count={partialPOCount} />
-                      )}
-                    </TabsTrigger>
-                  ))}
+                <TabsList className="bg-[#f5f7f6] p-1 h-auto rounded-[10px] border-0 flex shrink-0">
+                  {statusTabs.map(tab => {
+                    const isActive = activeTab === tab.key;
+                    const urgentCount =
+                      tab.key === "awaiting_approval"
+                        ? awaitingCount
+                        : tab.key === "ready_for_po"
+                          ? readyForPOCount
+                          : tab.key === "action_partially_converted"
+                            ? partialPOCount
+                            : 0;
+                    const tabCount = isActive && !isLoading
+                      ? totalCount
+                      : tab.status === ""
+                        ? (statusCounts.all ?? 0)
+                        : (statusCounts[tab.status] ?? 0);
+                    return (
+                      <TabsTrigger
+                        key={tab.key}
+                        value={tab.key}
+                        className="px-4 py-1.5 text-[13px] font-medium rounded-[8px] whitespace-nowrap shrink-0 data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-xs data-[state=active]:font-semibold text-[#68726d] hover:text-[#0b100e] flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>{tab.label}</span>
+                        {urgentCount > 0 ? (
+                          <ActionBadge count={urgentCount} />
+                        ) : (
+                          !isTabCountsLoading && (
+                            <span
+                              className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                                isActive
+                                  ? "bg-[#e7f6f2] text-[#087f70]"
+                                  : "bg-black/[0.06] text-[#52605b]"
+                              }`}
+                            >
+                              {tabCount}
+                            </span>
+                          )
+                        )}
+                      </TabsTrigger>
+                    );
+                  })}
                 </TabsList>
               </Tabs>
             </div>
@@ -620,22 +666,22 @@ function PRTable({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a]" />
               <input
                 type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder="Search requests..."
-                className="pl-9 pr-4 h-9 rounded-[8px] border border-black/[0.12] text-[13px] w-48 focus:outline-none focus:border-[#087f70] transition-colors bg-[#f9faf9] placeholder:text-[#84908a] text-[#0b100e]"
+                placeholder="Search..."
+                className="pl-9 pr-3 h-9 rounded-[8px] border border-black/[0.08] text-[13px] w-56 focus:outline-none focus:border-[#087f70] transition-colors bg-white placeholder:text-[#84908a] text-[#0b100e]"
               />
             </div>
 
             <div className="relative">
               <button
                 onClick={() => setPriorityOpen(v => !v)}
-                className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.12] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap"
+                className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap cursor-pointer"
               >
                 {selectedPriorityLabel}
                 <ChevronDown className={`w-3.5 h-3.5 text-[#84908a] transition-transform ${priorityOpen ? "rotate-180" : ""}`} />
@@ -665,16 +711,14 @@ function PRTable({
               }}
               disabled={isLoading || isFetching}
               title="Refresh requests"
-              className="flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-black/[0.12] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] text-[13px] font-medium text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[#087f70] ${isLoading || isFetching ? "animate-spin" : ""}`} />
-              <span className="font-semibold text-[13px]">{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
+              <span>{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
             </button>
 
           </div>
         </div>
-
-        <div className="border-b border-black/[0.06] shrink-0" />
 
         {/* Table body */}
         {isError ? (
@@ -689,8 +733,8 @@ function PRTable({
           </div>
         ) : (
           <div className="flex-1 overflow-auto bg-white min-h-0">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-[#f9faf9] shadow-[0_1px_0_rgba(0,0,0,0.06)]">
+            <table className="w-full text-left border-collapse">
+              <thead>
                 <tr className="border-b border-black/[0.06]">
                   <SortableHeader title="Request No." sortKey="requestNumber" currentSort={sortConfig} onSort={handleSort} />
                   <SortableHeader title="Title" sortKey="title" currentSort={sortConfig} onSort={handleSort} />
@@ -702,13 +746,13 @@ function PRTable({
                   <SortableHeader title="Action" sortKey="action" currentSort={sortConfig} onSort={handleSort} className="text-center w-16" />
                 </tr>
               </thead>
-            <tbody>
+            <tbody className="divide-y divide-black/[0.04]">
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, rowIndex) => (
-                  <tr key={`skeleton-row-${rowIndex}`} className="border-b border-black/[0.06] hover:bg-transparent">
+                  <tr key={`skeleton-row-${rowIndex}`} className="hover:bg-transparent">
                     {Array.from({ length: columns.length }).map((_, colIndex) => (
-                      <td key={`skeleton-cell-${rowIndex}-${colIndex}`} className="px-5 py-4 whitespace-nowrap">
-                        <div className="h-4 w-full animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+                      <td key={`skeleton-cell-${rowIndex}-${colIndex}`} className="px-5 py-3.5 whitespace-nowrap">
+                        <div className="h-4 w-full animate-pulse rounded-[6px] bg-[#f0f2f1]" />
                       </td>
                     ))}
                   </tr>
@@ -741,15 +785,15 @@ function PRTable({
                   <tr
                     key={pr.purchaseRequestId}
                     onClick={() => router.push(`/procurement/purchase-request/${pr.purchaseRequestId}?outerTab=${scope}&innerTab=${activeTab}`)}
-                    className={`border-b border-black/[0.06] last:border-0 hover:bg-[#f9faf9] cursor-pointer transition-colors group ${
+                    className={`hover:bg-[#f9faf9] cursor-pointer transition-colors group text-[13px] ${
                       needsAction ? "border-l-4 border-l-[#087f70] bg-[#f0faf8]/40 hover:bg-[#f0faf8]/60" : ""
                     }`}
                   >
-                    <td className="px-5 py-4 font-semibold text-[#0b100e] font-mono text-[12px] whitespace-nowrap">{pr.requestNumber}</td>
-                    <td className="px-5 py-4">
+                    <td className="px-5 py-3.5 font-semibold text-[#0b100e] whitespace-nowrap">{pr.requestNumber}</td>
+                    <td className="px-5 py-3.5">
                       <div>
                         <p className="font-semibold text-[13px] text-[#0b100e]">{pr.title}</p>
-                        {pr.description && <p className="text-[12px] text-[#68726d] mt-0.5 truncate max-w-[200px]">{pr.description}</p>}
+                        {pr.description && <p className="text-[12px] text-[#84908a] mt-0.5 truncate max-w-[220px]">{pr.description}</p>}
                         {pendingOtherApprover && (
                           <span className="inline-flex items-center gap-1 mt-1 text-[10px] text-[#84908a] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
@@ -760,16 +804,16 @@ function PRTable({
                     </td>
 
                     {showRequester && (
-                      <td className="px-5 py-4 text-[13px] text-[#68726d]">
+                      <td className="px-5 py-3.5 font-normal text-[#68726d]">
                         {getRequesterName(pr) || <span className="text-[#84908a]">—</span>}
                       </td>
                     )}
 
-                    <td className="px-5 py-4 text-[13px] text-[#68726d]">{getDeptName(pr)}</td>
-                    <td className="px-5 py-4"><PRPriorityBadge priority={pr.priority} /></td>
-                    <td className="px-5 py-4 text-[13px] text-[#68726d] whitespace-nowrap">{formatDate(pr.neededByDate)}</td>
-                    <td className="px-5 py-4"><StatusBadge status={(pr.status === "converted_to_po" || pr.status === "partially_converted") ? pr.status : (pr.approvalStatus && pr.status !== "rejected" && pr.status !== "cancelled") ? pr.approvalStatus : pr.status} /></td>
-                    <td className="px-5 py-4" onClick={e => e.stopPropagation()}>
+                    <td className="px-5 py-3.5 font-normal text-[#68726d]">{getDeptName(pr)}</td>
+                    <td className="px-5 py-3.5"><PRPriorityBadge priority={pr.priority} /></td>
+                    <td className="px-5 py-3.5 font-normal text-[#68726d] whitespace-nowrap">{formatDate(pr.neededByDate)}</td>
+                    <td className="px-5 py-3.5"><StatusBadge className="border-transparent" status={(pr.status === "converted_to_po" || pr.status === "partially_converted") ? pr.status : (pr.approvalStatus && pr.status !== "rejected" && pr.status !== "cancelled") ? pr.approvalStatus : pr.status} /></td>
+                    <td className="px-5 py-3.5" onClick={e => e.stopPropagation()}>
                       <PRActionMenu
                         pr={pr}
                         canApprove={canApprove}
@@ -790,7 +834,7 @@ function PRTable({
         {!isLoading && !isError && totalCount > 0 && (
           <Pagination
             total={totalCount}
-            page={page}
+            page={meta?.currentPage ?? page}
             perPage={perPage}
             onPage={setPage}
             onPerPage={setPerPage}
@@ -849,38 +893,38 @@ function PurchaseRequestPage() {
   // Single outer tab — no outer switcher
   if (tabs.length === 1) {
     return (
-      <div className="space-y-5 pb-8 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
-        <ProcurementPageHeader title="Purchase requests" description="Capture demand, route approvals, and convert authorized requests into controlled purchase orders." />
+      <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
         <PRTable scope="own" initialInnerTab={innerTabFromUrl} />
       </div>
     );
   }
 
   return (
-    <div className="space-y-5 pb-8 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
-      <ProcurementPageHeader title="Purchase requests" description="Capture demand, route approvals, and convert authorized requests into controlled purchase orders." />
-      <Tabs value={outerTab} onValueChange={setOuterTab} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        <TabsList className="bg-[#f5f7f6] p-1 h-10 rounded-[10px] inline-flex max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide shrink-0">
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] overflow-x-auto max-w-full">
           {tabs.map(t => (
-            <TabsTrigger
+            <button
               key={t.key}
-              value={t.key}
-              className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-5 text-[13px] font-semibold h-full"
+              type="button"
+              onClick={() => setOuterTab(t.key)}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                outerTab === t.key
+                  ? "bg-[#087f70] text-white shadow-xs"
+                  : "text-[#68726d] hover:text-[#10231d]"
+              }`}
             >
               {t.label}
-            </TabsTrigger>
+            </button>
           ))}
-        </TabsList>
+        </div>
+      </div>
 
-        {tabs.map(t => (
-          <TabsContent key={t.key} value={t.key} className="mt-4 flex-1 flex flex-col min-h-0 overflow-hidden m-0">
-            <PRTable
-              scope={t.key as "own" | "team" | "department" | "company"}
-              initialInnerTab={outerTab === t.key ? innerTabFromUrl : undefined}
-            />
-          </TabsContent>
-        ))}
-      </Tabs>
+      <PRTable
+        key={outerTab}
+        scope={outerTab as "own" | "team" | "department" | "company"}
+        initialInnerTab={innerTabFromUrl}
+      />
     </div>
   );
 }

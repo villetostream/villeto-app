@@ -4,20 +4,22 @@ import { useMemo, useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
   Search,
-  SlidersHorizontal,
   ChevronDown,
-  Loader2,
   X,
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useGetBillPayInvoices, type BillPayInvoice } from "@/queries/bill-pay";
+import { Pagination } from "@/components/ui/custom-pagination";
+import { Skeleton } from "@/components/ui/skeleton";
 import { format, parseISO } from "date-fns";
 
 // ── Source definitions ────────────────────────────────────────────────────────
-// These map the backend `source` enum values to display labels.
 const BILL_SOURCES = [
   { value: "vendor_portal", label: "Vendor Portal" },
   { value: "email",         label: "Email" },
@@ -28,18 +30,24 @@ const BILL_SOURCES = [
 ] as const;
 
 type SourceValue = (typeof BILL_SOURCES)[number]["value"];
+type SortKey = "id" | "vendor" | "source" | "amount" | "dueDate" | "status";
 
 function getSourceLabel(raw?: string): string {
   if (!raw) return "Manual";
   const found = BILL_SOURCES.find(
-    (s) => s.value === raw.toLowerCase() || raw.toLowerCase().includes(s.value)
+    (s) => s.value === raw.toLowerCase() || raw.toLowerCase().includes(s.value),
   );
-  return found?.label ?? raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return (
+    found?.label ??
+    raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  );
 }
 
 function formatCurrency(amount: number | string, currency: string = "NGN") {
   const numeric = typeof amount === "number" ? amount : parseFloat(amount) || 0;
-  return new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(numeric);
+  return new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(
+    numeric,
+  );
 }
 
 // ── Status badge ──────────────────────────────────────────────────────────────
@@ -47,38 +55,71 @@ function StatusBadge({ status }: { status: string }) {
   switch (status?.toLowerCase()) {
     case "awaiting_approval":
       return (
-        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#fff8eb] text-[#d97706] whitespace-nowrap">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fff9e6] text-[#b27b00] whitespace-nowrap">
           Awaiting Approval
         </span>
       );
     case "ready_for_payment":
       return (
-        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#eff6ff] text-[#3b82f6] whitespace-nowrap">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f0f6ff] text-[#0066cc] whitespace-nowrap">
           Ready for Payment
         </span>
       );
     case "paid":
       return (
-        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#ecfdf5] text-[#10b981] whitespace-nowrap">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#e7f6f2] text-[#087f70] whitespace-nowrap">
           Paid
         </span>
       );
     case "draft":
       return (
-        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#f3f4f6] text-[#6b7280] whitespace-nowrap">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f5f7f6] text-[#68726d] whitespace-nowrap">
           Draft
         </span>
       );
     default:
       return (
-        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#f3f4f6] text-gray-700 capitalize whitespace-nowrap">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f5f7f6] text-[#68726d] capitalize whitespace-nowrap">
           {(status ?? "").replace(/_/g, " ")}
         </span>
       );
   }
 }
 
-// ── Source filter pill/dropdown ───────────────────────────────────────────────
+function SortableHeader({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: SortKey;
+  currentSort: { key: SortKey; direction: "asc" | "desc" } | null;
+  onSort: (key: SortKey) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
+
+// ── Source filter dropdown ────────────────────────────────────────────────────
 function SourceFilterDropdown({
   value,
   onChange,
@@ -89,10 +130,10 @@ function SourceFilterDropdown({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  // Close on outside click
   useEffect(() => {
     function handler(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node))
+        setOpen(false);
     }
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -103,11 +144,12 @@ function SourceFilterDropdown({
   return (
     <div ref={ref} className="relative">
       <button
+        type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors shrink-0 bg-white ${
+        className={`flex items-center gap-2 h-9 px-3 rounded-[8px] border text-[13px] transition-colors shrink-0 bg-white cursor-pointer ${
           value
-            ? "border-[#0da594] text-[#0da594]"
-            : "border-gray-200 text-gray-700 hover:bg-gray-50"
+            ? "border-[#087f70]/40 text-[#087f70] font-medium"
+            : "border-black/[0.08] text-[#0b100e] hover:bg-[#f9faf9]"
         }`}
       >
         {value ? (
@@ -122,27 +164,41 @@ function SourceFilterDropdown({
                 setOpen(false);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") { e.stopPropagation(); onChange(""); setOpen(false); }
+                if (e.key === "Enter") {
+                  e.stopPropagation();
+                  onChange("");
+                  setOpen(false);
+                }
               }}
-              className="ml-1 hover:text-red-500"
+              className="ml-0.5 hover:text-[#d33d44]"
             >
-              <X className="w-3 h-3" />
+              <X className="w-3.5 h-3.5" />
             </span>
           </>
         ) : (
           <>
-            Source
-            <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+            <span>Source</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-[#84908a] transition-transform ${
+                open ? "rotate-180" : ""
+              }`}
+            />
           </>
         )}
       </button>
 
       {open && (
-        <div className="absolute top-full left-0 mt-1.5 z-30 bg-white border border-black/[0.08] rounded-xl shadow-lg min-w-[170px] py-1 overflow-hidden">
+        <div className="absolute top-full right-0 mt-1.5 z-30 bg-white border border-black/[0.08] rounded-[10px] shadow-lg min-w-[170px] py-1 overflow-hidden">
           <button
-            onClick={() => { onChange(""); setOpen(false); }}
-            className={`w-full text-left px-4 py-2 text-xs transition-colors ${
-              !value ? "font-semibold text-[#0da594] bg-[#f0faf9]" : "text-gray-700 hover:bg-gray-50"
+            type="button"
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+            className={`w-full text-left px-3.5 py-2 text-[12px] transition-colors cursor-pointer ${
+              !value
+                ? "font-semibold text-[#087f70] bg-[#f0faf8]"
+                : "text-[#0b100e] hover:bg-[#f9faf9]"
             }`}
           >
             All sources
@@ -150,11 +206,15 @@ function SourceFilterDropdown({
           {BILL_SOURCES.map((src) => (
             <button
               key={src.value}
-              onClick={() => { onChange(src.value); setOpen(false); }}
-              className={`w-full text-left px-4 py-2 text-xs transition-colors ${
+              type="button"
+              onClick={() => {
+                onChange(src.value);
+                setOpen(false);
+              }}
+              className={`w-full text-left px-3.5 py-2 text-[12px] transition-colors cursor-pointer ${
                 value === src.value
-                  ? "font-semibold text-[#0da594] bg-[#f0faf9]"
-                  : "text-gray-700 hover:bg-gray-50"
+                  ? "font-semibold text-[#087f70] bg-[#f0faf8]"
+                  : "text-[#0b100e] hover:bg-[#f9faf9]"
               }`}
             >
               {src.label}
@@ -167,41 +227,58 @@ function SourceFilterDropdown({
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
-export function StandardBillsTable() {
+export function StandardBillsTable({
+  tabCounts,
+}: {
+  tabCounts?: {
+    all?: number;
+    awaiting?: number;
+    for_payment?: number;
+    paid?: number;
+  };
+} = {}) {
   const router = useRouter();
 
-  // Filters & pagination state
   const [activeTab, setActiveTab] = useState("all");
   const [search, setSearch] = useState("");
   const [debouncedSearch] = useDebounce(search.trim(), 300);
   const isSearchPending = search.trim() !== debouncedSearch;
   const [sourceFilter, setSourceFilter] = useState<SourceValue | "">("");
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortConfig, setSortConfig] = useState<{
+    key: SortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
 
-  // Reset to page 1 whenever any filter changes
   function resetPage() {
     setCurrentPage(1);
   }
 
-  // Legal entity
   const legalEntitiesQuery = useTransactionLegalEntities("finance");
   const legalEntitiesData = legalEntitiesQuery.data;
   const legalEntityId = legalEntitiesData?.data?.[0]?.legalEntityId ?? "";
 
-  // Map tab key → workflowStage query param
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [legalEntityId]);
+
   const workflowStageParam =
     activeTab === "all"
       ? undefined
       : activeTab === "awaiting"
-      ? "awaiting_approval"
-      : activeTab === "for_payment"
-      ? "ready_for_payment"
-      : activeTab; // "paid" | "draft" pass through directly
+        ? "awaiting_approval"
+        : activeTab === "for_payment"
+          ? "ready_for_payment"
+          : activeTab;
 
-  // ─── API call ──────────────────────────────────────────────────────────────
-  // GET /bill-pay/invoices?legalEntityId={id}&source={source}&workflowStage=…&search=…&page=…&limit=…
-  const { data: invoicesResponse, isLoading: isQueryLoading, isError, refetch, isFetching } = useGetBillPayInvoices(
+  const {
+    data: invoicesResponse,
+    isLoading: isQueryLoading,
+    isError,
+    refetch,
+    isFetching,
+  } = useGetBillPayInvoices(
     {
       legalEntityId,
       page: currentPage,
@@ -211,148 +288,228 @@ export function StandardBillsTable() {
       workflowStage: workflowStageParam,
     },
     {
-      // Do not fetch the old search on page 1 while the new text is settling.
       enabled: !!legalEntityId && !isSearchPending,
-    }
+    },
   );
-  const isLoading = isQueryLoading || isSearchPending || legalEntitiesQuery.isLoading;
+  const isLoading =
+    isQueryLoading || isSearchPending || legalEntitiesQuery.isLoading;
 
-  const invoices: BillPayInvoice[] = invoicesResponse?.data?.data ?? [];
+  const invoices = useMemo(() => {
+    const base: BillPayInvoice[] = invoicesResponse?.data?.data ?? [];
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "id") {
+        valA = a.invoiceNumber || "";
+        valB = b.invoiceNumber || "";
+      } else if (sortConfig.key === "vendor") {
+        valA = (
+          a.externalPayee?.name ||
+          a.vendor?.displayName ||
+          a.vendor?.legalName ||
+          ""
+        ).toLowerCase();
+        valB = (
+          b.externalPayee?.name ||
+          b.vendor?.displayName ||
+          b.vendor?.legalName ||
+          ""
+        ).toLowerCase();
+      } else if (sortConfig.key === "source") {
+        valA = getSourceLabel(a.source);
+        valB = getSourceLabel(b.source);
+      } else if (sortConfig.key === "amount") {
+        valA = Number(a.amount || 0);
+        valB = Number(b.amount || 0);
+      } else if (sortConfig.key === "dueDate") {
+        valA = a.dueDate ? new Date(a.dueDate).getTime() : 0;
+        valB = b.dueDate ? new Date(b.dueDate).getTime() : 0;
+      } else if (sortConfig.key === "status") {
+        valA = a.workflowStage || "";
+        valB = b.workflowStage || "";
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [invoicesResponse?.data?.data, sortConfig]);
+
+  const handleSort = (key: SortKey) => {
+    setSortConfig((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
+
   const meta = invoicesResponse?.data?.meta;
-
   const totalEntries = meta?.totalCount ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
-  const startEntry = totalEntries === 0 ? 0 : Math.min((currentPage - 1) * pageSize + 1, totalEntries);
-  const endEntry = Math.min(currentPage * pageSize, totalEntries);
+  const totalPages = Math.max(
+    1,
+    meta?.totalPages ?? Math.ceil(totalEntries / pageSize),
+  );
+  const safeCurrentPage = Math.min(currentPage, totalPages);
 
-  const pageNumbers = useMemo(() => {
-    const maxPagesToShow = 8;
-    return Array.from({ length: Math.min(totalPages, maxPagesToShow) }, (_, i) => i + 1);
-  }, [totalPages]);
+  useEffect(() => {
+    if (totalEntries > 0 && currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [totalEntries, currentPage, totalPages]);
 
   return (
-    <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-sm space-y-4">
+    <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
       {/* ── Toolbar ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4 shrink-0">
         {/* Status Sub-filter Tabs */}
-        <div className="flex items-center gap-1 bg-[#f3f4f6] p-1 rounded-xl max-w-full overflow-x-auto shrink-0">
+        <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
           {[
-            { key: "all",         label: "All Bills" },
-            { key: "awaiting",    label: "Awaiting Approval" },
-            { key: "for_payment", label: "For Payment" },
-            { key: "paid",        label: "Paid" },
-            { key: "draft",       label: "Draft" },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => { setActiveTab(tab.key); resetPage(); }}
-              className={`px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-all ${
-                activeTab === tab.key
-                  ? "bg-white text-gray-900 font-semibold shadow-sm"
-                  : "text-gray-500 hover:text-gray-900 font-medium"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+            { key: "all", label: "All Bills", count: tabCounts?.all },
+            { key: "awaiting", label: "Awaiting Approval", count: tabCounts?.awaiting },
+            { key: "for_payment", label: "For Payment", count: tabCounts?.for_payment },
+            { key: "paid", label: "Paid", count: tabCounts?.paid },
+            { key: "draft", label: "Draft", count: undefined },
+          ].map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.key);
+                  resetPage();
+                }}
+                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  isActive
+                    ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                    : "text-[#68726d] hover:text-[#0b100e]"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count != null && (
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                      isActive
+                        ? "bg-[#e7f6f2] text-[#087f70]"
+                        : "bg-black/[0.06] text-[#52605b]"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Search, Source filter, and settings */}
-        <div className="flex items-center gap-2 w-full lg:w-auto">
-          <div className="relative flex-1 lg:w-56">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+        {/* Search, Source filter, and Refresh */}
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
             <input
               type="text"
-              placeholder="Search vendor, invoice…"
+              placeholder="Search..."
               value={search}
-              onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#0da594] placeholder-gray-400 bg-white"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                resetPage();
+              }}
+              className="w-full h-9 pl-9 pr-8 rounded-[8px] border border-black/[0.08] text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] bg-white transition-colors"
             />
             {search && (
               <button
-                onClick={() => { setSearch(""); resetPage(); }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  resetPage();
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#84908a] hover:text-[#0b100e]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          {/* Source Filter */}
           <SourceFilterDropdown
             value={sourceFilter}
-            onChange={(v) => { setSourceFilter(v); resetPage(); }}
+            onChange={(v) => {
+              setSourceFilter(v);
+              resetPage();
+            }}
           />
 
           <button
-            title="Column settings"
-            className="flex items-center justify-center p-2 rounded-xl border border-gray-200 text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-colors shrink-0 bg-white"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
-
-          <button
+            type="button"
             onClick={() => {
               void refetch();
               toast.success("Invoices refreshed");
             }}
             disabled={isLoading || isFetching || !legalEntityId}
             title="Refresh invoices"
-            className="flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-black/[0.12] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
+            className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] text-[13px] font-medium text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#087f70] ${isLoading || isFetching ? "animate-spin" : ""}`} />
-            <span className="font-semibold text-[13px]">{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[#087f70] ${
+                isLoading || isFetching ? "animate-spin" : ""
+              }`}
+            />
+            <span>{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
           </button>
         </div>
       </div>
 
-      {/* ── Active filter pills ── */}
-      {sourceFilter && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-gray-500">Filters:</span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f0faf9] text-[#0da594] text-xs font-medium border border-[#0da594]/20">
-            Source: {BILL_SOURCES.find((s) => s.value === sourceFilter)?.label}
-            <button
-              onClick={() => { setSourceFilter(""); resetPage(); }}
-              className="hover:text-red-500 ml-0.5"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        </div>
-      )}
-
       {/* ── Table ── */}
-      <div className="overflow-x-auto -mx-5 px-5">
+      <div className="flex-1 overflow-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0da594]" />
-            Loading invoices…
+          <div className="p-5 space-y-3">
+            {[1, 2, 3, 4, 5].map((row) => (
+              <Skeleton key={row} className="h-12 w-full rounded-[8px]" />
+            ))}
           </div>
         ) : legalEntitiesQuery.isError ? (
-          <div className="py-14 text-center">
-            <p className="text-sm text-red-500">Could not load your eligible legal entities.</p>
-            <button onClick={() => void legalEntitiesQuery.refetch()} className="mt-3 text-xs font-semibold text-[#0da594] hover:underline">Try again</button>
+          <div className="py-16 text-center">
+            <p className="text-[13px] text-[#d33d44]">
+              Could not load your eligible legal entities.
+            </p>
+            <button
+              type="button"
+              onClick={() => void legalEntitiesQuery.refetch()}
+              className="mt-3 text-[13px] font-semibold text-[#087f70] hover:underline"
+            >
+              Try again
+            </button>
           </div>
         ) : !legalEntityId ? (
-          <div className="py-14 text-center">
-            <p className="text-sm font-medium text-gray-700">No eligible legal entity selected</p>
-            <p className="mt-1 text-xs text-gray-400">Select an eligible workspace, or ask an administrator to check your Bill Pay entity access.</p>
+          <div className="py-16 text-center">
+            <p className="text-[15px] font-semibold text-[#0b100e]">
+              No eligible legal entity selected
+            </p>
+            <p className="mt-1 text-[13px] text-[#68726d]">
+              Select an eligible workspace, or ask an administrator to check your
+              Bill Pay entity access.
+            </p>
           </div>
         ) : isError ? (
-          <div className="py-14 text-center">
-            <p className="text-sm text-red-500">Failed to load invoices.</p>
+          <div className="py-16 text-center">
+            <p className="text-[13px] text-[#d33d44]">
+              Failed to load invoices.
+            </p>
             <button
+              type="button"
               onClick={() => refetch()}
-              className="mt-3 text-xs font-semibold text-[#0da594] hover:underline"
+              className="mt-3 text-[13px] font-semibold text-[#087f70] hover:underline"
             >
               Try again
             </button>
           </div>
         ) : invoices.length === 0 ? (
-          <div className="py-14 text-center">
-            <p className="text-sm font-medium text-gray-700">No invoices found</p>
-            <p className="mt-1 text-xs text-gray-400">
+          <div className="py-20 text-center">
+            <p className="text-[15px] font-semibold text-[#0b100e]">
+              No invoices found
+            </p>
+            <p className="mt-1 text-[13px] text-[#68726d]">
               {sourceFilter || search.trim()
                 ? "Try adjusting your filters."
                 : "Invoices will appear here once they are created."}
@@ -361,21 +518,54 @@ export function StandardBillsTable() {
         ) : (
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-gray-100 text-[10px] font-semibold tracking-wider text-gray-400 uppercase">
-                <th className="py-3 px-4">ID</th>
-                <th className="py-3 px-4">VENDOR NAME</th>
-                <th className="py-3 px-4">SOURCE</th>
-                <th className="py-3 px-4">AMOUNT</th>
-                <th className="py-3 px-4">DUE DATE</th>
-                <th className="py-3 px-4">STATUS</th>
+              <tr className="border-b border-black/[0.06] text-[11px] font-bold tracking-wider text-[#84908a] uppercase">
+                <SortableHeader
+                  title="ID"
+                  sortKey="id"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  title="VENDOR NAME"
+                  sortKey="vendor"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  title="SOURCE"
+                  sortKey="source"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  title="AMOUNT"
+                  sortKey="amount"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  title="DUE DATE"
+                  sortKey="dueDate"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  title="STATUS"
+                  sortKey="status"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-black/[0.04]">
               {invoices.map((inv: BillPayInvoice, idx: number) => {
                 const id = inv.vendorInvoiceId;
-                const displayId = inv.invoiceNumber || `—`;
+                const displayId = inv.invoiceNumber || "—";
                 const vendorName =
-                  inv.externalPayee?.name || inv.vendor?.displayName || inv.vendor?.legalName || "—";
+                  inv.externalPayee?.name ||
+                  inv.vendor?.displayName ||
+                  inv.vendor?.legalName ||
+                  "—";
                 const nextDue = inv.dueDate
                   ? format(parseISO(inv.dueDate.slice(0, 10)), "dd MMM yyyy")
                   : "—";
@@ -384,24 +574,24 @@ export function StandardBillsTable() {
                   <tr
                     key={id || idx}
                     onClick={() => router.push(`/bill-pay/${id}`)}
-                    className="hover:bg-gray-50/70 transition-colors cursor-pointer group"
+                    className="hover:bg-[#f9faf9] transition-colors cursor-pointer text-[13px]"
                   >
-                    <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                    <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                       {displayId}
                     </td>
-                    <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                    <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                       {vendorName}
                     </td>
-                    <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                    <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                       {getSourceLabel(inv.source)}
                     </td>
-                    <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                    <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                       {formatCurrency(inv.amount, inv.currency)}
                     </td>
-                    <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                    <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                       {nextDue}
                     </td>
-                    <td className="py-4 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-5 whitespace-nowrap">
                       <StatusBadge status={inv.workflowStage} />
                     </td>
                   </tr>
@@ -413,59 +603,18 @@ export function StandardBillsTable() {
       </div>
 
       {/* ── Pagination footer ── */}
-      {!isLoading && invoices.length > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 text-xs text-gray-500 border-t border-gray-100">
-          <div className="flex items-center gap-3">
-            <span>
-              Showing {startEntry}–{endEntry} of {totalEntries} entries
-            </span>
-            <div className="relative inline-flex items-center">
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  resetPage();
-                }}
-                className="appearance-none bg-white border border-gray-200 rounded-lg px-3 py-1 pr-6 text-xs text-gray-700 font-medium focus:outline-none focus:border-[#0da594] cursor-pointer"
-              >
-                {[4, 8, 10, 20, 50, 100].map((n) => (
-                  <option key={n} value={n}>{n}</option>
-                ))}
-              </select>
-              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none text-gray-400" />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              Previous
-            </button>
-            {pageNumbers.map((p) => (
-              <button
-                key={p}
-                onClick={() => setCurrentPage(p)}
-                className={`w-8 h-8 rounded-lg text-xs font-medium transition-colors ${
-                  p === currentPage
-                    ? "bg-[#0da594] text-white font-semibold shadow-sm"
-                    : "text-gray-700 hover:bg-gray-100"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+      {!isLoading && totalEntries > 0 && (
+        <Pagination
+          total={totalEntries}
+          page={safeCurrentPage}
+          perPage={pageSize}
+          totalPages={totalPages}
+          onPage={setCurrentPage}
+          onPerPage={(size) => {
+            setPageSize(size);
+            resetPage();
+          }}
+        />
       )}
     </div>
   );

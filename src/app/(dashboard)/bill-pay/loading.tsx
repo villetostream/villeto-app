@@ -1,3 +1,5 @@
-import PageLoading from '@/components/ui/page-loading';  
-  
-export default PageLoading; 
+import { TablePageSkeleton } from "@/components/ui/skeletons";
+
+export default function Loading() {
+  return <TablePageSkeleton topTabs={3} tableTabs={4} columns={6} rows={8} />;
+}

@@ -282,20 +282,6 @@ function PODetailPage() {
   const can    = useAuthStore(s => s.can);
   const user   = useAuthStore(s => s.user);
 
-  const { data: catData } = useGetProcurementCategories();
-  const categories = catData?.data || [];
-
-  const getCategoryName = (categoryId?: string | null) => {
-    if (!categoryId) return null;
-    for (const cat of categories) {
-      if (cat.categoryId === categoryId) return cat.name;
-      for (const sub of ((cat as any).subcategories || cat.children || [])) {
-        if (sub.categoryId === categoryId) return sub.name;
-      }
-    }
-    return null;
-  };
-
   const outerTab = searchParams.get("outerTab") || "own";
   const innerTab = searchParams.get("innerTab") || undefined;
   const isOwnScope = outerTab === "own";
@@ -333,6 +319,29 @@ function PODetailPage() {
     usePurchaseOrderFulfillmentsReceipts(id);
   const { data: disputesTimelineData, refetch: refetchDisputes } =
     usePurchaseOrderDisputesTimeline(id);
+  const needsCategoryTreeLookup = Boolean(
+    modal === "line_items" ||
+      isDetailModalOpen ||
+      editingLineItem ||
+      (data?.data?.lineItems ?? []).some(
+        (li: any) => Boolean(li?.categoryId && !li?.categoryName && !li?.category?.name),
+      ),
+  );
+  const { data: catData } = useGetProcurementCategories({
+    enabled: needsCategoryTreeLookup,
+  });
+  const categories = catData?.data || [];
+
+  const getCategoryName = (categoryId?: string | null) => {
+    if (!categoryId) return null;
+    for (const cat of categories) {
+      if (cat.categoryId === categoryId) return cat.name;
+      for (const sub of ((cat as any).subcategories || cat.children || [])) {
+        if (sub.categoryId === categoryId) return sub.name;
+      }
+    }
+    return null;
+  };
   const refetch = async () => {
     await Promise.all([refetchBase(), refetchFulfillments(), refetchDisputes()]);
   };

@@ -1,6 +1,17 @@
 "use client";
 import { workspaceFetch } from "@/features/entity-workspace/fetch";
-import { useEntityWorkspaceStore, workspaceReadOnly } from "@/features/entity-workspace/store";
+import {
+  useEntityWorkspaceStore,
+  workspaceQueryKey,
+  workspaceReadOnly,
+} from "@/features/entity-workspace/store";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
+import {
+  fetchNotificationsList,
+  NOTIFICATIONS_LIST_KEY,
+  resolveNotificationMessageIds,
+} from "@/components/notifications/notification";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
@@ -253,7 +264,10 @@ function CategoryChip({ category }: { category: string }) {
   );
 }
 
-import { useNotificationCountStore } from "@/hooks/useNotificationCount";
+import {
+  NOTIFICATION_SSE_EVENT,
+  useNotificationCountStore,
+} from "@/hooks/useNotificationCount";
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -267,158 +281,69 @@ function InboxWorkspaceView() {
   const generation = useEntityWorkspaceStore((state) => state.generation);
   const readOnly = workspaceReadOnly();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const queryClient = useQueryClient();
+  const queryKey = workspaceQueryKey(NOTIFICATIONS_LIST_KEY);
   const setGlobalUnreadCount = useNotificationCountStore(
     (s) => s.setUnreadCount,
   );
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const {
+    data: rawNotifications = [],
+    isLoading: loading,
+    isRefetching: refreshing,
+    refetch,
+  } = useQuery({
+    queryKey,
+    enabled: isAuthenticated,
+    staleTime: STALE_TIMES.NORMAL,
+    queryFn: ({ signal }) => fetchNotificationsList(signal),
+  });
+
+  const [resolvedById, setResolvedById] = useState<Record<string, string>>({});
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [markingId, setMarkingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<NotificationItem | null>(null);
 
-  const sseAbortRef = useRef<AbortController | null>(null);
+  const notifications = rawNotifications.map((n) =>
+    resolvedById[n.id] ? { ...n, resolvedMessage: resolvedById[n.id] } : n,
+  );
 
   // ── Auth headers ─────────────────────────────────────────────────────────────
   const authHeaders = useCallback((): Record<string, string> => {
     return { "Content-Type": "application/json" };
   }, []);
 
-  // ── Fetch all ────────────────────────────────────────────────────────────────
   const fetchAll = useCallback(
-    async (quiet = false) => {
-      if (!quiet) setLoading(true);
-      else setRefreshing(true);
-      try {
-        const res = await workspaceFetch(apiUrl("events/notifications/all"), {
-          headers: authHeaders(),
-          credentials: "include",
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json: unknown = await res.json();
-        if (useEntityWorkspaceStore.getState().generation !== generation)
-          return;
-        const jsonRecord = asRecord(json);
-        const rawList = Array.isArray(json) ? json : asArray(jsonRecord.data);
-        const list = rawList.filter(isRecord).map(asRecord);
-        const raw = list
-          .map(normalise)
-          .sort(
-            (a, b) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-          );
-        setNotifications(raw);
-
-        // Resolve IDs async
-        Promise.all(
-          raw.map(async (n) => {
-            const msg = n.message ?? "";
-            if (!msg.match(UUID_RE)) return n;
-            try {
-              return {
-                ...n,
-                resolvedMessage: await resolveMessageIds(msg),
-              };
-            } catch {
-              return n;
-            }
-          }),
-        ).then((resolved) => {
-          if (useEntityWorkspaceStore.getState().generation === generation)
-            setNotifications(resolved);
-        });
-      } catch (err) {
-        logger.error("[Inbox] fetchAll error:", err);
-      } finally {
-        if (useEntityWorkspaceStore.getState().generation === generation) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
+    async (_quiet = false) => {
+      await refetch();
     },
-    [authHeaders, generation],
+    [refetch],
   );
 
-  useEffect(() => {
-    queueMicrotask(() => {
-      void fetchAll();
-    });
-  }, [fetchAll]);
-
-  // ── SSE ──────────────────────────────────────────────────────────────────────
+  // Subscribe to the global singleton SSE event stream instead of opening a
+  // duplicate /events/notifications SSE connection on /inbox.
   useEffect(() => {
     if (!isAuthenticated) return;
-    const controller = new AbortController();
-    sseAbortRef.current = controller;
-    let buffer = "";
-
-    (async () => {
-      try {
-        const res = await workspaceFetch(apiUrl("events/notifications"), {
-          headers: {
-            Accept: "text/event-stream",
-            "Cache-Control": "no-cache",
-          },
-          credentials: "include",
-          signal: controller.signal,
-        });
-        if (!res.ok || !res.body) return;
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-          logger.log("[SSE Raw Text Received (Inbox)]:", chunk);
-          buffer += chunk;
-
-          const blocks = buffer.split("\n\n");
-          buffer = blocks.pop() ?? "";
-
-          for (const block of blocks) {
-            let eventData = "";
-            for (const line of block.split("\n")) {
-              if (line.startsWith("data:"))
-                eventData += line.slice(5).trimStart();
-            }
-            if (!eventData || eventData === ":") continue;
-            try {
-              const parsed = JSON.parse(eventData);
-              logger.log("[SSE Raw Payload (Inbox Page)]:", parsed);
-              const incoming = normalise(asRecord(parsed));
-              const msg = incoming.message ?? "";
-              const resolvedMessage = msg.match(UUID_RE)
-                ? await resolveMessageIds(msg).catch(() => msg)
-                : msg;
-              if (useEntityWorkspaceStore.getState().generation !== generation)
-                return;
-              setNotifications((prev) => {
-                const idx = prev.findIndex((n) => n.id === incoming.id);
-                const updated = { ...incoming, resolvedMessage };
-                if (idx !== -1) {
-                  const copy = [...prev];
-                  copy[idx] = updated;
-                  return copy;
-                }
-                return [updated, ...prev];
-              });
-            } catch {
-              /* heartbeat */
-            }
-          }
+    const onSseEvent = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (!isRecord(detail)) return;
+      const incoming = normalise(asRecord(detail));
+      queryClient.setQueryData<NotificationItem[]>(queryKey, (prev) => {
+        if (!prev) return [incoming];
+        const idx = prev.findIndex((n) => n.id === incoming.id);
+        if (idx !== -1) {
+          const copy = [...prev];
+          copy[idx] = { ...copy[idx], ...incoming };
+          return copy;
         }
-      } catch (err: unknown) {
-        if (!(isRecord(err) && err.name === "AbortError"))
-          logger.error("[Inbox] SSE error:", err);
-      }
-    })();
-    return () => controller.abort();
-  }, [isAuthenticated, generation]);
+        return [incoming, ...prev];
+      });
+    };
+    window.addEventListener(NOTIFICATION_SSE_EVENT, onSseEvent);
+    return () => window.removeEventListener(NOTIFICATION_SSE_EVENT, onSseEvent);
+  }, [isAuthenticated, queryClient, queryKey]);
 
   // ── Mark single read ─────────────────────────────────────────────────────────
   const markRead = useCallback(
@@ -432,8 +357,8 @@ function InboxWorkspaceView() {
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         if (useEntityWorkspaceStore.getState().generation !== generation) return;
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+        queryClient.setQueryData<NotificationItem[]>(queryKey, (prev) =>
+          (prev ?? []).map((n) => (n.id === id ? { ...n, isRead: true } : n)),
         );
         setSelected((prev) =>
           prev?.id === id ? { ...prev, isRead: true } : prev,
@@ -444,7 +369,7 @@ function InboxWorkspaceView() {
         setMarkingId(null);
       }
     },
-    [authHeaders, markingId, generation, readOnly],
+    [authHeaders, markingId, generation, queryClient, queryKey, readOnly],
   );
 
   // ── Mark all read ────────────────────────────────────────────────────────────
@@ -458,7 +383,9 @@ function InboxWorkspaceView() {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (useEntityWorkspaceStore.getState().generation !== generation) return;
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      queryClient.setQueryData<NotificationItem[]>(queryKey, (prev) =>
+        (prev ?? []).map((n) => ({ ...n, isRead: true })),
+      );
       setSelected((prev) => (prev ? { ...prev, isRead: true } : prev));
     } catch {
       if (useEntityWorkspaceStore.getState().generation === generation)
@@ -466,7 +393,7 @@ function InboxWorkspaceView() {
     } finally {
       setMarkingAllRead(false);
     }
-  }, [authHeaders, markingAllRead, fetchAll, generation, readOnly]);
+  }, [authHeaders, markingAllRead, fetchAll, generation, queryClient, queryKey, readOnly]);
 
   // ── Derived lists ────────────────────────────────────────────────────────────
   const tabFilter =
@@ -480,11 +407,46 @@ function InboxWorkspaceView() {
     );
   });
 
+  // Resolve UUID display names only for the currently visible top slice (+ selected item)
+  useEffect(() => {
+    let cancelled = false;
+    const candidates = [
+      ...(selected ? [selected] : []),
+      ...filtered.slice(0, 15),
+    ];
+    void Promise.all(
+      candidates.map(async (n) => {
+        const msg = n.message ?? "";
+        if (n.resolvedMessage || resolvedById[n.id] || !msg.match(UUID_RE)) {
+          return null;
+        }
+        const resolved = await resolveNotificationMessageIds(msg);
+        return resolved !== msg ? ([n.id, resolved] as const) : null;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const updates = entries.filter(
+        (entry): entry is readonly [string, string] => entry !== null,
+      );
+      if (updates.length > 0) {
+        setResolvedById((prev) => ({
+          ...prev,
+          ...Object.fromEntries(updates),
+        }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [filtered, selected, resolvedById]);
+
   const totalUnread = notifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
-    setGlobalUnreadCount(totalUnread);
-  }, [totalUnread, setGlobalUnreadCount]);
+    if (!loading) {
+      setGlobalUnreadCount(totalUnread);
+    }
+  }, [loading, totalUnread, setGlobalUnreadCount]);
   // ─── Render ──────────────────────────────────────────────────────────────────
 
   return (

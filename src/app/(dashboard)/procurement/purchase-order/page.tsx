@@ -15,7 +15,7 @@ import { Pagination } from "@/components/ui/custom-pagination";
 import { usePurchaseOrders, usePurchaseOrderApprovalDecision, useIssuePurchaseOrder, type PurchaseOrderRecord } from "@/queries/procurement/purchase-orders";
 import { usePoChangeRequests } from "@/queries/procurement/po-change-requests";
 import { useGetVendors } from "@/queries/procurement/purchase-requests";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -27,7 +27,6 @@ import {
 } from "@/components/ui/select";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { ProcurementPageHeader } from "@/components/procurement/ProcurementWorkspace";
 
 function ActionBadge({ count }: { count: number }) {
   if (count <= 0) return null;
@@ -212,22 +211,22 @@ function SortableHeader({ title, sortKey, currentSort, onSort, className }: { ti
   
   // Exclude Action column from being sortable
   if (sortKey === "action") {
-    return <th className={`px-5 py-3.5 text-left text-[11px] font-semibold text-[#84908a] uppercase tracking-widest bg-[#f9faf9] ${className || ""}`}>{title}</th>;
+    return <th className={`px-5 py-3.5 text-left text-[11px] font-bold text-[#84908a] uppercase tracking-wider bg-white sticky top-0 z-10 whitespace-nowrap ${className || ""}`}>{title}</th>;
   }
 
   return (
     <th 
-      className={`px-5 py-3.5 text-left text-[11px] font-semibold text-[#84908a] uppercase tracking-widest bg-[#f9faf9] cursor-pointer hover:bg-black/[0.02] transition-colors select-none ${className || ""}`}
+      className={`px-5 py-3.5 text-left text-[11px] font-bold text-[#84908a] uppercase tracking-wider bg-white sticky top-0 z-10 whitespace-nowrap cursor-pointer group hover:text-[#0b100e] transition-colors select-none ${className || ""}`}
       onClick={() => onSort(sortKey)}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="inline-flex items-center gap-1.5">
         <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
         {isSorted ? (
           currentSort.direction === 'asc' 
-            ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" /> 
-            : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+            ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" /> 
+            : <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
         ) : (
-          <ChevronsUpDown className="w-3.5 h-3.5 opacity-40 hover:opacity-100" />
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
         )}
       </div>
     </th>
@@ -260,6 +259,7 @@ function POTable({
   const [search, setSearch]       = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [vendorFilter, setVendorFilter] = useState("all");
+  const [vendorSelectOpen, setVendorSelectOpen] = useState(false);
   const [page, setPage]           = useState(1);
   const [perPage, setPerPage]     = useState(10);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
@@ -294,7 +294,9 @@ function POTable({
     return () => clearTimeout(h);
   }, [search]);
 
-  const { data: vendorsResponse } = useGetVendors();
+  const { data: vendorsResponse } = useGetVendors({
+    enabled: vendorSelectOpen || vendorFilter !== "all",
+  });
   const vendors = vendorsResponse?.data || [];
 
   const activeTabCfg   = statusTabs.find(t => t.key === activeTab);
@@ -319,6 +321,26 @@ function POTable({
     { view: "count", enabled: showPOApprovalCount, select: (d) => d.meta?.totalCount ?? 0 }
   );
   const awaitingCount = showPOApprovalCount ? ((approvalCountData as unknown as number) ?? 0) : 0;
+
+  // Lightweight overview query for per-tab count badges
+  const { data: tabCountsData, isLoading: isTabCountsLoading } = usePurchaseOrders(
+    1, 200, undefined, undefined, undefined, scope,
+    { staleTime: 60_000 }
+  );
+  const statusCounts = useMemo(() => {
+    const raw = tabCountsData?.data ?? [];
+    const items = isMyScope
+      ? raw
+      : raw.filter(po => String(po.status || "").toLowerCase() !== "draft");
+    const counts: Record<string, number> = {
+      all: isMyScope ? (tabCountsData?.meta?.totalCount ?? items.length) : items.length,
+    };
+    for (const item of items) {
+      const s = String(item.status || "").toLowerCase();
+      counts[s] = (counts[s] ?? 0) + 1;
+    }
+    return counts;
+  }, [tabCountsData, isMyScope]);
 
   // Active vendor price change proposals pending buyer review
   const { data: pendingChangesData } = usePoChangeRequests(
@@ -441,8 +463,8 @@ function POTable({
         isPending={approvalDecision.isPending}
       />
 
-      <div className="bg-white rounded-[14px] border border-black/[0.06] overflow-hidden flex-1 flex flex-col min-h-0">
-        <div className="flex items-center justify-between px-5 py-4 gap-4 flex-wrap">
+      <div className="bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden flex-1 flex flex-col min-h-0">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-black/[0.06] gap-4 flex-wrap shrink-0">
           <style>{`.no-scrollbar::-webkit-scrollbar { display: none; }`}</style>
 
           <div className="relative flex flex-1 items-center min-w-0">
@@ -461,16 +483,39 @@ function POTable({
               }}
             >
               <Tabs value={activeTab} onValueChange={v => { setActiveTab(v); setPage(1); }}>
-                <TabsList className="bg-[#f5f7f6] p-1 h-9 rounded-[8px] border border-black/[0.06] flex shrink-0">
-                  {statusTabs.map(tab => (
-                    <TabsTrigger
-                      key={tab.key} value={tab.key}
-                      className="px-3 py-1 text-[12px] font-semibold rounded-[6px] whitespace-nowrap shrink-0 data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] flex items-center"
-                    >
-                      {tab.label}
-                      {tab.key === "awaiting_approval" && canApprove && <ActionBadge count={awaitingCount} />}
-                    </TabsTrigger>
-                  ))}
+                <TabsList className="bg-[#f5f7f6] p-1 h-auto rounded-[10px] border-0 flex shrink-0">
+                  {statusTabs.map(tab => {
+                    const isActive = activeTab === tab.key;
+                    const showUrgent = tab.key === "awaiting_approval" && canApprove && awaitingCount > 0;
+                    const tabCount = isActive && !isLoading
+                      ? (isMyScope ? meta.totalCount : purchaseOrders.length)
+                      : tab.statusFilter === ""
+                        ? (statusCounts.all ?? 0)
+                        : (statusCounts[tab.statusFilter] ?? 0);
+                    return (
+                      <TabsTrigger
+                        key={tab.key} value={tab.key}
+                        className="px-4 py-1.5 text-[13px] font-medium rounded-[8px] whitespace-nowrap shrink-0 data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-xs data-[state=active]:font-semibold text-[#68726d] hover:text-[#0b100e] flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>{tab.label}</span>
+                        {showUrgent ? (
+                          <ActionBadge count={awaitingCount} />
+                        ) : (
+                          !isTabCountsLoading && (
+                            <span
+                              className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                                isActive
+                                  ? "bg-[#e7f6f2] text-[#087f70]"
+                                  : "bg-black/[0.06] text-[#52605b]"
+                              }`}
+                            >
+                              {tabCount}
+                            </span>
+                          )
+                        )}
+                      </TabsTrigger>
+                    );
+                  })}
                 </TabsList>
               </Tabs>
             </div>
@@ -481,15 +526,20 @@ function POTable({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a]" />
-              <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search POs…"
-                className="pl-9 pr-4 h-9 rounded-[8px] border border-black/[0.12] text-[13px] w-48 focus:outline-none focus:border-[#087f70] bg-[#f9faf9] placeholder:text-[#84908a] text-[#0b100e] transition-colors" />
+              <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search..."
+                className="pl-9 pr-3 h-9 rounded-[8px] border border-black/[0.08] text-[13px] w-56 focus:outline-none focus:border-[#087f70] bg-white placeholder:text-[#84908a] text-[#0b100e] transition-colors" />
             </div>
 
-            <Select value={vendorFilter} onValueChange={v => { setVendorFilter(v); setPage(1); }}>
-              <SelectTrigger className="w-40 h-9 rounded-[8px] bg-white border-black/[0.12] text-[13px] text-[#0b100e] hover:bg-[#f9faf9] transition-colors">
+            <Select
+              open={vendorSelectOpen}
+              onOpenChange={setVendorSelectOpen}
+              value={vendorFilter}
+              onValueChange={v => { setVendorFilter(v); setPage(1); }}
+            >
+              <SelectTrigger className="w-40 h-9 rounded-[8px] bg-white border-black/[0.08] text-[13px] text-[#0b100e] hover:bg-[#f9faf9] transition-colors">
                 <SelectValue placeholder="All Vendors" />
               </SelectTrigger>
               <SelectContent>
@@ -507,20 +557,18 @@ function POTable({
               }}
               disabled={isLoading || isFetching}
               title="Refresh purchase orders"
-              className="flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-black/[0.12] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] text-[13px] font-medium text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[#087f70] ${isLoading || isFetching ? "animate-spin" : ""}`} />
-              <span className="font-semibold text-[13px]">{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
+              <span>{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
             </button>
 
           </div>
         </div>
 
-        <div className="border-b border-black/[0.06] shrink-0" />
-
         <div className="overflow-auto flex-1 min-h-0 bg-white">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-[#f9faf9] shadow-[0_1px_0_rgba(0,0,0,0.06)]">
+          <table className="w-full text-left border-collapse">
+            <thead>
               <tr className="border-b border-black/[0.06]">
                 <SortableHeader title="PO Number" sortKey="poNumber" currentSort={sortConfig} onSort={handleSort} />
                 {showRequester && <SortableHeader title="Requester" sortKey="requester" currentSort={sortConfig} onSort={handleSort} />}
@@ -532,13 +580,13 @@ function POTable({
                 <SortableHeader title="Action" sortKey="action" currentSort={sortConfig} onSort={handleSort} className="text-right" />
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-black/[0.04]">
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, rowIndex) => (
-                  <tr key={`skeleton-row-${rowIndex}`} className="border-b border-black/[0.06] hover:bg-transparent">
+                  <tr key={`skeleton-row-${rowIndex}`} className="hover:bg-transparent">
                     {Array.from({ length: colSpan }).map((_, colIndex) => (
-                      <td key={`skeleton-cell-${rowIndex}-${colIndex}`} className="px-5 py-4 whitespace-nowrap">
-                        <div className="h-4 w-full animate-pulse rounded-[4px] bg-[#f0f2f1]" />
+                      <td key={`skeleton-cell-${rowIndex}-${colIndex}`} className="px-5 py-3.5 whitespace-nowrap">
+                        <div className="h-4 w-full animate-pulse rounded-[6px] bg-[#f0f2f1]" />
                       </td>
                     ))}
                   </tr>
@@ -585,11 +633,11 @@ function POTable({
                   <tr
                     key={id}
                     onClick={() => navigateToDetail(id)}
-                    className={`border-b border-black/[0.06] last:border-0 hover:bg-[#f9faf9] transition-colors cursor-pointer ${
+                    className={`hover:bg-[#f9faf9] transition-colors cursor-pointer text-[13px] ${
                       needsAction ? "border-l-4 border-l-[#087f70] bg-[#f0faf8]/40 hover:bg-[#f0faf8]/60" : ""
                     }`}
                   >
-                    <td className="px-5 py-4 font-semibold text-[#0b100e] text-[13px] whitespace-nowrap">
+                    <td className="px-5 py-3.5 font-semibold text-[#0b100e] whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <span>{po.poNumber}</span>
                         {hasPendingChange && (
@@ -600,16 +648,16 @@ function POTable({
                         )}
                       </div>
                     </td>
-                    {showRequester && <td className="px-5 py-4 text-[13px] text-[#0b100e] whitespace-nowrap">{requester || "—"}</td>}
-                    <td className="px-5 py-4 text-[13px] text-[#68726d] whitespace-nowrap">{vendorLabel}</td>
-                    <td className="px-5 py-4 text-[13px] text-[#68726d]">{po.departmentName || "N/A"}</td>
-                    <td className="px-5 py-4 text-[13px] text-[#68726d] whitespace-nowrap">{formattedDate}</td>
-                    <td className="px-5 py-4 text-[13px] font-semibold text-[#0b100e]">
+                    {showRequester && <td className="px-5 py-3.5 font-normal text-[#68726d] whitespace-nowrap">{requester || "—"}</td>}
+                    <td className="px-5 py-3.5 font-normal text-[#68726d] whitespace-nowrap">{vendorLabel}</td>
+                    <td className="px-5 py-3.5 font-normal text-[#68726d]">{po.departmentName || "N/A"}</td>
+                    <td className="px-5 py-3.5 font-normal text-[#68726d] whitespace-nowrap">{formattedDate}</td>
+                    <td className="px-5 py-3.5 font-semibold text-[#0b100e]">
                       {Number(po.totalAmount).toLocaleString("en-US", { style: "currency", currency: po.currency || "USD" })}
                     </td>
-                    <td className="px-5 py-4 whitespace-nowrap">
+                    <td className="px-5 py-3.5 whitespace-nowrap">
                       <div className="flex flex-col items-start gap-1">
-                        <StatusBadge status={effectiveStatus} />
+                        <StatusBadge status={effectiveStatus} className="border-transparent" />
                         {hasPendingChange && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
@@ -618,7 +666,7 @@ function POTable({
                         )}
                       </div>
                     </td>
-                    <td className="px-5 py-4" onClick={e => e.stopPropagation()}>
+                    <td className="px-5 py-3.5" onClick={e => e.stopPropagation()}>
                       {isMyScope ? (
                         <MyPOActionMenu onView={() => navigateToDetail(id)} />
                       ) : (
@@ -642,15 +690,14 @@ function POTable({
           </table>
         </div>
 
-        <div className="border-t border-black/[0.06]">
-          <Pagination
-            total={meta.totalCount}
-            page={meta.currentPage}
-            perPage={meta.limit}
-            onPage={setPage}
-            onPerPage={setPerPage}
-          />
-        </div>
+        <Pagination
+          total={meta.totalCount}
+          page={meta.currentPage ?? page}
+          perPage={perPage}
+          totalPages={meta.totalPages}
+          onPage={setPage}
+          onPerPage={setPerPage}
+        />
       </div>
     </>
   );
@@ -681,11 +728,16 @@ function PurchaseOrderPage() {
   const [outerTab, setOuterTab] = useState(validTab);
   const innerTabFromUrl = searchParams.get("innerTab") ?? undefined;
 
-  // Badge count for the outer "All POs" tab label
+  // Badge count for the outer "All POs" tab label — uses view="count" so it
+  // deduplicates cleanly with POTable's inner approvalCountData query!
   const elevatedScope = policies.purchaseOrders.listScope ?? "own";
   const { data: outerBadgeData } = usePurchaseOrders(
     1, 1, "pending_approval", undefined, undefined, elevatedScope,
-    { enabled: canApprovePO && elevatedScope !== "company" && (hasCompanyPOScope || hasTeamPOScope), select: d => d.meta?.totalCount ?? 0 }
+    {
+      view: "count",
+      enabled: canApprovePO && elevatedScope !== "company" && (hasCompanyPOScope || hasTeamPOScope),
+      select: d => d.meta?.totalCount ?? 0,
+    }
   );
   const outerAwaitingCount = elevatedScope === "company" ? 0 : ((outerBadgeData as unknown as number) ?? 0);
 
@@ -701,8 +753,7 @@ function PurchaseOrderPage() {
   // If user only has own scope, skip the outer tabs entirely
   if (outerTabs.length === 1) {
     return (
-      <div className="space-y-5 pb-8 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
-        <ProcurementPageHeader title="Purchase orders" description="Turn approved demand into clear supplier commitments and keep every order visible through delivery." />
+      <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
         <POTable scope="own" outerTabKey="own" initialInnerTab={innerTabFromUrl} />
       </div>
     );
@@ -716,31 +767,33 @@ function PurchaseOrderPage() {
   };
 
   return (
-    <div className="space-y-5 pb-8 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
-      <ProcurementPageHeader title="Purchase orders" description="Turn approved demand into clear supplier commitments and keep every order visible through delivery." />
-      <Tabs value={outerTab} onValueChange={setOuterTab} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        <TabsList className="bg-[#f5f7f6] p-1 h-10 rounded-[10px] inline-flex max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide shrink-0">
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] overflow-x-auto max-w-full">
           {outerTabs.map(t => (
-            <TabsTrigger
+            <button
               key={t.key}
-              value={t.key}
-              className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-5 text-[13px] font-semibold h-full flex items-center gap-1"
+              type="button"
+              onClick={() => setOuterTab(t.key)}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer ${
+                outerTab === t.key
+                  ? "bg-[#087f70] text-white shadow-xs"
+                  : "text-[#68726d] hover:text-[#10231d]"
+              }`}
             >
               {t.label}
               {t.key === "all" && canApprovePO && <ActionBadge count={outerAwaitingCount} />}
-            </TabsTrigger>
+            </button>
           ))}
-        </TabsList>
-        {outerTabs.map(t => (
-          <TabsContent key={t.key} value={t.key} className="mt-4 flex-1 flex flex-col min-h-0 overflow-hidden m-0">
-            <POTable
-              scope={tabToScope(t.key)}
-              outerTabKey={t.key as "own" | "all"}
-              initialInnerTab={outerTab === t.key ? innerTabFromUrl : undefined}
-            />
-          </TabsContent>
-        ))}
-      </Tabs>
+        </div>
+      </div>
+
+      <POTable
+        key={outerTab}
+        scope={tabToScope(outerTab)}
+        outerTabKey={outerTab as "own" | "all"}
+        initialInnerTab={innerTabFromUrl}
+      />
     </div>
   );
 }

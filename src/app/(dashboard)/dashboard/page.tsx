@@ -104,7 +104,8 @@ export default function DashboardPage() {
   const prsReadyForConversion = countStatistics(prStats.data, ["approved", "partially_converted"]);
   const recentPRs = requests;
   const poScope = policies.purchaseOrders.listScope ?? "own";
-  const poStats = useListStatistics(PROCUREMENT_KEYS.PURCHASE_ORDERS, QUERY_KEYS.procurement.purchaseOrders, { scope: poScope }, policies.purchaseOrders.canView);
+  const poStatsScope = poScope === "own" ? "my" : "all";
+  const poStats = useListStatistics(PROCUREMENT_KEYS.PURCHASE_ORDERS, QUERY_KEYS.procurement.purchaseOrders, { scope: poStatsScope }, policies.purchaseOrders.canView);
   const poLoading = poStats.isLoading;
   const openStatuses = ["approved", "issued", "acknowledged", "ready_for_delivery", "partially_delivered"];
   const receivingOrders = countStatistics(poStats.data, openStatuses.filter(status => status !== "approved"));
@@ -171,13 +172,8 @@ export default function DashboardPage() {
     pendingExpenses;
 
   const expLoading = expenseStats.isLoading;
-  const isAnyLoading =
-    prLoading || prStats.isLoading || approvalCount.isLoading ||
-    poLoading ||
-    entityLoading ||
-    expLoading ||
-    usersLoading ||
-    vendorsLoading;
+  const spendLoading = poLoading || expLoading || entityLoading;
+  const actionsLoading = prStats.isLoading || approvalCount.isLoading || expLoading;
 
   return (
     <div className="space-y-6 pb-12 h-full">
@@ -229,14 +225,14 @@ export default function DashboardPage() {
           subtitle={otherCurrenciesLabel}
           icon={<BadgeDollarSign />}
           color="teal"
-          isLoading={isAnyLoading}
+          isLoading={spendLoading}
         />
         <MetricCard
           title="Pending Actions"
           value={totalPendingActions.toString()}
           icon={<CalendarClock />}
           color="amber"
-          isLoading={isAnyLoading}
+          isLoading={actionsLoading}
         />
         {canViewVendors && (
           <MetricCard
@@ -244,7 +240,7 @@ export default function DashboardPage() {
             value={activeVendors.toString()}
             icon={<Store />}
             color="blue"
-            isLoading={isAnyLoading}
+            isLoading={vendorsLoading}
           />
         )}
         {canViewUsers && (
@@ -253,7 +249,7 @@ export default function DashboardPage() {
             value={totalUsers.toString()}
             icon={<Users />}
             color="purple"
-            isLoading={isAnyLoading}
+            isLoading={usersLoading}
           />
         )}
       </section>
@@ -272,7 +268,7 @@ export default function DashboardPage() {
             href="/expenses"
             color="emerald"
             visible={policies.expenses.canView}
-            isLoading={isAnyLoading}
+            isLoading={expLoading}
             stats={[
               {
                 label: "Pending approval",
@@ -294,7 +290,7 @@ export default function DashboardPage() {
               policies.purchaseRequests.canView ||
               policies.purchaseOrders.canView
             }
-            isLoading={isAnyLoading}
+            isLoading={prStats.isLoading || poLoading}
             stats={[
               {
                 label: "Open Requests",
@@ -313,7 +309,7 @@ export default function DashboardPage() {
             href="/vendors"
             color="blue"
             visible={canViewVendors}
-            isLoading={isAnyLoading}
+            isLoading={vendorsLoading}
             stats={[
               { label: "Total Vendors", value: vendorsList.length.toString() },
               { label: "Verified", value: activeVendors.toString() },
@@ -326,7 +322,7 @@ export default function DashboardPage() {
             href="/people"
             color="purple"
             visible={canViewUsers}
-            isLoading={isAnyLoading}
+            isLoading={usersLoading}
             stats={[
               { label: "Total Members", value: totalUsers.toString() },
               {
@@ -348,7 +344,7 @@ export default function DashboardPage() {
             href="/accounting"
             color="amber"
             visible={policies.accounting.canView}
-            isLoading={isAnyLoading}
+            isLoading={entityLoading}
             stats={[
               { label: "Base Currency", value: code },
               {
@@ -365,7 +361,7 @@ export default function DashboardPage() {
             href="/bill-pay"
             color="indigo"
             visible={policies.billPay.canViewInvoices}
-            isLoading={isAnyLoading}
+            isLoading={false}
             stats={[
               { label: "Payments", value: "0" },
               { label: "Invoices", value: "0" },
@@ -477,7 +473,7 @@ export default function DashboardPage() {
                   detail="Review submitted requests"
                   href="/procurement/purchase-request?innerTab=approve"
                   tone="amber"
-                  isLoading={isAnyLoading}
+                  isLoading={approvalCount.isLoading}
                 />
               )}
               {policies.purchaseRequests.canConvertToPurchaseOrder && (
@@ -487,7 +483,7 @@ export default function DashboardPage() {
                   detail="Convert approved requests"
                   href="/procurement/purchase-request?innerTab=convert"
                   tone="indigo"
-                  isLoading={isAnyLoading}
+                  isLoading={prStats.isLoading}
                 />
               )}
               {policies.purchaseOrders.canView && (
@@ -497,7 +493,7 @@ export default function DashboardPage() {
                   detail="Track active deliveries"
                   href="/procurement/confirmation"
                   tone="blue"
-                  isLoading={isAnyLoading}
+                  isLoading={poLoading}
                 />
               )}
               {policies.accounting.canView && (
@@ -511,7 +507,7 @@ export default function DashboardPage() {
                   detail="Prepare invoice controls"
                   href="/accounting"
                   tone="teal"
-                  isLoading={isAnyLoading}
+                  isLoading={entityLoading}
                 />
               )}
             </div>

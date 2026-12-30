@@ -84,13 +84,13 @@ export default function DashboardLayoutContent({
     };
   }, []);
 
-  // Ensure the premium splash screen is visible long enough to play its animation
-  // when the user first boots the app or logs in.
+  // Brief splash floor to avoid flash on instant cached loads without stalling
+  // workspace bootstrap by 1.2s on every reload.
   const [minSplashTimeMet, setMinSplashTimeMet] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => {
       setMinSplashTimeMet(true);
-    }, 1200);
+    }, 300);
     return () => clearTimeout(timer);
   }, []);
 

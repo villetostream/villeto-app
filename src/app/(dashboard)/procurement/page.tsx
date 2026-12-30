@@ -70,7 +70,8 @@ function ProcurementOverviewPage() {
   const requests = prResponse?.data || [];
   const orders = poResponse?.data || [];
   const prStats = useListStatistics(PROCUREMENT_KEYS.PURCHASE_REQUESTS, QUERY_KEYS.procurement.purchaseRequests, { scope: prScope }, policies.purchaseRequests.canView);
-  const poStats = useListStatistics(PROCUREMENT_KEYS.PURCHASE_ORDERS, QUERY_KEYS.procurement.purchaseOrders, { scope: poScope }, policies.purchaseOrders.canView);
+  const poStatsScope = poScope === "own" ? "my" : "all";
+  const poStats = useListStatistics(PROCUREMENT_KEYS.PURCHASE_ORDERS, QUERY_KEYS.procurement.purchaseOrders, { scope: poStatsScope }, policies.purchaseOrders.canView);
   const approvals = countStatistics(prStats.data, ["submitted"]);
   const conversion = countStatistics(prStats.data, ["approved"]);
   const receivingStatuses = ["issued", "acknowledged", "ready_for_delivery", "partially_delivered"];
@@ -96,7 +97,8 @@ function ProcurementOverviewPage() {
       </span>
     ) : null;
 
-  const isAnyLoading = loadingPr || loadingPo || entityLoading || prStats.isLoading || poStats.isLoading;
+  const prMetricsLoading = prStats.isLoading;
+  const poMetricsLoading = poStats.isLoading || entityLoading;
 
   return (
     <div className="space-y-5 pb-8">
@@ -119,14 +121,14 @@ function ProcurementOverviewPage() {
           detail="Submitted into approval"
           icon={<CalendarClock className="size-4" />}
           tone="amber"
-          isLoading={isAnyLoading}
+          isLoading={prMetricsLoading}
         />
         <ProcurementMetric
           label="Ready for conversion"
           value={conversion}
           detail="Approved requests without a PO"
           icon={<CircleCheck className="size-4" />}
-          isLoading={isAnyLoading}
+          isLoading={prMetricsLoading}
         />
         <ProcurementMetric
           label="Open commitments"
@@ -138,7 +140,7 @@ function ProcurementOverviewPage() {
           }
           icon={<ShoppingCart className="size-4" />}
           tone="blue"
-          isLoading={isAnyLoading}
+          isLoading={poMetricsLoading}
         />
         <ProcurementMetric
           label="In receiving"
@@ -146,7 +148,7 @@ function ProcurementOverviewPage() {
           detail="Awaiting complete delivery"
           icon={<Truck className="size-4" />}
           tone="rose"
-          isLoading={isAnyLoading}
+          isLoading={poMetricsLoading}
         />
       </div>
 

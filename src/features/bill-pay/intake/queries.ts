@@ -1,5 +1,9 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
-import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
 import { useAxios } from "@/hooks/useAxios";
 import { POLL_INTERVALS, STALE_TIMES } from "@/lib/constants/stale-times";
 import type { PaginatedResult } from "../shared/types";
@@ -63,6 +67,7 @@ export function useGetBillPayIntakes(
       return res.data.data as PaginatedResult<BillPayIntake>;
     },
     staleTime: STALE_TIMES.LIVE,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       query.state.data?.data?.some((intake: BillPayIntake) =>

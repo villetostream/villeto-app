@@ -142,58 +142,54 @@ function People() {
 
     return (
         <div className="flex flex-col space-y-6 h-full pb-2">
-            {/* Stats Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {statCards.map((stat) => (
-                        <StatsCard
-                            key={stat.label}
-                            title={stat.label}
-                            value={stat.value}
-                            isLoading={
-                                statistics.isLoading
-                            }
-                            accentColor={stat.bgColor}
-                            icon={<stat.icon className="w-4 h-4" style={{ color: stat.bgColor }} />}
-                            subtitle={
-                                <span className="text-[11px] text-[#68726d]">{stat.description}</span>
-                            }
-                        />
-                    ))}
-                </div>
-
                 {/* Tabs */}
                 <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full flex-1 flex flex-col min-h-0">
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 shrink-0">
-                        <TabsList className="bg-[#f5f7f6] p-1 h-10 rounded-[10px] inline-flex border border-black/[0.05]">
+                        <TabsList className="inline-flex h-auto rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
                                 <PermissionGuard anyOf={["user.manage"]}>
                                     <TabsTrigger
                                         value="all-users"
-                                        className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-5 text-[13px] font-semibold h-full"
+                                        className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer gap-1.5"
                                     >
-                                        Invited Users
+                                        <span>Invited Users</span>
+                                        {!statistics.isLoading && (
+                                            <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${activeTab === "all-users" ? "bg-white/20 text-white" : "bg-black/[0.06] text-[#52605b]"}`}>
+                                                {statistics.data?.totalUsers ?? 0}
+                                            </span>
+                                        )}
                                     </TabsTrigger>
                                 </PermissionGuard>
                                 <PermissionGuard anyOf={["role.manage"]}>
                                     <TabsTrigger
                                         value="roles"
-                                        className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-5 text-[13px] font-semibold h-full"
+                                        className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer gap-1.5"
                                     >
-                                        Roles
+                                        <span>Roles</span>
+                                        {!statistics.isLoading && (
+                                            <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${activeTab === "roles" ? "bg-white/20 text-white" : "bg-black/[0.06] text-[#52605b]"}`}>
+                                                {statistics.data?.roles ?? 0}
+                                            </span>
+                                        )}
                                     </TabsTrigger>
                                 </PermissionGuard>
                                 <PermissionGuard anyOf={["user.directory.read", "user.manage"]}>
                                     <TabsTrigger
                                         value="directory"
                                         data-tour="directory-tab"
-                                        className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-5 text-[13px] font-semibold h-full"
+                                        className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer gap-1.5"
                                     >
-                                        Directory
+                                        <span>Directory</span>
+                                        {!statistics.isLoading && (
+                                            <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${activeTab === "directory" ? "bg-white/20 text-white" : "bg-black/[0.06] text-[#52605b]"}`}>
+                                                {directoryTotalCount}
+                                            </span>
+                                        )}
                                     </TabsTrigger>
                                 </PermissionGuard>
                                 <PermissionGuard anyOf={["legal_entity.assignment.view", "legal_entity.assignment.manage"]}>
                                     <TabsTrigger
                                         value="entity-assignments"
-                                        className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-5 text-[13px] font-semibold h-full gap-2"
+                                        className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors gap-2 cursor-pointer"
                                     >
                                         <Building2 className="h-4 w-4" />
                                         Entity Assignments

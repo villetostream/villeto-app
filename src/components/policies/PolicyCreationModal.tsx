@@ -893,7 +893,7 @@ export default function PolicyCreationModal({
   const expCatApi = useCategoryChoices(open && step === 2, categorySearch);
   const categoryIdentity = useEntityWorkspaceStore(s => `${s.identity}:${s.generation}`);
   const [categoryLabels, setCategoryLabels] = useState<{ identity: string; values: Record<string, CategoryChoice> }>({ identity: categoryIdentity, values: {} });
-  const { data: legalEntitiesResponse } = useLegalEntities();
+  const { data: legalEntitiesResponse } = useLegalEntities({ enabled: open });
   const legalEntities = legalEntitiesResponse?.data || [];
   const workspaceSelection = useEntityWorkspaceStore((s) => s.selection);
 

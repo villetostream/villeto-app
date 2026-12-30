@@ -1,5 +1,10 @@
 import { isAxiosError } from "axios";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { invalidateVendorManagement } from "./cache";
 import {
   useEntityWorkspaceStore,
@@ -856,6 +861,7 @@ export const useVendorNetworkList = (
       return normalizeListPayload(response.data, params.page, params.limit);
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
   });
 };
 
@@ -895,6 +901,7 @@ export const useMyVendorsList = (
       }
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
   });
 };
 
@@ -944,6 +951,7 @@ export const useMasterVendorList = (
       }
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
   });
 };
 
@@ -1456,6 +1464,7 @@ export const useVendorSitesV2 = (
       }
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
   });
 };
 
@@ -1512,13 +1521,13 @@ export const useVendorEntityRelationships = (
   const isReady = legalEntityId !== undefined || workspaceHydrated;
 
   return useQuery({
-    queryKey: [
+    queryKey: workspaceQueryKey([
       "vendor-management",
       "entity-relationships",
       vendorId,
       effectiveEntityHeader || "none",
       workspaceGeneration,
-    ],
+    ]),
     enabled: enabled && !!vendorId && isReady,
     queryFn: async () => {
       try {

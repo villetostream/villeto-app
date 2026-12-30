@@ -35,8 +35,8 @@ export interface RecurringProfile {
   poRemainingAmount?: string | null;
   description: string;
   cadence: RecurringCadence;
-  firstExpectedInvoiceDate: string;
-  firstBillingDate?: string;
+  firstBillingDate: string;
+  firstExpectedInvoiceDate?: string;
   nextExpectedDate: string | null;
   endDate: string | null;
   expectedAmount: string | null;
@@ -105,7 +105,7 @@ export interface RecurringInput {
   purchaseOrderId?: string | null;
   description: string;
   cadence: RecurringCadence;
-  firstExpectedInvoiceDate: string;
+  firstBillingDate: string;
   endDate?: string | null;
   expectedAmount?: string | null;
   variancePercent?: number | null;

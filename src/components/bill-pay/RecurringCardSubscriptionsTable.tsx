@@ -4,14 +4,11 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
   Search,
-  MoreHorizontal,
-  Eye,
-  Loader2,
   X,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -19,19 +16,8 @@ import { toast } from "sonner";
 import { Cards } from "iconsax-reactjs";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Pagination } from "@/components/ui/custom-pagination";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
 import {
@@ -40,13 +26,15 @@ import {
 } from "@/queries/bill-pay/recurring-card";
 import { resolveRecurringEntityId } from "./recurring-entity";
 
-const STATUS_OPTIONS = [
-  { value: "",       label: "All states" },
+const STATUS_TABS = [
+  { value: "",       label: "All" },
   { value: "draft",  label: "Draft" },
   { value: "active", label: "Active" },
   { value: "paused", label: "Paused" },
   { value: "ended",  label: "Ended" },
 ] as const;
+
+type SortKey = "merchant" | "description" | "amount" | "cadence" | "chargeDate" | "status";
 
 function formatCurrency(amount: string | number | null, currency: string = "NGN") {
   if (amount == null || amount === "") return "Variable";
@@ -54,14 +42,47 @@ function formatCurrency(amount: string | number | null, currency: string = "NGN"
   return new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(numeric);
 }
 
+function SortableHeader({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: SortKey;
+  currentSort: { key: SortKey; direction: "asc" | "desc" } | null;
+  onSort: (key: SortKey) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
+
 export function RecurringCardSubscriptionsTable() {
   const router = useRouter();
   const entities = useTransactionLegalEntities("finance");
   const options = entities.data?.data?.filter((entity) => entity.legalEntityId !== "all") || [];
-  const [selectedEntityId, setSelectedEntityId] = useState("");
+  const [selectedEntityId] = useState("");
   const workspaceSelection = useEntityWorkspaceStore((state) => state.selection);
   const primaryAssignmentId = useEntityWorkspaceStore(
-    (state) => state.snapshot?.primaryAssignment?.legalEntityId || null
+    (state) => state.snapshot?.primaryAssignment?.legalEntityId || null,
   );
   const legalEntityId = resolveRecurringEntityId(options, {
     workspaceEnabled: entities.workspaceEnabled,
@@ -76,7 +97,11 @@ export function RecurringCardSubscriptionsTable() {
 
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortConfig, setSortConfig] = useState<{
+    key: SortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
 
   const subscriptionsQuery = useRecurringCardSubscriptions(
     {
@@ -86,7 +111,7 @@ export function RecurringCardSubscriptionsTable() {
       page,
       limit: pageSize,
     },
-    Boolean(legalEntityId && !isSearchPending)
+    Boolean(legalEntityId && !isSearchPending),
   );
 
   const isLoading = subscriptionsQuery.isLoading || isSearchPending || entities.isLoading;
@@ -94,41 +119,86 @@ export function RecurringCardSubscriptionsTable() {
   const isFetching = subscriptionsQuery.isFetching;
 
   const meta = subscriptionsQuery.data?.meta;
-  const subscriptions = subscriptionsQuery.data?.data || [];
+  const subscriptions = useMemo(() => {
+    const base = subscriptionsQuery.data?.data || [];
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "merchant") {
+        valA = (a.merchantName || "").toLowerCase();
+        valB = (b.merchantName || "").toLowerCase();
+      } else if (sortConfig.key === "description") {
+        valA = (a.description || "").toLowerCase();
+        valB = (b.description || "").toLowerCase();
+      } else if (sortConfig.key === "amount") {
+        valA = Number(a.expectedAmount || 0);
+        valB = Number(b.expectedAmount || 0);
+      } else if (sortConfig.key === "cadence") {
+        valA = a.cadence || "";
+        valB = b.cadence || "";
+      } else if (sortConfig.key === "chargeDate") {
+        valA = a.firstExpectedChargeDate ? new Date(a.firstExpectedChargeDate).getTime() : 0;
+        valB = b.firstExpectedChargeDate ? new Date(b.firstExpectedChargeDate).getTime() : 0;
+      } else if (sortConfig.key === "status") {
+        valA = a.status || "";
+        valB = b.status || "";
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [subscriptionsQuery.data?.data, sortConfig]);
+
+  const handleSort = (key: SortKey) => {
+    setSortConfig((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
+
   const totalEntries = meta?.totalCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
-  const startEntry = totalEntries === 0 ? 0 : Math.min((page - 1) * pageSize + 1, totalEntries);
-  const endEntry = Math.min(page * pageSize, totalEntries);
-
-  const pageNumbers = useMemo(() => {
-    const maxPagesToShow = 6;
-    return Array.from({ length: Math.min(totalPages, maxPagesToShow) }, (_, i) => i + 1);
-  }, [totalPages]);
 
   return (
-    <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-sm space-y-4">
+    <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
       {/* ── Toolbar ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h3 className="text-sm font-semibold text-[#10231d]">Company Card Subscriptions</h3>
-          <p className="mt-0.5 text-xs text-[#68726d]">
-            Merchants charge the company card directly. Subscriptions are monitored for cycle and amount variance.
-          </p>
+      <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4 shrink-0">
+        <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.value || "all"}
+              type="button"
+              onClick={() => {
+                setStatus(tab.value);
+                setPage(1);
+              }}
+              className={`px-4 py-1.5 rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+                status === tab.value
+                  ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                  : "text-[#68726d] hover:text-[#0b100e]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Search */}
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
           <div className="relative flex-1 sm:w-56">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
             <input
               type="text"
-              placeholder="Search merchant, plan…"
+              placeholder="Search..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70] focus:ring-1 focus:ring-[#087f70]/20 placeholder-gray-400 bg-white"
+              className="w-full h-9 pl-9 pr-8 rounded-[8px] border border-black/[0.08] text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] bg-white transition-colors"
             />
             {search && (
               <button
@@ -137,32 +207,12 @@ export function RecurringCardSubscriptionsTable() {
                   setSearch("");
                   setPage(1);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#84908a] hover:text-[#0b100e]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-
-          {/* Status select (Custom Dropdown) */}
-          <Select
-            value={status || "all"}
-            onValueChange={(val) => {
-              setStatus(val === "all" ? "" : val);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="h-9 px-3 rounded-xl border-gray-200 text-xs bg-white text-gray-700 w-32">
-              <SelectValue placeholder="All states" />
-            </SelectTrigger>
-            <SelectContent className="rounded-xl border-black/[0.08] shadow-lg">
-              <SelectItem value="all" className="text-xs">All states</SelectItem>
-              <SelectItem value="draft" className="text-xs">Draft</SelectItem>
-              <SelectItem value="active" className="text-xs">Active</SelectItem>
-              <SelectItem value="paused" className="text-xs">Paused</SelectItem>
-              <SelectItem value="ended" className="text-xs">Ended</SelectItem>
-            </SelectContent>
-          </Select>
 
           <button
             type="button"
@@ -172,57 +222,58 @@ export function RecurringCardSubscriptionsTable() {
             }}
             disabled={isLoading || isFetching || !legalEntityId}
             title="Refresh card subscriptions"
-            className="flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-black/[0.12] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
+            className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] text-[13px] font-medium text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#087f70] ${isLoading || isFetching ? "animate-spin" : ""}`} />
-            <span className="font-semibold text-[13px]">{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
+            <span>{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
           </button>
         </div>
       </div>
 
       {/* ── Table ── */}
-      <div className="overflow-x-auto -mx-5 px-5">
+      <div className="flex-1 overflow-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
-            <Loader2 className="w-4 h-4 animate-spin text-[#087f70]" />
-            Loading card subscriptions…
+          <div className="p-5 space-y-3">
+            {[1, 2, 3, 4, 5].map((row) => (
+              <Skeleton key={row} className="h-12 w-full rounded-[8px]" />
+            ))}
           </div>
         ) : entities.isError ? (
-          <div className="py-14 text-center">
-            <p className="text-sm text-red-500">Could not load legal entity access.</p>
+          <div className="py-16 text-center">
+            <p className="text-[13px] text-[#d33d44]">Could not load legal entity access.</p>
             <button
               type="button"
               onClick={() => void entities.refetch()}
-              className="mt-3 text-xs font-semibold text-[#087f70] hover:underline"
+              className="mt-3 text-[13px] font-semibold text-[#087f70] hover:underline"
             >
               Try again
             </button>
           </div>
         ) : !legalEntityId ? (
-          <div className="py-14 text-center">
-            <p className="text-sm font-medium text-gray-700">No finance-eligible legal entity selected</p>
-            <p className="mt-1 text-xs text-gray-400">
+          <div className="py-16 text-center">
+            <p className="text-[15px] font-semibold text-[#0b100e]">No finance-eligible legal entity selected</p>
+            <p className="mt-1 text-[13px] text-[#68726d]">
               Select one eligible legal entity to view company card subscriptions.
             </p>
           </div>
         ) : isError ? (
-          <div className="py-14 text-center">
-            <p className="text-sm text-red-500">Failed to load card subscriptions.</p>
+          <div className="py-16 text-center">
+            <p className="text-[13px] text-[#d33d44]">Failed to load card subscriptions.</p>
             <button
               type="button"
               onClick={() => void subscriptionsQuery.refetch()}
-              className="mt-3 text-xs font-semibold text-[#087f70] hover:underline"
+              className="mt-3 text-[13px] font-semibold text-[#087f70] hover:underline"
             >
               Try again
             </button>
           </div>
         ) : subscriptions.length === 0 ? (
-          <div className="py-14 text-center">
-            <div className="w-12 h-12 rounded-full bg-[#f0faf8] mx-auto flex items-center justify-center mb-3">
-              <Cards variant="Bulk" className="w-6 h-6 text-[#087f70]" />
+          <div className="py-20 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-[#f5f7f6] mx-auto flex items-center justify-center mb-4">
+              <Cards variant="Bulk" className="w-7 h-7 text-[#84908a]" />
             </div>
-            <p className="text-sm font-medium text-gray-700">No card subscriptions found</p>
-            <p className="mt-1 text-xs text-gray-400 max-w-sm mx-auto">
+            <p className="text-[15px] font-semibold text-[#0b100e]">No card subscriptions found</p>
+            <p className="mt-1 text-[13px] text-[#68726d] max-w-sm mx-auto">
               {search || status
                 ? "Try adjusting your search or filters."
                 : "Set up a company card subscription to monitor recurring charges from SaaS and software vendors."}
@@ -231,54 +282,55 @@ export function RecurringCardSubscriptionsTable() {
               <Button
                 type="button"
                 onClick={() => router.push("/bill-pay/add-recurring")}
-                className="mt-4 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+                className="mt-4 h-9 rounded-[8px] bg-[#087f70] hover:bg-[#076a5e] text-white text-[13px] font-semibold"
               >
-                <Plus className="w-3.5 h-3.5 mr-1.5" /> Set Up Card Subscription
+                <Plus className="w-4 h-4 mr-1.5" /> Set Up Card Subscription
               </Button>
             )}
           </div>
         ) : (
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-gray-100 text-[10px] font-semibold tracking-wider text-gray-400 uppercase">
-                <th className="py-3 px-4">MERCHANT</th>
-                <th className="py-3 px-4">PLAN / SUBSCRIPTION</th>
-                <th className="py-3 px-4">EXPECTED AMOUNT</th>
-                <th className="py-3 px-4">CADENCE</th>
-                <th className="py-3 px-4">FIRST CHARGE DATE</th>
-                <th className="py-3 px-4">STATUS</th>
+              <tr className="border-b border-black/[0.06] text-[11px] font-bold tracking-wider text-[#84908a] uppercase">
+                <SortableHeader title="MERCHANT" sortKey="merchant" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="PLAN / SUBSCRIPTION" sortKey="description" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="EXPECTED AMOUNT" sortKey="amount" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="CADENCE" sortKey="cadence" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="FIRST CHARGE DATE" sortKey="chargeDate" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="STATUS" sortKey="status" currentSort={sortConfig} onSort={handleSort} />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-black/[0.04]">
               {subscriptions.map((row: RecurringCardSubscription) => (
                 <tr
                   key={row.recurringCardSubscriptionId}
                   onClick={() =>
                     router.push(
-                      `/bill-pay/recurring-card-subscriptions/${row.recurringCardSubscriptionId}`
+                      `/bill-pay/recurring-card-subscriptions/${row.recurringCardSubscriptionId}`,
                     )
                   }
-                  className="hover:bg-gray-50/70 transition-colors cursor-pointer group"
+                  className="hover:bg-[#f9faf9] transition-colors cursor-pointer text-[13px]"
                 >
-                  <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                  <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                     {row.merchantName}
                   </td>
-                  <td className="py-4 px-4 text-xs font-normal text-gray-600 max-w-[200px] truncate">
+                  <td className="py-3.5 px-5 font-normal text-[#68726d] max-w-[220px] truncate">
                     {row.description}
                   </td>
-                  <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                  <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                     {formatCurrency(row.expectedAmount, row.currency)}
                   </td>
-                  <td className="py-4 px-4 text-xs font-medium text-gray-700 capitalize whitespace-nowrap">
+                  <td className="py-3.5 px-5 font-normal text-[#68726d] capitalize whitespace-nowrap">
                     {row.cadence}
                   </td>
-                  <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                  <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                     {row.firstExpectedChargeDate}
                   </td>
-                  <td className="py-4 px-4 whitespace-nowrap">
+                  <td className="py-3.5 px-5 whitespace-nowrap">
                     <StatusBadge
                       status={row.status}
                       label={row.status === "draft" ? "Draft · Monitoring Pending" : undefined}
+                      className="border-transparent"
                     />
                   </td>
                 </tr>
@@ -290,66 +342,17 @@ export function RecurringCardSubscriptionsTable() {
 
       {/* ── Pagination Footer ── */}
       {!isLoading && totalEntries > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 text-xs text-gray-500 border-t border-gray-100">
-          <div className="flex items-center gap-3">
-            <span>
-              Showing {startEntry}–{endEntry} of {totalEntries} entries
-            </span>
-            <div className="relative inline-flex items-center">
-              <Select
-                value={String(pageSize)}
-                onValueChange={(val) => {
-                  setPageSize(Number(val));
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="h-8 px-2.5 text-xs bg-white border-gray-200 rounded-lg text-gray-700">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl border-black/[0.08] shadow-lg">
-                  {[10, 20, 50].map((size) => (
-                    <SelectItem key={size} value={String(size)} className="text-xs">
-                      {size} / page
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            {pageNumbers.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPage(p)}
-                className={`min-w-8 h-8 px-2 rounded-lg text-xs font-semibold transition-colors ${
-                  page === p
-                    ? "bg-[#087f70] text-white"
-                    : "text-gray-600 hover:bg-gray-100"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        <Pagination
+          total={totalEntries}
+          page={page}
+          perPage={pageSize}
+          totalPages={totalPages}
+          onPage={setPage}
+          onPerPage={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
       )}
     </div>
   );

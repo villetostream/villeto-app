@@ -1,9 +1,7 @@
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import NewExpenseHeaderAction from "@/components/expenses/NewExpenseHeaderAction";
-import { StatsCard } from "@/components/dashboard/landing/StatCard";
 import ExpenseTable from "@/components/expenses/table/ExpenseTable";
 import {
   personalExpenseColumns,
@@ -12,10 +10,11 @@ import {
 import { useSearchParams, useRouter } from "next/navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import { usePersonalExpenses, useCompanyExpenses, useDraftExpenses, invalidateAllExpenseQueries, CompanyExpenseReport } from "@/lib/react-query/expenses";
 import { PersonalExpensesSkeleton } from "@/components/expenses/PersonalExpensesSkeleton";
 import { getCompanyColumns } from "@/components/expenses/table/companyColumns";
-import { FileText, Clock, CheckCircle2, Banknote, Search, Plus, RefreshCw } from "lucide-react";
+import { Search, Plus, RefreshCw } from "lucide-react";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import type { ColumnDef } from "@tanstack/react-table";
 import withPermissions from "@/components/permissions/permission-protected-routes";
@@ -44,10 +43,6 @@ function Reimbursements() {
   const policies = useAuthorizationPolicies();
   const authReady = policies.ready;
 
-  const categoriesApi = useGetExpenseCategoriesWithPoliciesApi();
-  const hasApplicablePolicy = hasCategoryWithPolicy(categoriesApi.data?.data);
-  const canCreatePolicy = useAuthStore((s) => s.can)("policy", "create");
-
   // ── Scope derivation (safe: false until auth is ready) ───────────────────
   const hasTeamScope    = authReady && policies.expenses.canReadDepartment && policies.expenses.teamReportScope !== null;
   const hasCompanyScope = authReady && policies.expenses.canReadCompany;
@@ -71,6 +66,12 @@ function Reimbursements() {
     return outerTabs[0]?.key ?? "personal-expenses";
   }, [authReady, tabFromUrl, outerTabs]);
 
+  const categoriesApi = useGetExpenseCategoriesWithPoliciesApi({
+    enabled: authReady && outerTab === "personal-expenses",
+  });
+  const hasApplicablePolicy = hasCategoryWithPolicy(categoriesApi.data?.data);
+  const canCreatePolicy = useAuthStore((s) => s.can)("policy", "create");
+
   useEffect(() => {
     if (!authReady) return;
     const valid = !tabFromUrl || outerTabs.some(t => t.key === tabFromUrl);
@@ -85,32 +86,63 @@ function Reimbursements() {
   const [companyActiveTab, setCompanyActiveTab] = useState("all");
   const [teamActiveTab,    setTeamActiveTab]    = useState("all");
   const [personalActiveTab, setPersonalActiveTab] = useState("all");
+  const [clientFilterActive, setClientFilterActive] = useState(false);
   
   const noopFilterChange = useCallback((_d: unknown) => {}, []);
 
-  // ── Pagination ────────────────────────────────────────────────────────────
+  // ── Pagination (driven by Backend meta: page + limit default 20, max 100) ─
   const pageParam = searchParams.get("page");
-  const page = useMemo(() => {
+  const urlPage = useMemo(() => {
     if (pageParam && /^\d+$/.test(pageParam)) {
       return Math.max(1, parseInt(pageParam, 10));
     }
     return 1;
   }, [pageParam]);
-  const [limit] = useState(100);
+
+  const [companyPage, setCompanyPage] = useState(1);
+  const [teamPage, setTeamPage] = useState(1);
+  const [personalPage, setPersonalPage] = useState(urlPage);
+  const [pageSize, setPageSize] = useState(20);
+
+  useEffect(() => {
+    setPersonalPage(urlPage);
+  }, [urlPage]);
+
+  const updatePersonalPage = useCallback(
+    (nextPage: number) => {
+      const safeNext = Math.max(1, nextPage);
+      setPersonalPage(safeNext);
+      const params = new URLSearchParams(searchParams.toString());
+      if (safeNext > 1) {
+        params.set("page", String(safeNext));
+      } else {
+        params.delete("page");
+      }
+      router.replace(`/expenses?${params.toString()}`, { scroll: false });
+    },
+    [router, searchParams],
+  );
 
   // Persist current tab + page for back-navigation
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const activePage =
+      outerTab === "company-expenses"
+        ? companyPage
+        : outerTab === "team-expenses"
+          ? teamPage
+          : personalPage;
     sessionStorage.setItem("expensesReturnTab", outerTab);
-    sessionStorage.setItem("expensesReturnPage", String(page));
-  }, [outerTab, page]);
+    sessionStorage.setItem("expensesReturnPage", String(activePage));
+  }, [outerTab, companyPage, teamPage, personalPage]);
 
   const handleTabChange = (value: string) => {
+    setClientFilterActive(false);
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", value);
-    if (value === "personal-expenses" && page > 1) {
-      params.set("page", String(page));
-    } else if (value !== "personal-expenses") {
+    if (value === "personal-expenses" && personalPage > 1) {
+      params.set("page", String(personalPage));
+    } else {
       params.delete("page");
     }
     router.replace(`/expenses?${params.toString()}`, { scroll: false });
@@ -134,19 +166,61 @@ function Reimbursements() {
     staleTime: STALE_TIMES.LIVE,
   };
 
+  const statusParamForTab = (tabKey: string): string | undefined => {
+    switch (tabKey) {
+      case "pending":
+        return "submitted";
+      case "approved":
+        return "approved";
+      case "rejected":
+        return "rejected";
+      case "paid":
+        return "paid";
+      default:
+        return undefined;
+    }
+  };
+
+  const effectiveLimit = clientFilterActive ? 100 : pageSize;
+  const isPersonalTab = outerTab === "personal-expenses";
+  const isPersonalDraftOnly = personalActiveTab === "draft";
+  const personalStatusParam = statusParamForTab(personalActiveTab);
+  const companyStatusParam = statusParamForTab(companyActiveTab);
+  const teamStatusParam = statusParamForTab(teamActiveTab);
+
   const {
     data: personalExpensesData,
     isLoading: isLoadingPersonalExpenses,
     isFetching: isFetchingPersonalExpenses,
     error: personalExpensesError,
     refetch: refetchPersonalExpenses,
-  } = usePersonalExpenses(page, limit, undefined, undefined, undefined, outerTab === "personal-expenses", queryOptions);
+  } = usePersonalExpenses(
+    clientFilterActive ? 1 : personalPage,
+    effectiveLimit,
+    personalStatusParam,
+    undefined,
+    undefined,
+    isPersonalTab && !isPersonalDraftOnly,
+    queryOptions,
+  );
 
+  // When viewing the Draft tab (or All tab page 1), fetch a full page of drafts;
+  // on other status tabs, fetch limit=1 strictly for `meta.totalCount` on the Draft KPI card.
+  const shouldFetchFullDraftPage =
+    isPersonalTab &&
+    (isPersonalDraftOnly ||
+      (personalActiveTab === "all" && (clientFilterActive || personalPage === 1)));
   const {
     data: draftExpensesData,
     isLoading: isLoadingDrafts,
     isFetching: isFetchingDrafts,
-  } = useDraftExpenses(page, limit, undefined, undefined, { ...queryOptions, enabled: authReady && outerTab === "personal-expenses" });
+  } = useDraftExpenses(
+    isPersonalDraftOnly && !clientFilterActive ? personalPage : 1,
+    shouldFetchFullDraftPage ? effectiveLimit : 1,
+    undefined,
+    undefined,
+    { ...queryOptions, enabled: authReady && isPersonalTab },
+  );
 
   const {
     data: companyExpensesData,
@@ -154,7 +228,16 @@ function Reimbursements() {
     isFetching: isFetchingCompanyExpenses,
     error: companyExpensesError,
     refetch: refetchCompanyExpenses,
-  } = useCompanyExpenses(page, limit, "company", undefined, undefined, hasCompanyScope && outerTab === "company-expenses", queryOptions);
+  } = useCompanyExpenses(
+    clientFilterActive ? 1 : companyPage,
+    effectiveLimit,
+    "company",
+    undefined,
+    undefined,
+    hasCompanyScope && outerTab === "company-expenses",
+    queryOptions,
+    companyStatusParam,
+  );
 
   const {
     data: teamExpensesData,
@@ -162,7 +245,16 @@ function Reimbursements() {
     isFetching: isFetchingTeamExpenses,
     error: teamExpensesError,
     refetch: refetchTeamExpenses,
-  } = useCompanyExpenses(page, limit, policies.expenses.teamReportScope ?? "team", undefined, undefined, hasTeamScope && outerTab === "team-expenses", queryOptions);
+  } = useCompanyExpenses(
+    clientFilterActive ? 1 : teamPage,
+    effectiveLimit,
+    policies.expenses.teamReportScope ?? "team",
+    undefined,
+    undefined,
+    hasTeamScope && outerTab === "team-expenses",
+    queryOptions,
+    teamStatusParam,
+  );
 
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
@@ -198,12 +290,12 @@ function Reimbursements() {
       title="Refresh expenses"
       aria-label="Refresh expenses"
       className={cn(
-        "h-10 px-3.5 bg-white border border-gray-200 hover:bg-[#f8fbfa] hover:border-[#087f70]/40 text-[#5d6b64] hover:text-[#087f70] rounded-[10px] flex items-center gap-2 shrink-0 font-medium text-[13px] transition-all shadow-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
-        className
+        "h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9] transition-colors flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
+        className,
       )}
     >
-      <RefreshCw className={cn("w-4 h-4 text-[#087f70]", isRefreshing && "animate-spin")} />
-      <span className="font-semibold text-[13px]">{isRefreshing ? "Refreshing..." : "Refresh"}</span>
+      <RefreshCw className={cn("w-3.5 h-3.5 text-[#087f70]", isRefreshing && "animate-spin")} />
+      <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
     </button>
   );
 
@@ -211,10 +303,16 @@ function Reimbursements() {
   const isLoadingTeam    = isLoadingTeamExpenses    && hasTeamScope;
 
   const personalExpenses = useMemo<PersonalExpenseRow[]>(() => {
-    const regularReports = personalExpensesData?.reports || [];
-    const draftReports = draftExpensesData?.reports || [];
+    const regularReports = isPersonalDraftOnly
+      ? []
+      : personalExpensesData?.reports || [];
+    const draftReports =
+      isPersonalDraftOnly ||
+      (personalActiveTab === "all" && (clientFilterActive || personalPage === 1))
+        ? draftExpensesData?.reports || []
+        : [];
     
-    // Merge drafts and regular expenses
+    // Merge drafts and regular expenses for the active tab
     const combined = [...regularReports, ...draftReports];
 
     const sorted = combined.sort((a, b) =>
@@ -230,7 +328,55 @@ function Reimbursements() {
       // For draft records, fall back to draftId if reportId is undefined
       reportId: r.reportId || (r as any).draftId || "",
     }));
-  }, [personalExpensesData, draftExpensesData]);
+  }, [
+    isPersonalDraftOnly,
+    personalActiveTab,
+    clientFilterActive,
+    personalPage,
+    personalExpensesData,
+    draftExpensesData,
+  ]);
+
+  const personalServerPagination = useMemo(() => {
+    if (isPersonalDraftOnly) {
+      const meta = draftExpensesData?.meta;
+      return {
+        page: personalPage,
+        currentPage: meta?.currentPage ?? personalPage,
+        pageSize,
+        totalCount: meta?.totalCount ?? personalExpenses.length,
+        totalPages: meta?.totalPages,
+        onPageChange: updatePersonalPage,
+        onPageSizeChange: setPageSize,
+      };
+    }
+    const meta = personalExpensesData?.meta;
+    const draftCount =
+      personalActiveTab === "all" ? (draftExpensesData?.meta?.totalCount ?? 0) : 0;
+    const totalCount = (meta?.totalCount ?? personalExpenses.length) + draftCount;
+    const totalPages =
+      personalActiveTab === "all" && draftCount > 0
+        ? Math.max(meta?.totalPages ?? 1, Math.ceil(totalCount / pageSize))
+        : meta?.totalPages;
+    return {
+      page: personalPage,
+      currentPage: meta?.currentPage ?? personalPage,
+      pageSize,
+      totalCount,
+      totalPages,
+      onPageChange: updatePersonalPage,
+      onPageSizeChange: setPageSize,
+    };
+  }, [
+    isPersonalDraftOnly,
+    personalActiveTab,
+    personalPage,
+    pageSize,
+    personalExpenses.length,
+    personalExpensesData?.meta,
+    draftExpensesData?.meta,
+    updatePersonalPage,
+  ]);
 
   const companyExpenses = useMemo<CompanyExpenseReport[]>(() => {
     if (!companyExpensesData?.reports) return [];
@@ -247,15 +393,33 @@ function Reimbursements() {
     );
   }, [teamExpensesData]);
 
-  const companyStats = useListStatistics("reports", QUERY_KEYS.expenses.reports("company"), { scope: "company" }, hasCompanyScope);
+  const companyStats = useListStatistics(
+    "reports",
+    QUERY_KEYS.expenses.reports("company"),
+    { scope: "company" },
+    hasCompanyScope && outerTab === "company-expenses",
+  );
   const teamScope = policies.expenses.teamReportScope ?? "team";
-  const teamStats = useListStatistics("reports", QUERY_KEYS.expenses.reports(teamScope), { scope: teamScope }, hasTeamScope);
+  const teamStats = useListStatistics(
+    "reports",
+    QUERY_KEYS.expenses.reports(teamScope),
+    { scope: teamScope },
+    hasTeamScope && outerTab === "team-expenses",
+  );
   const ownStats = useListStatistics("reports", QUERY_KEYS.expenses.reports("own"), { scope: "own" }, authReady && outerTab === "personal-expenses");
   const calculateStats = (scope: "team" | "company") => {
     const buckets = scope === "company" ? companyStats.data : teamStats.data;
-    return { totalExpenses: countStatistics(buckets), pendingApprovals: countStatistics(buckets, ["submitted"]), approvedExpenses: countStatistics(buckets, ["approved", "paid"]), paidExpenses: countStatistics(buckets, ["paid"]) };
+    return {
+      totalExpenses: countStatistics(buckets),
+      pendingApprovals: countStatistics(buckets, ["submitted"]),
+      approvedExpenses: countStatistics(buckets, ["approved", "paid"]),
+      rejectedExpenses: countStatistics(buckets, ["rejected", "declined"]),
+      paidExpenses: countStatistics(buckets, ["paid"]),
+    };
   };
   const personalStats = {
+    all: countStatistics(ownStats.data) + (draftExpensesData?.meta?.totalCount ?? 0),
+    pending: countStatistics(ownStats.data, ["submitted", "pending", "pending_policy_check"]),
     draft: draftExpensesData?.meta?.totalCount ?? 0,
     approved: countStatistics(ownStats.data, ["approved"]),
     paid: countStatistics(ownStats.data, ["paid"]),
@@ -263,17 +427,23 @@ function Reimbursements() {
   };
 
   // ── Status filter tabs (shared definition) ────────────────────────────────
-  const expenseStatusTabs = [
-    { key: "all",      filter: null as string | null },
-    { key: "pending",  filter: "submitted" },
-    { key: "approved", filter: "approved" },
-    { key: "rejected", filter: "rejected" },
-    { key: "paid",     filter: "paid" },
-    { key: "draft",    filter: "draft" },
+  const personalStatusTabs = [
+    { key: "all",      label: "All",            filter: null as string | null },
+    { key: "pending",  label: "Pending Review", filter: "submitted" },
+    { key: "approved", label: "Approved",       filter: "approved" },
+    { key: "rejected", label: "Rejected",       filter: "rejected" },
+    { key: "paid",     label: "Paid",           filter: "paid" },
+    { key: "draft",    label: "Draft",          filter: "draft" },
   ];
 
   // Status tabs for company/team views — excludes Draft (drafts are personal-only)
-  const companyExpenseStatusTabs = expenseStatusTabs.filter(t => t.key !== "draft");
+  const companyStatusTabs = [
+    { key: "all",      label: "All",               filter: null as string | null },
+    { key: "pending",  label: "Awaiting Approval", filter: "submitted" },
+    { key: "approved", label: "Approved",          filter: "approved" },
+    { key: "rejected", label: "Rejected",          filter: "rejected" },
+    { key: "paid",     label: "Paid",              filter: "paid" },
+  ];
 
   /** Counts cover all authorized reports, independent of the loaded page. */
   const companyPendingCount = countStatistics(companyStats.data, ["submitted"]);
@@ -292,6 +462,9 @@ function Reimbursements() {
     activeTab,
     setActiveTab,
     pendingCount,
+    meta,
+    currentPage,
+    onPageChange,
   }: {
     data: CompanyExpenseReport[];
     isLoading: boolean;
@@ -303,221 +476,292 @@ function Reimbursements() {
     activeTab: string;
     setActiveTab: (v: string) => void;
     pendingCount: number;
+    meta?: {
+      totalCount: number;
+      totalPages: number;
+      currentPage: number;
+      limit: number;
+    };
+    currentPage: number;
+    onPageChange: (nextPage: number) => void;
   }) => {
-
     const localStats = calculateStats(scope);
+    const activeStatusFilter =
+      companyStatusTabs.find((t) => t.key === activeTab)?.filter ?? null;
+
+    const handleStatusTabChange = (nextTab: string) => {
+      setActiveTab(nextTab);
+      onPageChange(1);
+    };
+
+    const countByKey: Record<string, number> = {
+      all: localStats.totalExpenses,
+      pending: localStats.pendingApprovals,
+      approved: localStats.approvedExpenses,
+      rejected: localStats.rejectedExpenses,
+      paid: localStats.paidExpenses,
+    };
+
+    const statusTabsBar = (
+      <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
+        {companyStatusTabs.map((tab) => {
+          const isActive = activeTab === tab.key;
+          const count = countByKey[tab.key] ?? 0;
+          const showUrgentBadge =
+            tab.key === "pending" && scope === "team" && pendingCount > 0;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handleStatusTabChange(tab.key)}
+              className={`px-4 py-1.5 rounded-[8px] text-[13px] font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                isActive
+                  ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                  : "text-[#68726d] hover:text-[#0b100e]"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {!isLoadingExpenses && (
+                <span
+                  className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                    showUrgentBadge
+                      ? "bg-[#d33d44] text-white"
+                      : isActive
+                        ? "bg-[#e7f6f2] text-[#087f70]"
+                        : "bg-black/[0.06] text-[#52605b]"
+                  }`}
+                >
+                  {showUrgentBadge
+                    ? pendingCount > 99
+                      ? "99+"
+                      : pendingCount
+                    : count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+
     return (
       <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 shrink-0">
-          <StatsCard isLoading={isLoadingExpenses} title="Total Expenses" value={localStats.totalExpenses.toString()}
-            accentColor="#0b100e" icon={<FileText className="w-4 h-4 text-[#0b100e]" />}
-            subtitle={<span className="text-[11px] text-[#68726d]">All expenses submitted</span>} />
-          <StatsCard isLoading={isLoadingExpenses} title="Pending Approvals" value={localStats.pendingApprovals.toString()}
-            accentColor="#f0b132" icon={<Clock className="w-4 h-4 text-[#f0b132]" />}
-            subtitle={<span className="text-[11px] text-[#68726d]">Awaiting review.</span>} />
-          <StatsCard isLoading={isLoadingExpenses} title="Approved Expenses" value={localStats.approvedExpenses.toString()}
-            accentColor="#087f70" icon={<CheckCircle2 className="w-4 h-4 text-[#087f70]" />}
-            subtitle={<span className="text-[11px] text-[#68726d]">Ready for payment</span>} />
-          <StatsCard isLoading={isLoadingExpenses} title="Paid" value={localStats.paidExpenses.toString()}
-            accentColor="#0ea894" icon={<Banknote className="w-4 h-4 text-[#0ea894]" />}
-            subtitle={<span className="text-[11px] text-[#68726d]">Completed transactions</span>} />
-        </div>
         {!authReady ? (
           <PersonalExpensesSkeleton showStats={false} />
         ) : error ? (
           <ErrorState error={error} onRetry={refetch} />
         ) : (
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
-              <TabsList className="bg-[#edf2ef] p-1 h-10 rounded-[10px] border border-black/[0.08] inline-flex max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide shrink-0">
-                <TabsTrigger value="all" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">All</TabsTrigger>
-                <TabsTrigger value="pending" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full flex items-center transition-all duration-150">
-                  Awaiting Approval
-                  {scope === "team" && pendingCount > 0 && (
-                    <span className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#d33d44] text-white text-[10px] font-bold leading-none">
-                      {pendingCount > 99 ? "99+" : pendingCount}
-                    </span>
-                  )}
-                </TabsTrigger>
-                <TabsTrigger value="approved" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Approved</TabsTrigger>
-                <TabsTrigger value="rejected" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Rejected</TabsTrigger>
-                <TabsTrigger value="paid" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Paid</TabsTrigger>
-              </TabsList>
-              <div id="tab-actions" className="flex items-center gap-2" />
-            </div>
-            {companyExpenseStatusTabs.map(t => (
-              <TabsContent key={t.key} value={t.key} className="flex-1 flex flex-col min-h-0 overflow-hidden mt-2">
-                <ExpenseTable
-                  isLoading={isLoading}
-                  actionButton={<RefreshButton />}
-                  statusFilter={t.filter}
-                  data={data as unknown as ExpenseTableRow[]}
-                  columnsOverride={getCompanyColumns(scope) as ColumnDef<ExpenseTableRow>[]}
-                  onFilteredDataChange={onFilterChange}
-                  emptyState={
-                    <div className="w-full flex justify-center flex-col items-center pb-10">
-                      <EmptyState
-                        icon={<Search className="w-6 h-6" />}
-                        title="No expenses found"
-                        description="Try switching to a different status tab or adjusting your filters."
-                      />
-                    </div>
-                  }
-                  scope={scope}
+          <ExpenseTable
+            toolbarLeft={statusTabsBar}
+            isLoading={isLoading}
+            actionButton={<RefreshButton />}
+            statusFilter={activeStatusFilter}
+            serverStatusFiltered={true}
+            onClientFilterActiveChange={setClientFilterActive}
+            serverPagination={{
+              page: currentPage,
+              currentPage: meta?.currentPage ?? currentPage,
+              pageSize,
+              totalCount: meta?.totalCount ?? data.length,
+              totalPages: meta?.totalPages,
+              onPageChange,
+              onPageSizeChange: setPageSize,
+            }}
+            data={data as unknown as ExpenseTableRow[]}
+            columnsOverride={getCompanyColumns(scope) as ColumnDef<ExpenseTableRow>[]}
+            onFilteredDataChange={onFilterChange}
+            emptyState={
+              <div className="w-full flex justify-center flex-col items-center pb-4">
+                <EmptyState
+                  icon={<Search className="w-6 h-6" />}
+                  title="No expenses found"
+                  description="Try switching to a different status tab or adjusting your filters."
                 />
-              </TabsContent>
-            ))}
-          </Tabs>
+              </div>
+            }
+            scope={scope}
+          />
         )}
       </div>
     );
   };
 
-  const renderPersonalExpenseTab = () => (
-    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden w-full h-full">
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 shrink-0">
-        <StatsCard isLoading={isLoadingPersonalExpenses || isLoadingDrafts} title="Draft" value={personalStats.draft.toString()}
-          accentColor="#0b100e" icon={<FileText className="w-4 h-4 text-[#0b100e]" />}
-          subtitle={<span className="text-[11px] text-[#68726d]">Manage your saved items</span>} />
-        <StatsCard isLoading={isLoadingPersonalExpenses} title="Approved" value={personalStats.approved.toString()}
-          accentColor="#087f70" icon={<CheckCircle2 className="w-4 h-4 text-[#087f70]" />}
-          subtitle={<span className="text-[11px] text-[#68726d]">View all items reviewed.</span>} />
-        <StatsCard isLoading={isLoadingPersonalExpenses} title="Rejected" value={personalStats.rejected.toString()}
-          accentColor="#d33d44" icon={<Clock className="w-4 h-4 text-[#d33d44]" />}
-          subtitle={<span className="text-[11px] text-[#68726d]">View all items Rejected.</span>} />
-        <StatsCard isLoading={isLoadingPersonalExpenses} title="Paid" value={personalStats.paid.toString()}
-          accentColor="#0ea894" icon={<Banknote className="w-4 h-4 text-[#0ea894]" />}
-          subtitle={<span className="text-[11px] text-[#68726d]">Access completed payments.</span>} />
+  const renderPersonalExpenseTab = () => {
+    const activeStatusFilter =
+      personalStatusTabs.find((t) => t.key === personalActiveTab)?.filter ?? null;
+
+    const personalCountByKey: Record<string, number> = {
+      all: personalStats.all,
+      pending: personalStats.pending,
+      approved: personalStats.approved,
+      rejected: personalStats.rejected,
+      paid: personalStats.paid,
+      draft: personalStats.draft,
+    };
+
+    const statusTabsBar = (
+      <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
+        {personalStatusTabs.map((tab) => {
+          const isActive = personalActiveTab === tab.key;
+          const count = personalCountByKey[tab.key] ?? 0;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setPersonalActiveTab(tab.key);
+                updatePersonalPage(1);
+              }}
+              className={`px-4 py-1.5 rounded-[8px] text-[13px] font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                isActive
+                  ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                  : "text-[#68726d] hover:text-[#0b100e]"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {!isLoadingPersonalExpenses && (
+                <span
+                  className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                    isActive
+                      ? "bg-[#e7f6f2] text-[#087f70]"
+                      : "bg-black/[0.06] text-[#52605b]"
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
-      {!authReady ? (
-        <PersonalExpensesSkeleton showStats={false} />
-      ) : personalExpensesError ? (
-        <ErrorState error={personalExpensesError} onRetry={refetchPersonalExpenses} />
-      ) : (
-        <Tabs value={personalActiveTab} onValueChange={setPersonalActiveTab} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
-            <TabsList className="bg-[#edf2ef] p-1 h-10 rounded-[10px] border border-black/[0.08] inline-flex max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide shrink-0">
-              <TabsTrigger value="all" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">All</TabsTrigger>
-              <TabsTrigger value="pending" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Pending Review</TabsTrigger>
-              <TabsTrigger value="approved" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Approved</TabsTrigger>
-              <TabsTrigger value="rejected" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Rejected</TabsTrigger>
-              <TabsTrigger value="paid" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Paid</TabsTrigger>
-              <TabsTrigger value="draft" className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-4 text-[13px] font-semibold h-full transition-all duration-150">Draft</TabsTrigger>
-            </TabsList>
-            <div id="tab-actions" className="flex items-center gap-2" />
-          </div>
-          {expenseStatusTabs.map(t => (
-            <TabsContent key={t.key} value={t.key} className="flex-1 flex flex-col min-h-0 overflow-hidden mt-2">
-              <ExpenseTable
-                isLoading={isLoadingPersonalExpenses || isLoadingDrafts}
-                actionButton={<RefreshButton />}
-                statusFilter={t.filter}
-                data={personalExpenses as ExpenseTableRow[]}
-                columnsOverride={personalExpenseColumns as ColumnDef<ExpenseTableRow>[]}
-                emptyState={
-                  <div className="w-full flex justify-center flex-col items-center pb-10">
-                    <EmptyState
-                      icon={<Search className="w-6 h-6" />}
-                      title="No expenses found"
-                      description="Try switching to a different status tab or adjusting your filters."
-                    />
-                    {policies.expenses.canCreate && (
-                      <button
-                        onClick={() => {
-                          if (!hasApplicablePolicy) {
-                            toast.error(
-                              canCreatePolicy
-                                ? "No expense policy has been attached to any category yet. Please set up a policy before creating a report."
-                                : "You cannot create an expense report because no expense policy has been set up yet. Please contact your administrator."
-                            );
-                            return;
-                          }
-                          const params = new URLSearchParams(searchParams.toString());
-                          params.set("openAddReport", "true");
-                          router.push(`/expenses?${params.toString()}`);
-                        }}
-                        className="flex items-center gap-2 h-9 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076b5e] transition-colors mt-4"
-                      >
-                        <Plus className="w-4 h-4" /> Create your first expense
-                      </button>
-                    )}
-                  </div>
-                }
-                page={page}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
-      )}
-    </div>
-  );
+    );
+
+    return (
+      <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden w-full h-full">
+        {!authReady ? (
+          <PersonalExpensesSkeleton showStats={false} />
+        ) : personalExpensesError ? (
+          <ErrorState error={personalExpensesError} onRetry={refetchPersonalExpenses} />
+        ) : (
+          <ExpenseTable
+            toolbarLeft={statusTabsBar}
+            isLoading={
+              isPersonalDraftOnly
+                ? isLoadingDrafts
+                : isLoadingPersonalExpenses ||
+                  (personalActiveTab === "all" && personalPage === 1 && isLoadingDrafts)
+            }
+            actionButton={<RefreshButton />}
+            statusFilter={activeStatusFilter}
+            serverStatusFiltered={true}
+            onClientFilterActiveChange={setClientFilterActive}
+            serverPagination={personalServerPagination}
+            data={personalExpenses as ExpenseTableRow[]}
+            columnsOverride={personalExpenseColumns as ColumnDef<ExpenseTableRow>[]}
+            emptyState={
+              <div className="w-full flex justify-center flex-col items-center pb-4">
+                <EmptyState
+                  icon={<Search className="w-6 h-6" />}
+                  title="No expenses found"
+                  description="Try switching to a different status tab or adjusting your filters."
+                />
+                {policies.expenses.canCreate && (
+                  <button
+                    onClick={() => {
+                      if (!hasApplicablePolicy) {
+                        toast.error(
+                          canCreatePolicy
+                            ? "No expense policy has been attached to any category yet. Please set up a policy before creating a report."
+                            : "You cannot create an expense report because no expense policy has been set up yet. Please contact your administrator."
+                        );
+                        return;
+                      }
+                      const params = new URLSearchParams(searchParams.toString());
+                      params.set("openAddReport", "true");
+                      router.push(`/expenses?${params.toString()}`);
+                    }}
+                    className="flex items-center gap-2 h-9 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076b5e] transition-colors mt-4 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" /> Create your first expense
+                  </button>
+                )}
+              </div>
+            }
+            page={personalPage}
+          />
+        )}
+      </div>
+    );
+  };
 
   // ── Render ────────────────────────────────────────────────────────────────
   const isPersonalOnly = !hasCompanyScope && !hasTeamScope;
 
   return (
-    <div className="flex flex-col h-full pb-2">
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
       {isPersonalOnly ? (
-        // Own-scope only: no tabs, no "My Expenses" heading (moved to user-section)
-        <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden">
+        <>
           <NewExpenseHeaderAction />
           {renderPersonalExpenseTab()}
-        </div>
+        </>
       ) : (
-        <Tabs value={outerTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
-          <div className="flex flex-wrap items-center justify-between mb-6 gap-4 shrink-0">
-            <TabsList className="bg-[#edf2ef] p-1 h-10 rounded-[10px] border border-black/[0.08] inline-flex">
-              {outerTabs.map(t => (
-                <TabsTrigger
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
+              {outerTabs.map((t) => (
+                <button
                   key={t.key}
-                  value={t.key}
-                  className="data-[state=active]:bg-white data-[state=active]:text-[#087f70] data-[state=active]:font-bold data-[state=active]:shadow-[0_2px_4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:border data-[state=active]:border-black/[0.06] text-[#5d6b64] hover:text-[#0b100e] rounded-[7px] px-5 text-[13px] font-semibold h-full cursor-pointer transition-all duration-150"
+                  type="button"
+                  onClick={() => handleTabChange(t.key)}
+                  className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+                    outerTab === t.key
+                      ? "bg-[#087f70] text-white shadow-xs"
+                      : "text-[#68726d] hover:text-[#10231d]"
+                  }`}
                 >
                   {t.label}
-                </TabsTrigger>
+                </button>
               ))}
-            </TabsList>
+            </div>
             <NewExpenseHeaderAction />
           </div>
 
-          {hasCompanyScope && (
-            <TabsContent value="company-expenses" className="flex-1 flex flex-col min-h-0 overflow-hidden m-0">
-              {renderCompanyExpenseTab({
-                data: companyExpenses,
-                isLoading: isLoadingCompany,
-                isLoadingExpenses: isLoadingCompanyExpenses,
-                error: companyExpensesError,
-                refetch: refetchCompanyExpenses,
-                onFilterChange: noopFilterChange,
-                scope: "company",
-                activeTab: companyActiveTab,
-                setActiveTab: setCompanyActiveTab,
-                pendingCount: companyPendingCount,
-              })}
-            </TabsContent>
-          )}
+          {hasCompanyScope && outerTab === "company-expenses" &&
+            renderCompanyExpenseTab({
+              data: companyExpenses,
+              isLoading: isLoadingCompany,
+              isLoadingExpenses: isLoadingCompanyExpenses,
+              error: companyExpensesError,
+              refetch: refetchCompanyExpenses,
+              onFilterChange: noopFilterChange,
+              scope: "company",
+              activeTab: companyActiveTab,
+              setActiveTab: setCompanyActiveTab,
+              pendingCount: companyPendingCount,
+              meta: companyExpensesData?.meta,
+              currentPage: companyPage,
+              onPageChange: setCompanyPage,
+            })}
 
-          {hasTeamScope && (
-            <TabsContent value="team-expenses" className="flex-1 flex flex-col min-h-0 overflow-hidden m-0">
-              {renderCompanyExpenseTab({
-                data: teamExpenses,
-                isLoading: isLoadingTeam,
-                isLoadingExpenses: isLoadingTeamExpenses,
-                error: teamExpensesError,
-                refetch: refetchTeamExpenses,
-                onFilterChange: noopFilterChange,
-                scope: "team",
-                activeTab: teamActiveTab,
-                setActiveTab: setTeamActiveTab,
-                pendingCount: teamPendingCount,
-              })}
-            </TabsContent>
-          )}
+          {hasTeamScope && outerTab === "team-expenses" &&
+            renderCompanyExpenseTab({
+              data: teamExpenses,
+              isLoading: isLoadingTeam,
+              isLoadingExpenses: isLoadingTeamExpenses,
+              error: teamExpensesError,
+              refetch: refetchTeamExpenses,
+              onFilterChange: noopFilterChange,
+              scope: "team",
+              activeTab: teamActiveTab,
+              setActiveTab: setTeamActiveTab,
+              pendingCount: teamPendingCount,
+              meta: teamExpensesData?.meta,
+              currentPage: teamPage,
+              onPageChange: setTeamPage,
+            })}
 
-          <TabsContent value="personal-expenses" className="flex-1 flex flex-col min-h-0 overflow-hidden m-0">
-            {renderPersonalExpenseTab()}
-          </TabsContent>
-        </Tabs>
+          {outerTab === "personal-expenses" && renderPersonalExpenseTab()}
+        </>
       )}
     </div>
   );
