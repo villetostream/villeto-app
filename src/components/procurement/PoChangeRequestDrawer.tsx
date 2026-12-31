@@ -71,10 +71,23 @@ export function PoChangeRequestModal({
   const readonly = workspaceReadOnly();
   const currentUser = useAuthStore((state) => state.user);
   const can = useAuthStore((state) => state.canPermission);
-  const { data: usersData } = useGetAllUsersApi({ params: { limit: 100 } });
-
   const { data: detail, isLoading, error } = usePoChangeRequestDetail(requestId, {
     enabled: isOpen,
+  });
+
+  const needsUsersLookup = Boolean(
+    isOpen &&
+      (detail?.history ?? []).some(
+        (entry) =>
+          entry.actorType === "user" &&
+          entry.actorId &&
+          entry.actorId !== currentUser?.userId &&
+          entry.actorId !== (currentUser as any)?.id,
+      ),
+  );
+  const { data: usersData } = useGetAllUsersApi({
+    params: { limit: 100, view: "lookup" },
+    enabled: needsUsersLookup,
   });
 
   // Backend integration: Fresh quantity eligibility revalidation & complete revision history

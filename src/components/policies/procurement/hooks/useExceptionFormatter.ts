@@ -3,12 +3,56 @@ import { useGetAllRolesApi } from "@/queries/role/get-all-roles";
 import { useGetJobGradesApi, useGetManagementLevelsApi } from "@/queries/companies/get-company-references";
 import { useGetAllUsersApi } from "@/queries/users/get-all-users";
 
-export function useExceptionFormatter() {
-  const { data: deptsData } = useGetAllDepartmentsApi();
-  const { data: rolesData } = useGetAllRolesApi({ limit: 100 });
-  const { data: jobGradesData } = useGetJobGradesApi();
-  const { data: mgmtLevelsData } = useGetManagementLevelsApi();
-  const { data: usersData } = useGetAllUsersApi({ params: { limit: 100 } });
+export interface UseExceptionFormatterOptions {
+  enabled?: boolean;
+  groups?: Array<{ rules?: Array<{ exceptionConfig?: any }> }>;
+}
+
+export function useExceptionFormatter(options?: UseExceptionFormatterOptions) {
+  const isEnabled = options?.enabled !== false;
+  const exceptionConfigs = options?.groups
+    ? options.groups
+        .flatMap((g) => g?.rules ?? [])
+        .map((r) => r?.exceptionConfig)
+        .filter(Boolean)
+    : null;
+
+  const needDepts =
+    isEnabled &&
+    (exceptionConfigs === null ||
+      exceptionConfigs.some((c) => c?.departmentIds?.length > 0));
+  const needRoles =
+    isEnabled &&
+    (exceptionConfigs === null ||
+      exceptionConfigs.some((c) => c?.roleIds?.length > 0));
+  const needJobGrades =
+    isEnabled &&
+    (exceptionConfigs === null ||
+      exceptionConfigs.some((c) => c?.jobGradeIds?.length > 0));
+  const needMgmtLevels =
+    isEnabled &&
+    (exceptionConfigs === null ||
+      exceptionConfigs.some((c) => c?.managementLevelIds?.length > 0));
+  const needUsers =
+    isEnabled &&
+    (exceptionConfigs === null ||
+      exceptionConfigs.some((c) => c?.userIds?.length > 0));
+
+  const { data: deptsData } = useGetAllDepartmentsApi({ enabled: needDepts });
+  const { data: rolesData } = useGetAllRolesApi(
+    { limit: 100, view: "lookup" },
+    { enabled: needRoles },
+  );
+  const { data: jobGradesData } = useGetJobGradesApi({
+    enabled: needJobGrades,
+  });
+  const { data: mgmtLevelsData } = useGetManagementLevelsApi({
+    enabled: needMgmtLevels,
+  });
+  const { data: usersData } = useGetAllUsersApi({
+    params: { limit: 100, view: "lookup" },
+    enabled: needUsers,
+  });
 
   // Departments response: { data: Department[] }
   // Try both deptsData.data (array) or deptsData.data.data (nested) depending on API shape

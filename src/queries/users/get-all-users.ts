@@ -5,6 +5,7 @@ import {
 } from "@/features/entity-workspace/store";
 
 import {
+  keepPreviousData,
   UseQueryOptions,
   UseQueryResult,
   useQuery,
@@ -118,6 +119,7 @@ export const useGetAllUsersApi = (
       return fetchAllUsersLoop(axiosInstance, apiUrl, options?.params, signal);
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -142,6 +144,7 @@ export const useGetInvitedUsersApi = (
       );
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -152,13 +155,12 @@ export const useGetDirectoryUsersApi = (
 ): UseQueryResult<Response, Error> => {
   const axiosInstance = useAxios();
   // Subscribe to workspace selection so the directory rerenders on a switch.
-  const selectedWorkspace = useEntityWorkspaceStore((state) => state.selection);
+  useEntityWorkspaceStore((state) => state.selection);
 
   return useQuery<Response, Error>({
     queryKey: workspaceQueryKey([
       ...QUERY_KEYS.people.directoryUsers,
       options?.params,
-      selectedWorkspace,
     ]),
     queryFn: async ({ signal }) => {
       return fetchAllUsersLoop(
@@ -169,6 +171,7 @@ export const useGetDirectoryUsersApi = (
       );
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -193,6 +196,7 @@ export const useGetUninvitedUsersApi = (
       );
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -218,6 +222,7 @@ export const useGetSplitExpenseUsersApi = (
       );
     },
     staleTime: STALE_TIMES.NORMAL,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };

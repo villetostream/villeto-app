@@ -12,7 +12,7 @@ import { Sparkles } from "lucide-react";
 import { useHeaderActionStore } from "@/stores/useHeaderActionStore";
 // TODO: Uncomment when backend delivers email-configuration endpoints
 // import { ConfigureEmailModal } from "@/components/bill-pay/ConfigureEmailModal";
-import { StatsCard } from "@/components/dashboard/landing/StatCard";
+import { Skeleton } from "@/components/ui/skeleton";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import {
@@ -149,7 +149,7 @@ function BillPayPage() {
       <button
         type="button"
         onClick={() => router.push("/bill-pay/demo")}
-        className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-[10px] border border-[#087f70]/25 bg-[#f0faf8] text-[#087f70] hover:bg-[#e4f6f2] text-xs font-semibold transition-colors cursor-pointer"
+        className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[8px] border border-[#087f70]/25 bg-[#f0faf8] text-[#087f70] hover:bg-[#e4f6f2] text-[13px] font-semibold transition-colors cursor-pointer"
       >
         <Sparkles className="w-3.5 h-3.5" />
         Interactive Demo
@@ -160,25 +160,25 @@ function BillPayPage() {
             date={customStartDate}
             setDate={setCustomStartDate}
             placeholder="Start Date"
-            className="w-[140px] h-10 border-gray-200 bg-white text-gray-600 rounded-[10px]"
+            className="w-[140px] h-9 border-black/[0.08] bg-white text-[#0b100e] rounded-[8px] text-[13px]"
             toDate={customEndDate}
           />
-          <span className="text-gray-400">-</span>
+          <span className="text-[#84908a]">-</span>
           <DatePicker
             date={customEndDate}
             setDate={setCustomEndDate}
             placeholder="End Date"
-            className="w-[140px] h-10 border-gray-200 bg-white text-gray-600 rounded-[10px]"
+            className="w-[140px] h-9 border-black/[0.08] bg-white text-[#0b100e] rounded-[8px] text-[13px]"
             fromDate={customStartDate}
           />
         </div>
       )}
       <div className="w-[160px]">
         <Select value={period} onValueChange={setPeriod}>
-          <SelectTrigger className="h-10 px-4 border-gray-200 bg-white text-gray-600 font-medium rounded-[10px] w-full">
+          <SelectTrigger className="h-9 px-3 border-black/[0.08] bg-white text-[#0b100e] font-medium rounded-[8px] text-[13px] w-full">
             <SelectValue placeholder="Select period" />
           </SelectTrigger>
-          <SelectContent className="rounded-[12px] border-black/[0.055] shadow-lg">
+          <SelectContent className="rounded-[10px] border-black/[0.08] shadow-lg">
             <SelectItem value="this_month">This Month</SelectItem>
             <SelectItem value="last_month">Last Month</SelectItem>
             <SelectItem value="last_3_months">Last 3 Months</SelectItem>
@@ -189,12 +189,26 @@ function BillPayPage() {
     </div>
   );
 
+  const standardTabCounts = summaryData?.metrics
+    ? {
+        all: summaryData.metrics.totalBills?.count,
+        awaiting: summaryData.metrics.awaitingApproval?.count,
+        for_payment: summaryData.metrics.readyForPayment?.count,
+        paid: summaryData.metrics.completed?.count,
+      }
+    : undefined;
+
   return (
     <div className="flex flex-col h-full pb-2">
       <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden">
-        <BillPayTabs activeTab={activeTab} setActiveTab={setActiveTab} periodFilter={periodFilter}>
-        {/* Summary Cards */}
-        {summaryData?.scope === "all" ? (
+        <BillPayTabs
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          periodFilter={periodFilter}
+          standardTabCounts={standardTabCounts}
+        >
+        {/* Multi-entity summary (only in read-only all-entities scope) */}
+        {summaryData?.scope === "all" && (
           <div className="space-y-3" aria-label="Bills by currency">
             <p className="text-sm text-[#68726d]">
               All legal entities · Read-only
@@ -244,73 +258,6 @@ function BillPayPage() {
                 ),
               )}
             </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 shrink-0">
-            <StatsCard
-              title="Total Bills This Month"
-              value={totalBillsAmount}
-              subtitle={
-                <span className="text-[11px] text-[#68726d]">
-                  {summaryData?.metrics?.totalBills?.count != null ? `${summaryData.metrics.totalBills.count} bills` : "Total invoices in this period"}
-                </span>
-              }
-              trend="none"
-              isLoading={isSummaryLoading}
-              icon={
-                <Receipt2 variant="Bulk" className="w-5 h-5 text-[#0ea894]" />
-              }
-              accentColor="#0ea894"
-            />
-            <StatsCard
-              title="Pending Approvals"
-              value={summaryData?.metrics?.awaitingApproval?.count ?? "—"}
-              subtitle={
-                <span className="text-[11px] text-[#68726d]">
-                  Review pending bills
-                </span>
-              }
-              trend="none"
-              isLoading={isSummaryLoading}
-              icon={
-                <ClipboardText
-                  variant="Bulk"
-                  className="w-5 h-5 text-amber-500"
-                />
-              }
-              accentColor="#f59e0b"
-            />
-            <StatsCard
-              title="Ready for Payment"
-              value={summaryData?.metrics?.readyForPayment?.count ?? "—"}
-              subtitle={
-                <span className="text-[11px] text-[#68726d]">
-                  Release payments
-                </span>
-              }
-              trend="none"
-              isLoading={isSummaryLoading}
-              icon={<Cards variant="Bulk" className="w-5 h-5 text-[#7c3aed]" />}
-              accentColor="#7c3aed"
-            />
-            <StatsCard
-              title="Completed This Month"
-              value={summaryData?.metrics?.completed?.count ?? "—"}
-              subtitle={
-                <span className="text-[11px] text-[#68726d]">
-                  View completed transactions
-                </span>
-              }
-              trend="none"
-              isLoading={isSummaryLoading}
-              icon={
-                <TickCircle
-                  variant="Bulk"
-                  className="w-5 h-5 text-emerald-500"
-                />
-              }
-              accentColor="#10b981"
-            />
           </div>
         )}
 

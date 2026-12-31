@@ -18,7 +18,8 @@ export function useTransactionLegalEntities(
   const snapshot = useEntityWorkspaceStore((s) => s.snapshot);
   const selection = useEntityWorkspaceStore((s) => s.selection);
   const legacy = useEligibleLegalEntities(action, {
-    enabled: !snapshot?.enabled && options?.enabled !== false,
+    enabled:
+      snapshot !== null && !snapshot.enabled && options?.enabled !== false,
   });
   const selected = snapshot?.entities.find(
     (entity) => entity.legalEntityId === selection,
@@ -56,7 +57,8 @@ export function useTransactionLegalEntities(
     ...legacy,
     workspaceEnabled: !!snapshot?.enabled,
     data: { data: entities },
-    isLoading: snapshot?.enabled ? false : legacy.isLoading,
+    isLoading:
+      snapshot === null ? true : snapshot.enabled ? false : legacy.isLoading,
   };
 }
 

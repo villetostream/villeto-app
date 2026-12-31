@@ -24,7 +24,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { logger } from "@/lib/logger";
 import { notifySetupGuide } from "@/lib/setupGuideEvents";
 import { useWorkspaceUnsavedChanges } from "@/features/entity-workspace/hooks";
-import { useEntityWorkspaceStore } from "@/features/entity-workspace/store";
+import {
+  useEntityWorkspaceStore,
+  workspaceQueryKey,
+} from "@/features/entity-workspace/store";
+import { QUERY_KEYS } from "@/shared/lib/query/keys";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
 import { isCategoryWithPolicy } from "@/queries/companies/get-expense-categories";
 import { useAuthStore } from "@/stores/auth-stores";
 import {
@@ -261,9 +266,13 @@ function NewReportPage() {
 
     const fetchExistingDraft = async () => {
       try {
-        const res = await axios.get<any>(`reports/drafts/${initialDraftId}`);
+        const resData = await queryClient.fetchQuery({
+          queryKey: workspaceQueryKey(["expenses", "draft", initialDraftId]),
+          staleTime: STALE_TIMES.LIVE,
+          queryFn: async () => (await axios.get<any>(`reports/drafts/${initialDraftId}`)).data,
+        });
         if (isCancelled) return;
-        const inner = res.data?.data || {};
+        const inner = resData?.data || {};
         const data = inner.data ? inner.data : inner;
 
         if (data.reportTitle) {
@@ -347,18 +356,28 @@ function NewReportPage() {
   // Tracks backend-requested actions so we know exactly when we're allowed to send justifications
   const [requiredActionsByExpenseId, setRequiredActionsByExpenseId] = useState<Record<string, any>>({});
 
-  // Fetch categories on mount
+  // Fetch categories on mount (reuses shared 30-min React Query cache)
   useEffect(() => {
     const fetchCategories = async () => {
       try {
         setIsLoadingCategories(true);
-        const response = await axios.get<{
-          message: string;
-          status: number;
-          data: ExpenseCategory[];
-        }>(API_KEYS.EXPENSE.CATEGORIES_WITH_POLICIES);
-        if (response.data?.data && Array.isArray(response.data.data)) {
-          setCategories(response.data.data);
+        const responseData = await queryClient.fetchQuery({
+          queryKey: workspaceQueryKey([
+            ...QUERY_KEYS.expenses.categories,
+            "with-policies",
+          ]),
+          staleTime: STALE_TIMES.STATIC,
+          queryFn: async () =>
+            (
+              await axios.get<{
+                message: string;
+                status: number;
+                data: ExpenseCategory[];
+              }>(API_KEYS.EXPENSE.CATEGORIES_WITH_POLICIES)
+            ).data,
+        });
+        if (responseData?.data && Array.isArray(responseData.data)) {
+          setCategories(responseData.data);
         }
       } catch (error) {
         logger.error("Error fetching categories:", error);
@@ -367,8 +386,8 @@ function NewReportPage() {
         setIsLoadingCategories(false);
       }
     };
-    fetchCategories();
-  }, [axios]);
+    void fetchCategories();
+  }, [axios, queryClient]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const handleReceiptsUpload = (receipts: ReceiptExtraction[], isSplit?: boolean) => {

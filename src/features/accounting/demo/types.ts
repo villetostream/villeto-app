@@ -47,6 +47,7 @@ export interface AccountingSettings {
   functionalCurrency: "NGN" | "GHS";
   currencyLocked: boolean;
   fiscalCalendarType: "JAN_DEC" | "APR_MAR" | "CUSTOM";
+  fiscalPeriodScope?: "LEGAL_ENTITY" | "SHARED_LEDGER";
   fiscalYearStartMonth?: number; // 1 = Jan .. 12 = Dec (e.g. 2 = Feb–Jan)
   allowFuturePeriodEarlyOpen: boolean;
   allowFutureDatePosting: boolean;

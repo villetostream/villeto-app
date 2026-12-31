@@ -38,9 +38,12 @@ const AddNewReport = ({
 }) => {
   const router = useRouter();
 
+  const canCreateExpense = useAuthStore((s) => s.can)("expense", "create");
   const canCreatePolicy = useAuthStore((s) => s.can)("policy", "create");
   
-  const categoriesApi = useGetExpenseCategoriesWithPoliciesApi();
+  const categoriesApi = useGetExpenseCategoriesWithPoliciesApi({
+    enabled: isOpen && canCreateExpense,
+  });
   const hasPolicies = hasCategoryWithPolicy(categoriesApi.data?.data);
   const isLoadingPolicies = categoriesApi.isLoading;
 

@@ -14,7 +14,7 @@ import { toStringFilterRecord, unwrapFilterKeys } from "../user-table-utils";
 const RoleTable = () => {
   const router = useRouter();
   const tableprops = useTableData();
-  const setTotalItems = tableprops.setTotalItems;
+  const setBackendMeta = tableprops.setBackendMeta;
   const search = useDebouncedValue(tableprops.globalSearch);
   const depts = useGetAllRolesApi(
     {
@@ -34,8 +34,10 @@ const RoleTable = () => {
     { enabled: search === tableprops.globalSearch },
   );
   useEffect(() => {
-    setTotalItems(depts.data?.meta.totalCount ?? 0);
-  }, [depts.data?.meta.totalCount, setTotalItems]);
+    if (depts.data?.meta) {
+      setBackendMeta(depts.data.meta);
+    }
+  }, [depts.data?.meta, setBackendMeta]);
 
   return (
     <DataTable
@@ -99,6 +101,7 @@ export default RoleTable;
 export const useTableData = () => {
   return useDataTable({
     initialPage: 1,
+    initialPageSize: 20,
     totalItems: 0,
     manualSorting: false,
     manualFiltering: true,

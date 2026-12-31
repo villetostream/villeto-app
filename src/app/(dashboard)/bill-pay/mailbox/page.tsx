@@ -492,112 +492,99 @@ function MailboxPage() {
       style={{ height: "calc(100vh - 72px)" }}
     >
       {/* ── top bar ── */}
-      <header className="flex shrink-0 flex-col gap-3 border-b border-black/[0.07] bg-white/80 backdrop-blur-sm px-4 pb-4 pt-4 lg:flex-row lg:items-center lg:justify-between sm:px-6">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#10231d] md:text-[22px]">
-              Mailbox
-            </h1>
-            <p className="text-[12px] text-[#718079]">
-              Read vendor emails on demand and create bills from them.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {!entitiesQuery.workspaceEnabled && (
-            <Select
-              value={effectiveEntityId}
-              onValueChange={setSelectedEntityId}
-            >
-              <SelectTrigger className="h-9 w-full rounded-[9px] border-black/[0.08] bg-white px-3 text-[12px] shadow-none sm:w-56">
-                <SelectValue placeholder="Select entity" />
-              </SelectTrigger>
-              <SelectContent className="rounded-[10px] border-black/[0.08]">
-                {entities.map((entity) => (
-                  <SelectItem
-                    key={entity.legalEntityId}
-                    value={entity.legalEntityId}
-                    className="rounded-[7px] text-[12px]"
-                  >
-                    {entity.legalName} · {entity.baseCurrency}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-
-          {/* Connection Selector */}
+      <header className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-b border-black/[0.06] bg-white px-4 py-3 sm:px-6">
+        {!entitiesQuery.workspaceEnabled && (
           <Select
-            value={selectedConnectionId}
-            onValueChange={(val) => {
-              if (
-                entitiesQuery.workspaceEnabled &&
-                workspaceSelection === "all"
-              ) {
-                const connection = connections.find(
-                  (item) => item.tenantMailboxConnectionId === val,
-                );
-                if (connection) {
-                  router.replace(
-                    `/bill-pay/mailbox?connection=${encodeURIComponent(val)}`,
-                  );
-                  useEntityWorkspaceStore
-                    .getState()
-                    .select(connection.legalEntity.legalEntityId);
-                }
-                return;
-              }
-              setSelectedConnectionId(val);
-              setSelectedMessageId("");
-              closeBillPanel();
-            }}
+            value={effectiveEntityId}
+            onValueChange={setSelectedEntityId}
           >
-            <SelectTrigger
-              className="h-9 w-full rounded-[9px] border-black/[0.08] bg-white px-3 text-[12px] shadow-none sm:w-56"
-              disabled={connections.length === 0}
-            >
-              <SelectValue placeholder="Select mailbox" />
+            <SelectTrigger className="h-9 w-full rounded-[8px] border-black/[0.08] bg-white px-3 text-[13px] shadow-none sm:w-56">
+              <SelectValue placeholder="Select entity" />
             </SelectTrigger>
             <SelectContent className="rounded-[10px] border-black/[0.08]">
-              {connections.map((conn) => (
+              {entities.map((entity) => (
                 <SelectItem
-                  key={conn.tenantMailboxConnectionId}
-                  value={conn.tenantMailboxConnectionId}
+                  key={entity.legalEntityId}
+                  value={entity.legalEntityId}
                   className="rounded-[7px] text-[12px]"
                 >
-                  {conn.maskedMailboxAddress}
-                  {workspaceSelection === "all"
-                    ? ` · ${conn.legalEntity.legalName}`
-                    : ""}
+                  {entity.legalName} · {entity.baseCurrency}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+        )}
 
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => connectionsQuery.refetch()}
-            disabled={!effectiveEntityId || connectionsQuery.isFetching}
-            className="size-9 rounded-[9px] border-black/[0.08] bg-white text-[#64716c] shadow-none hover:bg-[#f3f8f6] hover:text-[#087f70]"
+        {/* Connection Selector */}
+        <Select
+          value={selectedConnectionId}
+          onValueChange={(val) => {
+            if (
+              entitiesQuery.workspaceEnabled &&
+              workspaceSelection === "all"
+            ) {
+              const connection = connections.find(
+                (item) => item.tenantMailboxConnectionId === val,
+              );
+              if (connection) {
+                router.replace(
+                  `/bill-pay/mailbox?connection=${encodeURIComponent(val)}`,
+                );
+                useEntityWorkspaceStore
+                  .getState()
+                  .select(connection.legalEntity.legalEntityId);
+              }
+              return;
+            }
+            setSelectedConnectionId(val);
+            setSelectedMessageId("");
+            closeBillPanel();
+          }}
+        >
+          <SelectTrigger
+            className="h-9 w-full rounded-[8px] border-black/[0.08] bg-white px-3 text-[13px] shadow-none sm:w-56"
+            disabled={connections.length === 0}
           >
-            <RefreshCcw
-              className={`size-3.5 ${connectionsQuery.isFetching ? "animate-spin" : ""}`}
-            />
-          </Button>
+            <SelectValue placeholder="Select mailbox" />
+          </SelectTrigger>
+          <SelectContent className="rounded-[10px] border-black/[0.08]">
+            {connections.map((conn) => (
+              <SelectItem
+                key={conn.tenantMailboxConnectionId}
+                value={conn.tenantMailboxConnectionId}
+                className="rounded-[7px] text-[12px]"
+              >
+                {conn.maskedMailboxAddress}
+                {workspaceSelection === "all"
+                  ? ` · ${conn.legalEntity.legalName}`
+                  : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-          {policies.billPay.canManageMailboxConnections && (
-            <Button
-              onClick={() => router.push("/bill-pay/settings?tab=mailboxes")}
-              variant="outline"
-              className="h-9 rounded-[9px] px-3.5 text-[11px] font-semibold shadow-none border-black/[0.08] text-[#64716c]"
-            >
-              <ShieldCheck className="size-3.5 mr-2" />
-              Manage Settings
-            </Button>
-          )}
-        </div>
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={() => connectionsQuery.refetch()}
+          disabled={!effectiveEntityId || connectionsQuery.isFetching}
+          className="size-9 rounded-[8px] border-black/[0.08] bg-white text-[#68726d] shadow-none hover:bg-[#f9faf9] hover:text-[#087f70]"
+        >
+          <RefreshCcw
+            className={`size-3.5 ${connectionsQuery.isFetching ? "animate-spin" : ""}`}
+          />
+        </Button>
+
+        {policies.billPay.canManageMailboxConnections && (
+          <Button
+            onClick={() => router.push("/bill-pay/settings?tab=mailboxes")}
+            variant="outline"
+            className="h-9 rounded-[8px] px-3.5 text-[13px] font-medium shadow-none border-black/[0.08] text-[#0b100e] hover:bg-[#f9faf9]"
+          >
+            <ShieldCheck className="size-3.5 mr-2 text-[#68726d]" />
+            Manage Settings
+          </Button>
+        )}
       </header>
 
       {/* ── entity guards ── */}

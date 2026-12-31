@@ -24,6 +24,11 @@ interface Props {
   vendorError?: string;
   onSelectVendor: (vendor: EligibleInvoiceVendor) => void;
   onSelectExternal: (payee: ExternalPayeeBillSummary) => void;
+  /** When true (e.g. recurring bills), only show external suppliers that have a linked vendorId. */
+  requireVendorId?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  triggerClassName?: string;
 }
 
 export function BillSupplierPicker({
@@ -35,6 +40,10 @@ export function BillSupplierPicker({
   vendorError,
   onSelectVendor,
   onSelectExternal,
+  requireVendorId = false,
+  disabled = false,
+  placeholder = "Select a Villeto vendor or external supplier",
+  triggerClassName,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -53,10 +62,19 @@ export function BillSupplierPicker({
     vendor.name.toLowerCase().includes(term.toLowerCase()),
   );
   const searchPending = payees.isPending || term !== debouncedSearch;
-  // Section 4.1: hide archived suppliers from normal selection
+  const registeredVendorIds = new Set(vendors.map((vendor) => vendor.vendorId));
+  // Section 4.1: hide archived suppliers from normal selection;
+  // when requireVendorId is set, only include external suppliers linked to a vendorId
+  // and avoid duplicating suppliers already present in the registered vendor list.
   const externalMatches = searchPending
     ? []
-    : (payees.data?.data ?? []).filter((payee) => payee.status !== "archived");
+    : (payees.data?.data ?? []).filter(
+        (payee) =>
+          payee.status !== "archived" &&
+          (!requireVendorId ||
+            (Boolean(payee.vendorId) &&
+              !registeredVendorIds.has(payee.vendorId as string))),
+      );
 
   function closePicker(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -79,14 +97,12 @@ export function BillSupplierPicker({
             id="bill-vendor"
             type="button"
             variant="outline"
-            disabled={!legalEntityId}
-            className="h-10 w-full justify-between gap-2 rounded-[10px] border-black/[0.08] bg-white px-3 text-[13px] font-normal hover:bg-[#f9fbfa]"
+            disabled={!legalEntityId || disabled}
+            className={`h-10 w-full justify-between gap-2 rounded-[10px] border-black/[0.08] bg-white px-3 text-[13px] font-normal hover:bg-[#f9fbfa] ${triggerClassName ?? ""}`}
           >
             <span className="truncate text-left text-[#10231d]">
               {selectedName || (
-                <span className="text-[#84908a]">
-                  Select a Villeto vendor or external supplier
-                </span>
+                <span className="text-[#84908a]">{placeholder}</span>
               )}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">

@@ -57,16 +57,16 @@ export function TableHeader({
       : null;
 
   const actionsContent = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2.5">
       {tableHeader?.isSearchable && (
-        <div className="relative w-full sm:w-[280px]">
+        <div className="relative w-full sm:w-64">
           <SearchIcon
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            size={18}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#84908a] pointer-events-none"
+            size={16}
           />
           <Input
             placeholder="Search..."
-            className="pl-10 h-10 w-full bg-white border-gray-200 focus:border-primary focus:ring-1 focus:ring-primary rounded-[10px] text-sm"
+            className="pl-9 h-9 w-full bg-white border-black/[0.08] focus:border-[#087f70] focus:ring-0 rounded-[8px] text-[13px] text-[#0b100e] placeholder:text-[#84908a]"
             value={tableHeader?.search}
             onChange={(e) => tableHeader?.searchQuery?.(e.target.value)}
           />
@@ -83,9 +83,9 @@ export function TableHeader({
             <Button
               variant="outline"
               size="md"
-              className="w-[41px] border-gray-200 hover:bg-gray-50 text-gray-600 rounded-[12px] flex items-center justify-center p-0 shrink-0"
+              className="h-9 w-9 border-black/[0.08] hover:bg-[#f9faf9] text-[#68726d] hover:text-[#0b100e] rounded-[8px] flex items-center justify-center p-0 shrink-0"
             >
-              <Settings size={18} />
+              <Settings size={16} />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48 p-2 max-h-[18rem] overflow-y-auto rounded-[12px] shadow-lg border-black/[0.055] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-black/[0.1] [&::-webkit-scrollbar-thumb]:rounded-full pr-1 mr-1">
@@ -131,9 +131,9 @@ export function TableHeader({
           onClick={handleExport}
           variant="outline"
           size="sm"
-          className="h-10 px-4 flex items-center gap-2 border-gray-200 hover:bg-gray-50 text-gray-600 font-medium rounded-lg"
+          className="h-9 px-3 flex items-center gap-2 border-black/[0.08] hover:bg-[#f9faf9] text-[#0b100e] font-medium text-[13px] rounded-[8px]"
         >
-          <Download size={18} />
+          <Download size={15} className="text-[#68726d]" />
           <span className="hidden sm:inline">Export CSV</span>
         </Button>
       )}

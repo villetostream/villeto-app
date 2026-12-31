@@ -19,7 +19,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
 import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
+import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useExternalPayees } from "@/features/bill-pay/external-payees/queries";
+import { invalidateVendorManagement } from "@/queries/vendors/cache";
 import {
   EXTERNAL_SUPPLIER_STATUS_META,
   INVITATION_STATUS_META,
@@ -47,7 +49,10 @@ function ExternalSupplierDetailsPage() {
     ).data.data as { vendorId: string; externalPayeeId: string; invitationCreated: boolean },
     onSuccess: () => {
       toast.success("Supplier registration invitation is ready.");
-      void queryClient.invalidateQueries();
+      void invalidateVendorManagement(queryClient);
+      void queryClient.invalidateQueries({
+        queryKey: workspaceQueryKey(["bill-pay", "external-payees"]),
+      });
     },
     onError: (error) => toast.error(getApiErrorMessage(error, "Could not invite supplier to register.")),
   });

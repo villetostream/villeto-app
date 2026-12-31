@@ -26,7 +26,9 @@ import { useInviteUserApi } from "@/queries/users/invite-user";
 import { useUpdateUserApi } from "@/queries/users/update-user";
 import { useGetAUsersApi } from "@/queries/users/get-a-user";
 import { useEffect, useMemo } from "react";
-import { useGetAllUsersApi } from "@/queries/users/get-all-users";
+import { useQueryClient } from "@tanstack/react-query";
+import { workspaceQueryKey } from "@/features/entity-workspace/store";
+import { QUERY_KEYS } from "@/shared/lib/query/keys";
 import toast from "react-hot-toast";
 import { RoleMultiSelect } from "@/components/dashboard/people/RoleMultiSelect";
 
@@ -49,8 +51,8 @@ function AddSingleUser() {
     const isEdit = !!id
 
     //user query
+    const queryClient = useQueryClient();
     const user = useGetAUsersApi(id ?? "", { enabled: isEdit })
-    const allUsers = useGetAllUsersApi();
     //mutations
     const inviteUser = useInviteUserApi();
     const updateUser = useUpdateUserApi()
@@ -122,12 +124,14 @@ function AddSingleUser() {
                 await inviteUser.mutateAsync(data);
             }
 
-            const promises = [allUsers.refetch()];
-            if (user.isEnabled && typeof user.refetch === "function") {
-                // Ignore the result to avoid type mismatch
-                void user.refetch();
+            await queryClient.invalidateQueries({
+                queryKey: workspaceQueryKey(QUERY_KEYS.people.users()),
+            });
+            if (isEdit && id) {
+                await queryClient.invalidateQueries({
+                    queryKey: workspaceQueryKey(QUERY_KEYS.people.user(id)),
+                });
             }
-            await Promise.all(promises);
 
             toast.success(`User ${isEdit ? "Updated" : "Invited"}!`);
 

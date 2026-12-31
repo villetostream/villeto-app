@@ -5,8 +5,11 @@ import { useEffect, useRef, useCallback } from "react";
 import { useAuthStore } from "@/stores/auth-stores";
 import { create } from "zustand";
 import { deferStateUpdate } from "@/lib/defer-state-update";
+import { SESSION_ENDED_EVENT } from "@/lib/logout";
 import { logger } from "@/lib/logger";
 import { apiUrl } from "@/lib/api-url";
+
+export const NOTIFICATION_SSE_EVENT = "villeto:notification-sse-event";
 
 // ── Global Store for Unread Count ──────────────────────────────────────────
 interface NotificationCountState {
@@ -32,7 +35,11 @@ export const useNotificationCountStore = create<NotificationCountState>(
 // ── Singleton guard: only one SSE + polling loop runs at a time ────────────
 let _hookMountCount = 0;
 let _sseController: AbortController | null = null;
+let _sseConnected = false;
+let _lastCountFetchAt = 0;
+let _debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let _pollInterval: ReturnType<typeof setInterval> | null = null;
+const COUNT_DEBOUNCE_MS = 5_000;
 
 /**
  * Core hook — opens a **single** SSE connection and a **single** polling
@@ -54,6 +61,7 @@ export function useNotificationCountHook() {
   // ── Fetch unread count from dedicated endpoint ────────────────────────────
   const fetchCount = useCallback(async () => {
     if (!isAuthenticated) return;
+    _lastCountFetchAt = Date.now();
     try {
       const res = await workspaceFetch(
         apiUrl("events/notifications/unread-count"),
@@ -101,16 +109,29 @@ export function useNotificationCountHook() {
     // Only start polling if we're the first mount
     if (_hookMountCount === 1) {
       setUnreadCount(0);
-      // Poll every 2 minutes as a fallback for SSE drops.
-      // 15 s was way too aggressive — SSE covers real-time.
+      // Poll every 2 minutes ONLY as a fallback when SSE is disconnected.
       _pollInterval = setInterval(() => {
-        // Only poll when the tab is visible
         if (typeof document !== "undefined" && document.hidden) return;
+        if (_sseConnected) return;
         fetchCountRef.current();
       }, 2 * 60 * 1000);
     }
 
+    const onSessionEnded = () => {
+      _sseConnected = false;
+      _lastCountFetchAt = 0;
+      if (_debounceTimer) {
+        clearTimeout(_debounceTimer);
+        _debounceTimer = null;
+      }
+      _sseController?.abort();
+      _sseController = null;
+      useNotificationCountStore.setState({ unreadCount: 0 });
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+
     return () => {
+      window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
       _hookMountCount--;
       if (_hookMountCount === 0 && _pollInterval) {
         clearInterval(_pollInterval);
@@ -145,6 +166,7 @@ export function useNotificationCountHook() {
         });
 
         if (!res.ok || !res.body) {
+          _sseConnected = false;
           logger.warn(
             "[useNotificationCount] SSE connection failed",
             res.status,
@@ -152,6 +174,7 @@ export function useNotificationCountHook() {
           return;
         }
 
+        _sseConnected = true;
         logger.log("[useNotificationCount] SSE connected successfully");
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -179,9 +202,21 @@ export function useNotificationCountHook() {
             try {
               const parsed = JSON.parse(eventData);
               logger.log("[SSE Raw Payload (useNotificationCount)]:", parsed);
-              // Re-fetch so the badge count is always pinned to server state.
-              // Debounce: only fetch if the last fetch was > 5 s ago
-              fetchCountRef.current();
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(
+                  new CustomEvent(NOTIFICATION_SSE_EVENT, { detail: parsed }),
+                );
+              }
+              // Debounce unread-count refresh: at most once per 5 seconds.
+              const elapsed = Date.now() - _lastCountFetchAt;
+              if (elapsed >= COUNT_DEBOUNCE_MS) {
+                fetchCountRef.current();
+              } else if (!_debounceTimer) {
+                _debounceTimer = setTimeout(() => {
+                  _debounceTimer = null;
+                  fetchCountRef.current();
+                }, COUNT_DEBOUNCE_MS - elapsed);
+              }
             } catch {
               // Not JSON (heartbeat / comment line) — ignore
             }
@@ -191,10 +226,13 @@ export function useNotificationCountHook() {
         if (!(err instanceof Error && err.name === "AbortError")) {
           logger.error("[useNotificationCount] SSE error:", err);
         }
+      } finally {
+        _sseConnected = false;
       }
     })();
 
     return () => {
+      _sseConnected = false;
       controller.abort();
       if (_sseController === controller) {
         _sseController = null;

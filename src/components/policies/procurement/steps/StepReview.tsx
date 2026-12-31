@@ -58,7 +58,9 @@ export function StepReview({ draft }: StepReviewProps) {
   const [isSimDirty, setIsSimDirty] = useState(true);
   const [simResults, setSimResults] = useState<SimulationResult[]>([]);
 
-  const { formatExceptionSummary } = useExceptionFormatter();
+  const { formatExceptionSummary } = useExceptionFormatter({
+    groups: draft.groups,
+  });
   const { data: categoriesResponse } = useGetProcurementCategories();
   
   const allCategories = useMemo(() => {

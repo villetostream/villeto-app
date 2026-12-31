@@ -117,10 +117,12 @@ export function AllUsersTab() {
 
     const users = usersApi.data?.data ?? [];
 
-    const { setTotalItems } = tableprops;
+    const { setBackendMeta } = tableprops;
     useEffect(() => {
-        setTotalItems(usersApi.data?.meta?.totalCount ?? 0);
-    }, [usersApi.data?.meta?.totalCount, setTotalItems]);
+        if (usersApi.data?.meta) {
+            setBackendMeta(usersApi.data.meta);
+        }
+    }, [usersApi.data?.meta, setBackendMeta]);
 
     return (
         <div className="space-y-4 flex-1 flex flex-col min-h-0 overflow-hidden">

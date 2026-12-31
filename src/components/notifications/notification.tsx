@@ -1,6 +1,13 @@
 "use client";
 import { workspaceFetch } from "@/features/entity-workspace/fetch";
-import { useEntityWorkspaceStore, workspaceReadOnly } from "@/features/entity-workspace/store";
+import {
+  useEntityWorkspaceStore,
+  workspaceQueryKey,
+  workspaceReadOnly,
+} from "@/features/entity-workspace/store";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
+import { SESSION_ENDED_EVENT } from "@/lib/logout";
 
 import React, { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
@@ -90,82 +97,84 @@ function timeAgo(iso: string): string {
   }
 }
 
+const resolvedUuidLabelCache = new Map<string, string | null>();
+if (typeof window !== "undefined") {
+  window.addEventListener(SESSION_ENDED_EVENT, () => {
+    resolvedUuidLabelCache.clear();
+  });
+}
+
 /**
  * Try to resolve a UUID inside a notification message to a human-readable name.
- * Detects the entity type from the surrounding text (expense report, policy, etc.)
- * and fetches the entity from the API. Falls back gracefully.
+ * Uses canonical backend routes and caches per-identity results so we never
+ * probe dead 404 routes or re-fetch the same UUID repeatedly.
  */
-async function resolveMessageIds(
+export async function resolveNotificationMessageIds(
   message: string,
 ): Promise<string> {
   const matches = Array.from(new Set(message.match(UUID_RE) ?? []));
   if (!matches.length) return message;
 
+  const ws = useEntityWorkspaceStore.getState();
+  const scopePrefix = `${ws.identity ?? "anon"}:${ws.selection ?? "legacy"}`;
   let resolved = message;
 
   for (const uuid of matches) {
     const idx = resolved.toLowerCase().indexOf(uuid.toLowerCase());
     const context = idx > 0 ? resolved.substring(0, idx).toLowerCase() : "";
+    const cacheKey = `${scopePrefix}:${uuid}`;
 
-    // Determine entity type from context words immediately before the UUID
-    let fetchEndpoints: string[] = [];
-    if (context.includes("expense report") || context.includes("report")) {
-      fetchEndpoints = [
-        apiUrl(`expenses/${uuid}`),
-        apiUrl(`expenses/personal/${uuid}`),
-        apiUrl(`expense-reports/${uuid}`),
-      ];
-    } else if (context.includes("policy") || context.includes("polic")) {
-      fetchEndpoints = [
-        apiUrl(`expense-policies/${uuid}`),
-        apiUrl(`policies/${uuid}`),
-      ];
-    } else if (context.includes("user") || context.includes("employee")) {
-      fetchEndpoints = [apiUrl(`users/${uuid}`)];
-    } else {
-      // Generic fallback — try common entity endpoints
-      fetchEndpoints = [
-        apiUrl(`expenses/${uuid}`),
-        apiUrl(`expense-reports/${uuid}`),
-      ];
-    }
+    let entityName: string | null | undefined =
+      resolvedUuidLabelCache.get(cacheKey);
 
-    let entityName: string | null = null;
-
-    for (const endpoint of fetchEndpoints) {
-      try {
-        const res = await workspaceFetch(endpoint, {
-          headers: {
-            "Content-Type": "application/json",
-          },
-          credentials: "include",
-        });
-        if (!res.ok) continue;
-        const data = await res.json();
-        const entity = data?.data ?? data;
-        entityName =
-          entity?.name ??
-          entity?.title ??
-          entity?.reportName ??
-          entity?.expenseName ??
-          entity?.policyName ??
-          (entity?.firstName && entity?.lastName
-            ? `${entity.firstName} ${entity.lastName}`
-            : null) ??
-          null;
-        if (entityName) break;
-      } catch {
-        // Try next endpoint
+    if (entityName === undefined) {
+      let fetchEndpoints: string[] = [];
+      if (context.includes("expense report") || context.includes("report")) {
+        fetchEndpoints = [apiUrl(`reports/${uuid}`)];
+      } else if (context.includes("policy") || context.includes("polic")) {
+        fetchEndpoints = [apiUrl(`policy/${uuid}`)];
+      } else if (context.includes("user") || context.includes("employee")) {
+        fetchEndpoints = [apiUrl(`users/${uuid}`)];
+      } else {
+        fetchEndpoints = [apiUrl(`reports/${uuid}`)];
       }
+
+      entityName = null;
+      for (const endpoint of fetchEndpoints) {
+        try {
+          const res = await workspaceFetch(endpoint, {
+            headers: {
+              "Content-Type": "application/json",
+            },
+            credentials: "include",
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          const entity = data?.data ?? data;
+          entityName =
+            entity?.name ??
+            entity?.title ??
+            entity?.reportTitle ??
+            entity?.reportName ??
+            entity?.expenseName ??
+            entity?.policyName ??
+            (entity?.firstName && entity?.lastName
+              ? `${entity.firstName} ${entity.lastName}`
+              : null) ??
+            null;
+          if (entityName) break;
+        } catch {
+          // Ignore failed resolution and fall back to raw message
+        }
+      }
+      resolvedUuidLabelCache.set(cacheKey, entityName ?? null);
     }
 
     if (entityName) {
-      // Replace "with ID {uuid}" → "named "{entityName}""
       resolved = resolved.replace(
         new RegExp(`(with\\s+ID\\s+)${uuid}`, "i"),
         `named "${entityName}"`,
       );
-      // Fallback: replace plain UUID occurrence
       resolved = resolved.replace(new RegExp(uuid, "gi"), `"${entityName}"`);
     }
   }
@@ -173,9 +182,35 @@ async function resolveMessageIds(
   return resolved;
 }
 
-import { useNotificationCountStore } from "@/hooks/useNotificationCount";
+import {
+  NOTIFICATION_SSE_EVENT,
+  useNotificationCountStore,
+} from "@/hooks/useNotificationCount";
 
-const notificationCache = new Map<string, NotificationItem[]>();
+export const NOTIFICATIONS_LIST_KEY = ["notifications", "all"] as const;
+
+export async function fetchNotificationsList(
+  signal?: AbortSignal,
+): Promise<NotificationItem[]> {
+  const res = await workspaceFetch(apiUrl("events/notifications/all"), {
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    signal,
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  const list: Record<string, unknown>[] = Array.isArray(json)
+    ? json
+    : Array.isArray(json?.data)
+      ? json.data
+      : [];
+  return list
+    .map(normalise)
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -191,103 +226,94 @@ function NotificationView({
 }: NotificationProps) {
   const generation = useEntityWorkspaceStore((state) => state.generation);
   const readOnly = workspaceReadOnly();
-  const workspace = useEntityWorkspaceStore.getState();
-  const cacheKey = `${workspace.identity}:${workspace.selection || "legacy"}:${workspace.generation}`;
-  const cachedNotifications = notificationCache.get(cacheKey) || null;
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const queryClient = useQueryClient();
+  const queryKey = workspaceQueryKey(NOTIFICATIONS_LIST_KEY);
   const router = useRouter();
   const setGlobalUnreadCount = useNotificationCountStore(
     (s) => s.setUnreadCount,
   );
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    cachedNotifications ?? [],
-  );
-  const [loading, setLoading] = useState(cachedNotifications === null);
+  const { data: notifications = [], isLoading: loading, refetch } = useQuery({
+    queryKey,
+    enabled: isAuthenticated,
+    staleTime: STALE_TIMES.NORMAL,
+    queryFn: ({ signal }) => fetchNotificationsList(signal),
+  });
+
+  const [resolvedById, setResolvedById] = useState<Record<string, string>>({});
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
-
-  // ── Only show the 3 most recent ─────────────────────────────────────────────
-  const preview = notifications.slice(0, 3);
+  // ── Only show the 3 most recent & only resolve UUIDs for those 3 rows ───────
+  const preview = notifications.slice(0, 3).map((n) =>
+    resolvedById[n.id] ? { ...n, resolvedMessage: resolvedById[n.id] } : n,
+  );
   const _hasMore = notifications.length > 3;
   // ── Computed ────────────────────────────────────────────────────────────────
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
+  useEffect(() => {
+    let cancelled = false;
+    const topThree = notifications.slice(0, 3);
+    void Promise.all(
+      topThree.map(async (n) => {
+        const msg = n.message ?? "";
+        if (n.resolvedMessage || resolvedById[n.id] || !msg.match(UUID_RE)) {
+          return null;
+        }
+        const resolved = await resolveNotificationMessageIds(msg);
+        return resolved !== msg ? ([n.id, resolved] as const) : null;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const updates = entries.filter(
+        (entry): entry is readonly [string, string] => entry !== null,
+      );
+      if (updates.length > 0) {
+        setResolvedById((prev) => ({
+          ...prev,
+          ...Object.fromEntries(updates),
+        }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [notifications, resolvedById]);
+
+  useEffect(() => {
+    const onSseEvent = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (!detail || typeof detail !== "object") return;
+      const incoming = normalise(detail as Record<string, unknown>);
+      queryClient.setQueryData<NotificationItem[]>(queryKey, (prev) => {
+        if (!prev) return [incoming];
+        const idx = prev.findIndex((item) => item.id === incoming.id);
+        if (idx !== -1) {
+          const copy = [...prev];
+          copy[idx] = { ...copy[idx], ...incoming };
+          return copy;
+        }
+        return [incoming, ...prev];
+      });
+    };
+    window.addEventListener(NOTIFICATION_SSE_EVENT, onSseEvent);
+    return () => window.removeEventListener(NOTIFICATION_SSE_EVENT, onSseEvent);
+  }, [queryClient, queryKey]);
+
   // ── Sync global badge ────────────────────────────────────────────────────────
   useEffect(() => {
-    setGlobalUnreadCount(unreadCount);
-    onUnreadChange?.(unreadCount);
-  }, [unreadCount, setGlobalUnreadCount, onUnreadChange]);
+    if (!loading) {
+      setGlobalUnreadCount(unreadCount);
+      onUnreadChange?.(unreadCount);
+    }
+  }, [loading, unreadCount, setGlobalUnreadCount, onUnreadChange]);
 
   // ── Auth headers ─────────────────────────────────────────────────────────────
   const authHeaders = useCallback((): Record<string, string> => {
     return { "Content-Type": "application/json" };
   }, []);
-
-  // ── Fetch + resolve messages ──────────────────────────────────────────────────
-  const fetchAll = useCallback(async () => {
-    // Cache writes must not change this callback and retrigger the mount fetch.
-    if (!notificationCache.has(cacheKey)) setLoading(true);
-    try {
-      const res = await workspaceFetch(apiUrl("events/notifications/all"), {
-        headers: authHeaders(),
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (useEntityWorkspaceStore.getState().generation !== generation) return;
-      const list: Record<string, unknown>[] = Array.isArray(json)
-        ? json
-        : Array.isArray(json?.data)
-          ? json.data
-          : [];
-
-      const raw = list
-        .map(normalise)
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        );
-
-      // Immediately display raw while resolving IDs
-      setNotifications(raw);
-      notificationCache.set(cacheKey, raw);
-
-      // Resolve IDs in messages asynchronously after initial render
-      const resolved = await Promise.all(
-        raw.map(async (n) => {
-          const msg = n.message ?? "";
-          if (!msg.match(UUID_RE)) return n;
-          try {
-            const resolvedMessage = await resolveMessageIds(msg);
-            return { ...n, resolvedMessage };
-          } catch {
-            return n;
-          }
-        }),
-      );
-      if (useEntityWorkspaceStore.getState().generation !== generation) return;
-      setNotifications(resolved);
-      notificationCache.set(cacheKey, resolved);
-    } catch (err) {
-      console.error("[Notification] fetchAll error:", err);
-    } finally {
-      if (useEntityWorkspaceStore.getState().generation === generation)
-        setLoading(false);
-    }
-  }, [authHeaders, cacheKey, generation]);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      fetchAll();
-    }, 0);
-    return () => clearTimeout(timeoutId);
-  }, [fetchAll]);
-
-
-  // SSE for real-time push is handled by the singleton
-  // useNotificationCountHook — no need for a second connection here.
-  // The panel refreshes via fetchAll on mount, which is sufficient.
 
   // ── Mark single read ─────────────────────────────────────────────────────────
   const markRead = useCallback(
@@ -301,20 +327,16 @@ function NotificationView({
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         if (useEntityWorkspaceStore.getState().generation !== generation) return;
-        setNotifications((prev) => {
-          const copy = prev.map((n) =>
-            n.id === id ? { ...n, isRead: true } : n,
-          );
-          notificationCache.set(cacheKey, copy);
-          return copy;
-        });
+        queryClient.setQueryData<NotificationItem[]>(queryKey, (prev) =>
+          (prev ?? []).map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+        );
       } catch {
         // A denied read action must not appear successful.
       } finally {
         setMarkingId(null);
       }
     },
-    [authHeaders, markingId, readOnly, generation, cacheKey],
+    [authHeaders, markingId, readOnly, generation, queryClient, queryKey],
   );
 
   // ── Mark all read ────────────────────────────────────────────────────────────
@@ -328,18 +350,16 @@ function NotificationView({
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (useEntityWorkspaceStore.getState().generation !== generation) return;
-      setNotifications((prev) => {
-        const copy = prev.map((n) => ({ ...n, isRead: true }));
-        notificationCache.set(cacheKey, copy);
-        return copy;
-      });
+      queryClient.setQueryData<NotificationItem[]>(queryKey, (prev) =>
+        (prev ?? []).map((n) => ({ ...n, isRead: true })),
+      );
     } catch {
       if (useEntityWorkspaceStore.getState().generation === generation)
-        void fetchAll();
+        void refetch();
     } finally {
       setMarkingAllRead(false);
     }
-  }, [authHeaders, markingAllRead, unreadCount, fetchAll, generation, cacheKey, readOnly]);
+  }, [authHeaders, markingAllRead, unreadCount, refetch, generation, queryClient, queryKey, readOnly]);
 
   // ─── Render ──────────────────────────────────────────────────────────────────
 

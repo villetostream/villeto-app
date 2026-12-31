@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Switch } from "@/components/ui/switch";
-import { Search, Loader2, Save, X, AlertTriangle } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, Search, Loader2, Save, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useRouter } from "next/navigation";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -33,6 +33,7 @@ import withPermissions from "@/components/permissions/permission-protected-route
 
 function ExpensePanel({ onStateChange, onRegisterActions }: any) {
   const [search, setSearch] = useState("");
+  const [roleSort, setRoleSort] = useState<{ key: "name" | "users"; dir: "asc" | "desc" } | null>(null);
   const { data: settingData, isLoading: settingLoading } = useGetApprovalSettingByTarget("expense_policy");
   const { data: rolesData, isLoading: rolesLoading }     = useGetEligibleRoles("expense_policy");
 
@@ -96,69 +97,130 @@ function ExpensePanel({ onStateChange, onRegisterActions }: any) {
     return <div className="p-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-[#087f70]" /></div>;
   }
 
-  const filteredRoles = eligibleRoles.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()));
+  const filteredRoles = (() => {
+    const base = eligibleRoles.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()));
+    if (!roleSort) return base;
+    return [...base].sort((a, b) => {
+      const valA = roleSort.key === "name" ? a.name.toLowerCase() : (a.userCount ?? 0);
+      const valB = roleSort.key === "name" ? b.name.toLowerCase() : (b.userCount ?? 0);
+      if (valA < valB) return roleSort.dir === "asc" ? -1 : 1;
+      if (valA > valB) return roleSort.dir === "asc" ? 1 : -1;
+      return 0;
+    });
+  })();
+
+  const toggleRoleSort = (key: "name" | "users") => {
+    setRoleSort((curr) =>
+      curr?.key === key
+        ? curr.dir === "asc"
+          ? { key, dir: "desc" }
+          : null
+        : { key, dir: "asc" },
+    );
+  };
 
   return (
     <div className="flex flex-col gap-6 w-full">
-      <div className="bg-white border border-black/[0.08] rounded-xl overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-        <div className="p-6">
-          <div className="flex justify-between items-start gap-12">
+      <div className="bg-white border border-black/[0.06] rounded-[16px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+        <div className="p-5 sm:p-6">
+          <div className="flex justify-between items-start gap-8">
             <div className="space-y-1">
-              <h2 className="text-[17px] font-semibold text-[#10231d]">Auto-Approve Expense Policies</h2>
-              <p className="text-[13px] text-[#68726d] max-w-[480px] leading-relaxed">
+              <h2 className="text-[15px] font-semibold text-[#0b100e]">Auto-Approve Expense Policies</h2>
+              <p className="text-[13px] text-[#68726d] max-w-[560px] leading-relaxed">
                 Automatically activate newly created expense policies without requiring admin approval.
               </p>
             </div>
-            <Switch checked={autoApprove} onCheckedChange={(c) => { setAutoApprove(c); setIsDirty(true); }} className="scale-110" />
+            <Switch checked={autoApprove} onCheckedChange={(c) => { setAutoApprove(c); setIsDirty(true); }} />
           </div>
 
           {!autoApprove && (
-            <div className="mt-8 pt-8 border-t border-black/[0.06]">
-              <div className="mb-6 flex items-center justify-between">
+            <div className="mt-6 pt-6 border-t border-black/[0.06]">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h3 className="text-[15px] font-semibold text-[#10231d]">Approver Roles</h3>
-                  <p className="text-[13px] text-[#68726d] mt-1">Select which roles can approve drafted expense policies.</p>
+                  <h3 className="text-[14px] font-semibold text-[#0b100e]">Approver Roles</h3>
+                  <p className="text-[13px] text-[#68726d] mt-0.5">Select which roles can approve drafted expense policies.</p>
                 </div>
-                <label className="flex items-center gap-3 cursor-pointer group">
-                  <div className="flex flex-col text-right">
-                    <span className="text-[13px] font-semibold text-[#10231d] group-hover:text-[#087f70] transition-colors">All eligible roles</span>
-                    <span className="text-[11px] text-[#84908a]">Any admin can approve</span>
-                  </div>
-                  <Switch checked={allRolesCanApprove} onCheckedChange={(c) => { setAllRolesCanApprove(c); setIsDirty(true); }} />
-                </label>
-              </div>
-
-              {!allRolesCanApprove && (
-                <div className="border border-black/[0.06] rounded-[10px] overflow-hidden bg-white">
-                  <div className="p-3 border-b border-black/[0.06] bg-[#f9faf9]">
-                    <div className="relative">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a]" />
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2.5 cursor-pointer group">
+                    <span className="text-[13px] font-medium text-[#0b100e] group-hover:text-[#087f70] transition-colors">All eligible roles</span>
+                    <Switch checked={allRolesCanApprove} onCheckedChange={(c) => { setAllRolesCanApprove(c); setIsDirty(true); }} />
+                  </label>
+                  {!allRolesCanApprove && (
+                    <div className="relative w-full sm:w-64">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
                       <input
                         type="text"
                         placeholder="Search roles..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="w-full h-9 pl-9 pr-4 text-[13px] bg-white border border-black/[0.08] rounded-md focus:outline-none focus:border-[#087f70] focus:ring-1 focus:ring-[#087f70] transition-all"
+                        className="w-full h-9 pl-9 pr-3 text-[13px] text-[#0b100e] placeholder:text-[#84908a] bg-white border border-black/[0.08] rounded-[8px] focus:outline-none focus:border-[#087f70] transition-colors"
                       />
                     </div>
-                  </div>
-                  <div className="max-h-[320px] overflow-y-auto">
-                    {filteredRoles.map((role) => (
-                      <label key={role.roleId} className="flex items-center justify-between p-4 hover:bg-[#f9faf9] border-b border-black/[0.03] last:border-0 cursor-pointer transition-colors group">
-                        <div className="flex flex-col gap-0.5 max-w-[80%]">
-                          <span className="text-[14px] font-medium text-[#10231d] group-hover:text-[#087f70] transition-colors">{role.name}</span>
-                          {role.description && <span className="text-[12px] text-[#68726d] line-clamp-1">{role.description}</span>}
-                          <span className="text-[11px] font-semibold text-[#84908a] mt-0.5">{role.userCount} users</span>
-                        </div>
-                        <Switch
-                          checked={approverRoleIds.includes(role.roleId)}
-                          onCheckedChange={(c) => {
-                            setApproverRoleIds((prev) => c ? [...prev, role.roleId] : prev.filter(id => id !== role.roleId));
-                            setIsDirty(true);
-                          }}
-                        />
-                      </label>
-                    ))}
+                  )}
+                </div>
+              </div>
+
+              {!allRolesCanApprove && (
+                <div className="border border-black/[0.06] rounded-[12px] overflow-hidden bg-white">
+                  <div className="max-h-[360px] overflow-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-black/[0.06] text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
+                          <th
+                            onClick={() => toggleRoleSort("name")}
+                            className="py-3.5 px-5 bg-white sticky top-0 z-10 cursor-pointer select-none group hover:text-[#0b100e] transition-colors"
+                          >
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className={roleSort?.key === "name" ? "text-[#0b100e]" : ""}>Role</span>
+                              {roleSort?.key === "name" ? (
+                                roleSort.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+                              ) : (
+                                <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e]" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => toggleRoleSort("users")}
+                            className="py-3.5 px-5 bg-white sticky top-0 z-10 cursor-pointer select-none group hover:text-[#0b100e] transition-colors text-center w-28"
+                          >
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className={roleSort?.key === "users" ? "text-[#0b100e]" : ""}>Users</span>
+                              {roleSort?.key === "users" ? (
+                                roleSort.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+                              ) : (
+                                <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e]" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="py-3.5 px-5 bg-white sticky top-0 z-10 text-right w-40">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-black/[0.04]">
+                        {filteredRoles.map((role) => (
+                          <tr key={role.roleId} className="hover:bg-[#f9faf9] transition-colors text-[13px]">
+                            <td className="py-3.5 px-5">
+                              <div className="font-semibold text-[#0b100e]">{role.name}</div>
+                              {role.description && <div className="text-[12px] text-[#84908a] mt-0.5 line-clamp-1">{role.description}</div>}
+                            </td>
+                            <td className="py-3.5 px-5 text-center font-normal text-[#68726d]">{role.userCount}</td>
+                            <td className="py-3.5 px-5 text-right">
+                              <div className="inline-flex items-center justify-end gap-2.5">
+                                {approverRoleIds.includes(role.roleId) && (
+                                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#e7f6f2] text-[#087f70]">Approver</span>
+                                )}
+                                <Switch
+                                  checked={approverRoleIds.includes(role.roleId)}
+                                  onCheckedChange={(c) => {
+                                    setApproverRoleIds((prev) => c ? [...prev, role.roleId] : prev.filter(id => id !== role.roleId));
+                                    setIsDirty(true);
+                                  }}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               )}
@@ -174,6 +236,7 @@ function ExpensePanel({ onStateChange, onRegisterActions }: any) {
 
 function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
   const [search, setSearch] = useState("");
+  const [roleSort, setRoleSort] = useState<{ key: "name" | "users"; dir: "asc" | "desc" } | null>(null);
   const { data: settingData, isLoading: settingLoading } = useGetSpendProgramSettings();
   const { data: rolesData, isLoading: rolesLoading } = useGetSpendProgramEligibleRoles();
   const { data: categoriesData } = useGetSpendProgramSettingsCategories();
@@ -292,27 +355,48 @@ function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
     return { title: "No Spend Program", subtitle: "Spend Programs are not required. Procurement continues using the standard workflow." };
   };
 
-  const filteredRoles = eligibleRoles.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()));
+  const filteredRoles = (() => {
+    const base = eligibleRoles.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()));
+    if (!roleSort) return base;
+    return [...base].sort((a, b) => {
+      const valA = roleSort.key === "name" ? a.name.toLowerCase() : (a.userCount ?? 0);
+      const valB = roleSort.key === "name" ? b.name.toLowerCase() : (b.userCount ?? 0);
+      if (valA < valB) return roleSort.dir === "asc" ? -1 : 1;
+      if (valA > valB) return roleSort.dir === "asc" ? 1 : -1;
+      return 0;
+    });
+  })();
+
+  const toggleRoleSort = (key: "name" | "users") => {
+    setRoleSort((curr) =>
+      curr?.key === key
+        ? curr.dir === "asc"
+          ? { key, dir: "desc" }
+          : null
+        : { key, dir: "asc" },
+    );
+  };
+
   const currentCoverageText = getCoverageModeText(coverageMode);
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[800px]">
+    <div className="flex flex-col gap-6 w-full">
       
       {/* Requirement Section */}
-      <div className="bg-white border border-black/[0.08] rounded-[10px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-        <div className="p-6">
-          <h3 className="text-[13px] font-bold text-[#84908a] uppercase tracking-wider mb-4">Spend Program Requirement</h3>
+      <div className="bg-white border border-black/[0.06] rounded-[16px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+        <div className="p-5 sm:p-6">
+          <h3 className="text-[11px] font-bold text-[#84908a] uppercase tracking-wider mb-4">Spend Program Requirement</h3>
           
-          <div className="border border-black/[0.08] rounded-lg p-5 flex items-center justify-between bg-white">
-            <div className="pr-8">
-              <h4 className="text-[15px] font-semibold text-[#10231d] mb-1">{currentCoverageText.title}</h4>
+          <div className="border border-black/[0.06] rounded-[12px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#f9faf9]/50">
+            <div className="min-w-0">
+              <h4 className="text-[15px] font-semibold text-[#0b100e] mb-1">{currentCoverageText.title}</h4>
               <p className="text-[13px] text-[#68726d] leading-relaxed">{currentCoverageText.subtitle}</p>
               {coverageMode === "specific_categories" && selectedCategoryIds.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-3 flex flex-wrap gap-1.5">
                   {selectedCategoryIds.map(id => {
                     const cat = allCategories.find(c => c.categoryId === id);
                     return cat ? (
-                      <span key={id} className="text-[11px] font-medium bg-[#f0fbf9] text-[#087f70] px-2 py-1 rounded">
+                      <span key={id} className="text-[11px] font-semibold bg-[#e7f6f2] text-[#087f70] px-2.5 py-0.5 rounded-full">
                         {cat.displayName}
                       </span>
                     ) : null;
@@ -321,12 +405,13 @@ function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
               )}
             </div>
             <button
+              type="button"
               onClick={() => {
                 setTempCoverageMode(coverageMode);
                 setTempSelectedCategoryIds(selectedCategoryIds);
                 setIsRequirementModalOpen(true);
               }}
-              className="shrink-0 h-9 px-4 border border-[#a6e6df] text-[#087f70] hover:bg-[#a6e6df]/20 font-medium text-[13px] rounded-lg transition-colors"
+              className="shrink-0 h-9 px-4 border border-black/[0.08] bg-white text-[#087f70] hover:bg-[#f0faf8] hover:border-[#087f70]/40 font-semibold text-[13px] rounded-[8px] transition-colors cursor-pointer self-start sm:self-center"
             >
               Edit Requirement
             </button>
@@ -337,10 +422,10 @@ function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
       {/* Active Stages Section */}
       {coverageMode !== "none" && (
         <>
-          <div className="bg-white border border-black/[0.08] rounded-[10px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-            <div className="px-6 pt-5 pb-2">
-              <h3 className="text-[13px] font-bold text-[#84908a] uppercase tracking-wider mb-0.5">Active Stages</h3>
-              <p className="text-[12px] text-[#68726d] mb-4">Choose which procurement steps check spend program rules.</p>
+          <div className="bg-white border border-black/[0.06] rounded-[16px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+            <div className="p-5 sm:p-6 pb-3 sm:pb-3 border-b border-black/[0.06]">
+              <h3 className="text-[11px] font-bold text-[#84908a] uppercase tracking-wider">Active Stages</h3>
+              <p className="text-[13px] text-[#68726d] mt-1">Choose which procurement steps check spend program rules.</p>
             </div>
             <div className="divide-y divide-black/[0.04]">
               {[
@@ -352,7 +437,7 @@ function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
                 return (
                   <div
                     key={stage.id}
-                    className="flex items-center justify-between px-6 py-3 hover:bg-[#f9faf9] transition-colors cursor-pointer"
+                    className="flex items-center justify-between px-5 sm:px-6 py-3.5 hover:bg-[#f9faf9] transition-colors cursor-pointer"
                     onClick={() => {
                       if (isActive && activeStages.length === 1) {
                         toast.error("At least one active stage must be enabled. To disable Spend Programs entirely, change the Requirement to 'No Spend Program' instead.");
@@ -367,11 +452,11 @@ function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
                     <div className="flex items-center gap-3 min-w-0">
                       <span className={cn(
                         "w-2 h-2 rounded-full shrink-0",
-                        isActive ? "bg-[#08b6a3]" : "bg-[#d0d5d3]"
+                        isActive ? "bg-[#087f70]" : "bg-[#d0d5d3]"
                       )} />
                       <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-[#10231d]">{stage.label}</p>
-                        <p className="text-[11px] text-[#84908a]">{stage.desc}</p>
+                        <p className="text-[13px] font-semibold text-[#0b100e]">{stage.label}</p>
+                        <p className="text-[12px] text-[#84908a] mt-0.5">{stage.desc}</p>
                       </div>
                     </div>
                     <Switch
@@ -391,103 +476,130 @@ function SpendProgramPanel({ onStateChange, onRegisterActions }: any) {
                 );
               })}
             </div>
-            <div className="h-3" />
           </div>
-
 
           {/* Auto-Approval Section */}
-          <div className="bg-white border border-black/[0.08] rounded-[10px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-            <div className="p-6">
-              <div className="flex justify-between items-start gap-12">
+          <div className="bg-white border border-black/[0.06] rounded-[16px] overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+            <div className="p-5 sm:p-6">
+              <div className="flex justify-between items-start gap-8">
                 <div className="space-y-1">
-              <h2 className="text-[15px] font-semibold text-[#10231d]">Procurement Spend Program Auto-Approval</h2>
-              <p className="text-[13px] text-[#68726d] max-w-[480px] leading-relaxed">
-                Automatically approve newly created Spend Programs without requiring admin approval.
-              </p>
-            </div>
-            <Switch checked={autoApprove} onCheckedChange={(c) => { setAutoApprove(c); setIsDirty(true); }} className="scale-110" />
-          </div>
-
-          {!autoApprove && (
-            <div className="mt-8 pt-8 border-t border-black/[0.06]">
-              <div className="mb-6 flex items-center justify-between">
-                <div>
-                  <h3 className="text-[15px] font-semibold text-[#10231d] flex items-center gap-2">
-                    <span className="w-6 h-6 rounded bg-[#ecfdf5] border border-[#10b981]/30 flex items-center justify-center shrink-0 text-[#10b981]">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                    </span>
-                    Who can approve Spend Programs?
-                  </h3>
-                  <p className="text-[13px] text-[#68726d] mt-2">
-                    <span className="font-semibold text-[#10231d]">{approverRoleIds.length} users</span> currently have the Approve Spend Program permission.
+                  <h2 className="text-[15px] font-semibold text-[#0b100e]">Procurement Spend Program Auto-Approval</h2>
+                  <p className="text-[13px] text-[#68726d] max-w-[560px] leading-relaxed">
+                    Automatically approve newly created Spend Programs without requiring admin approval.
                   </p>
                 </div>
-                <div className="relative w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a]" />
-                  <input
-                    type="text"
-                    placeholder="Search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="w-full h-9 pl-9 pr-4 text-[13px] bg-white border border-black/[0.08] rounded-md focus:outline-none focus:border-[#087f70] focus:ring-1 focus:ring-[#087f70] transition-all"
-                  />
-                </div>
-              </div>
-              
-              <div className="flex items-center justify-between px-4 py-3 bg-[#f9faf9] border-t border-b border-black/[0.04] text-[12px] font-semibold text-[#68726d] uppercase">
-                <div className="flex-1">Role</div>
-                <div className="w-24 text-center">User(s)</div>
-                <div className="w-40 flex items-center justify-end gap-3">
-                  Action
-                </div>
+                <Switch checked={autoApprove} onCheckedChange={(c) => { setAutoApprove(c); setIsDirty(true); }} />
               </div>
 
-              {!allRolesCanApprove && (
-                <div className="max-h-[320px] overflow-y-auto">
-                  {filteredRoles.map((role) => {
-                    const isDisabled = role.userCount === 0;
-                    return (
-                    <div key={role.roleId} className="flex items-center justify-between p-4 border-b border-black/[0.03] last:border-0 hover:bg-[#f9faf9]/50 transition-colors">
-                      <div className="flex-1">
-                        <div className="font-semibold text-[13px] text-[#10231d]">{role.name}</div>
-                        {role.description && <div className="text-[12px] text-[#68726d] mt-0.5 pr-4 line-clamp-1">{role.description}</div>}
-                      </div>
-                      <div className="w-24 text-center text-[13px] text-[#68726d]">{role.userCount}</div>
-                      <div className="w-40 flex items-center justify-end gap-3">
-                        {approverRoleIds.includes(role.roleId) && (
-                           <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#087f70]">Approve Policy</span>
-                        )}
-                        {isDisabled ? (
-                          <TooltipProvider delayDuration={100}>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <div>
-                                  <Switch disabled checked={approverRoleIds.includes(role.roleId)} />
+              {!autoApprove && (
+                <div className="mt-6 pt-6 border-t border-black/[0.06]">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-[14px] font-semibold text-[#0b100e]">
+                        Who can approve Spend Programs?
+                      </h3>
+                      <p className="text-[13px] text-[#68726d] mt-0.5">
+                        <span className="font-semibold text-[#0b100e]">{approverRoleIds.length} role(s)</span> currently have the Approve Spend Program permission.
+                      </p>
+                    </div>
+                    <div className="relative w-full sm:w-64">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Search roles..."
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className="w-full h-9 pl-9 pr-3 text-[13px] text-[#0b100e] placeholder:text-[#84908a] bg-white border border-black/[0.08] rounded-[8px] focus:outline-none focus:border-[#087f70] transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  {!allRolesCanApprove && (
+                    <div className="border border-black/[0.06] rounded-[12px] overflow-hidden bg-white">
+                      <div className="max-h-[360px] overflow-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-black/[0.06] text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
+                              <th
+                                onClick={() => toggleRoleSort("name")}
+                                className="py-3.5 px-5 bg-white sticky top-0 z-10 cursor-pointer select-none group hover:text-[#0b100e] transition-colors"
+                              >
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span className={roleSort?.key === "name" ? "text-[#0b100e]" : ""}>Role</span>
+                                  {roleSort?.key === "name" ? (
+                                    roleSort.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+                                  ) : (
+                                    <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e]" />
+                                  )}
                                 </div>
-                              </TooltipTrigger>
-                              <TooltipContent className="bg-slate-800 text-white border-0 text-[12px] px-3 py-1.5 rounded-md shadow-lg" sideOffset={8}>
-                                Cannot assign approval to a role with 0 users.
-                              </TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
-                        ) : (
-                          <Switch
-                            checked={approverRoleIds.includes(role.roleId)}
-                            onCheckedChange={(c) => {
-                              setApproverRoleIds((prev) => c ? [...prev, role.roleId] : prev.filter(id => id !== role.roleId));
-                              setIsDirty(true);
-                            }}
-                          />
-                        )}
+                              </th>
+                              <th
+                                onClick={() => toggleRoleSort("users")}
+                                className="py-3.5 px-5 bg-white sticky top-0 z-10 cursor-pointer select-none group hover:text-[#0b100e] transition-colors text-center w-28"
+                              >
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span className={roleSort?.key === "users" ? "text-[#0b100e]" : ""}>Users</span>
+                                  {roleSort?.key === "users" ? (
+                                    roleSort.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-[#087f70]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#087f70]" />
+                                  ) : (
+                                    <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e]" />
+                                  )}
+                                </div>
+                              </th>
+                              <th className="py-3.5 px-5 bg-white sticky top-0 z-10 text-right w-48">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-black/[0.04]">
+                            {filteredRoles.map((role) => {
+                              const isDisabled = role.userCount === 0;
+                              return (
+                                <tr key={role.roleId} className="hover:bg-[#f9faf9] transition-colors text-[13px]">
+                                  <td className="py-3.5 px-5">
+                                    <div className="font-semibold text-[#0b100e]">{role.name}</div>
+                                    {role.description && <div className="text-[12px] text-[#84908a] mt-0.5 line-clamp-1">{role.description}</div>}
+                                  </td>
+                                  <td className="py-3.5 px-5 text-center font-normal text-[#68726d]">{role.userCount}</td>
+                                  <td className="py-3.5 px-5 text-right">
+                                    <div className="inline-flex items-center justify-end gap-2.5">
+                                      {approverRoleIds.includes(role.roleId) && (
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#e7f6f2] text-[#087f70]">Approve Policy</span>
+                                      )}
+                                      {isDisabled ? (
+                                        <TooltipProvider delayDuration={100}>
+                                          <Tooltip>
+                                            <TooltipTrigger asChild>
+                                              <div>
+                                                <Switch disabled checked={approverRoleIds.includes(role.roleId)} />
+                                              </div>
+                                            </TooltipTrigger>
+                                            <TooltipContent className="bg-slate-800 text-white border-0 text-[12px] px-3 py-1.5 rounded-md shadow-lg" sideOffset={8}>
+                                              Cannot assign approval to a role with 0 users.
+                                            </TooltipContent>
+                                          </Tooltip>
+                                        </TooltipProvider>
+                                      ) : (
+                                        <Switch
+                                          checked={approverRoleIds.includes(role.roleId)}
+                                          onCheckedChange={(c) => {
+                                            setApproverRoleIds((prev) => c ? [...prev, role.roleId] : prev.filter(id => id !== role.roleId));
+                                            setIsDirty(true);
+                                          }}
+                                        />
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
-                  )})}
+                  )}
                 </div>
               )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
 
       {/* Rule Definitions Section (Hidden from UI as per requirements) */}
       <div className="hidden bg-white border border-black/[0.08] rounded-xl overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
@@ -816,64 +928,11 @@ function PolicyGovernancePage() {
   }, [panelState.isDirty]);
 
   return (
-    <div className="flex-1 flex flex-col p-3 sm:p-5 lg:p-6 pt-0 sm:pt-0 lg:pt-0 pb-32 min-h-0">
-      <div className="sticky -top-3 sm:-top-5 lg:-top-6 z-50 bg-[#f4f7f5] -mt-3 sm:-mt-5 lg:-mt-6 pt-3 sm:pt-5 lg:pt-6 pb-4 mb-6 border-b border-black/[0.06] -mx-3 sm:-mx-5 lg:-mx-6 px-3 sm:px-5 lg:px-6">
-        <div className="flex items-center justify-between gap-4">
-          <p className="text-[13px] text-[#68726d]">
-            Define how policies are approved, activated, and communicated across your organization.
-          </p>
-
-          {panelState.isDirty && (
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 text-[11px] text-[#087f70] font-medium mr-1">
-                <div className="w-1.5 h-1.5 rounded-full bg-[#087f70] animate-pulse" />
-                Unsaved changes
-              </div>
-              <button
-                onClick={() => actionsRef.current?.discard()}
-                disabled={panelState.isPending}
-                className="h-8 px-3 rounded-[8px] border border-black/[0.1] bg-white text-[13px] font-medium text-[#52605b] hover:bg-[#f4f7f5] transition-colors disabled:opacity-50"
-              >
-                Discard
-              </button>
-              
-              {panelState.validationError ? (
-                <TooltipProvider delayDuration={100}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="inline-block cursor-not-allowed">
-                        <button
-                          disabled={true}
-                          className="h-8 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076b5e] transition-colors disabled:opacity-50 flex items-center gap-1.5 pointer-events-none"
-                        >
-                          <Save className="w-3.5 h-3.5" />
-                          Save Changes
-                        </button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="bg-[#1C2B36] text-white border-0 text-[13px] max-w-[600px] text-center font-medium px-4 py-2.5 shadow-xl rounded-[8px]">
-                      <p>{panelState.validationError}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              ) : (
-                <button
-                  onClick={() => actionsRef.current?.save()}
-                  disabled={panelState.isPending}
-                  className="h-8 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076b5e] transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  {panelState.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  Save Changes
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-1 min-h-0 gap-8">
-        <div className="w-48 shrink-0 flex flex-col gap-4 sticky top-20 self-start">
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
           <button
+            type="button"
             onClick={() => {
               if (panelState.isDirty && activeTab !== "expense_policy") {
                 setPendingNav({ type: "tab", target: "expense_policy" });
@@ -881,11 +940,17 @@ function PolicyGovernancePage() {
                 setActiveTab("expense_policy");
               }
             }}
-            className={cn("text-left text-[14px] font-medium transition-colors hover:text-[#087f70]", activeTab === "expense_policy" ? "text-[#087f70] font-semibold" : "text-[#68726d]")}
+            className={cn(
+              "rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer",
+              activeTab === "expense_policy"
+                ? "bg-[#087f70] text-white shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]",
+            )}
           >
-            Expense policy
+            Expense Policy
           </button>
           <button
+            type="button"
             onClick={() => {
               if (panelState.isDirty && activeTab !== "procurement_policy") {
                 setPendingNav({ type: "tab", target: "procurement_policy" });
@@ -893,27 +958,81 @@ function PolicyGovernancePage() {
                 setActiveTab("procurement_policy");
               }
             }}
-            className={cn("text-left text-[14px] font-medium transition-colors hover:text-[#087f70]", activeTab === "procurement_policy" ? "text-[#087f70] font-semibold" : "text-[#68726d]")}
+            className={cn(
+              "rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer",
+              activeTab === "procurement_policy"
+                ? "bg-[#087f70] text-white shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]",
+            )}
           >
-            Procurement policy
+            Procurement Policy
           </button>
         </div>
 
-        <div className="flex-1 max-w-4xl">
-          {activeTab === "expense_policy" ? (
-            <ExpensePanel
-              key="expense_policy"
-              onStateChange={handlePanelState}
-              onRegisterActions={(actions: any) => { actionsRef.current = actions; }}
-            />
-          ) : (
-            <SpendProgramPanel
-              key="procurement_policy"
-              onStateChange={handlePanelState}
-              onRegisterActions={(actions: any) => { actionsRef.current = actions; }}
-            />
-          )}
-        </div>
+        {panelState.isDirty && (
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 text-[12px] text-[#087f70] font-medium mr-1">
+              <div className="w-1.5 h-1.5 rounded-full bg-[#087f70] animate-pulse" />
+              Unsaved changes
+            </div>
+            <button
+              type="button"
+              onClick={() => actionsRef.current?.discard()}
+              disabled={panelState.isPending}
+              className="h-9 px-3.5 rounded-[8px] border border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9] transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              Discard
+            </button>
+
+            {panelState.validationError ? (
+              <TooltipProvider delayDuration={100}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-block cursor-not-allowed">
+                      <button
+                        type="button"
+                        disabled={true}
+                        className="h-9 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076b5e] transition-colors disabled:opacity-50 flex items-center gap-1.5 pointer-events-none"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        Save Changes
+                      </button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="bg-[#1C2B36] text-white border-0 text-[13px] max-w-[600px] text-center font-medium px-4 py-2.5 shadow-xl rounded-[8px]">
+                    <p>{panelState.validationError}</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : (
+              <button
+                type="button"
+                onClick={() => actionsRef.current?.save()}
+                disabled={panelState.isPending}
+                className="h-9 px-4 rounded-[8px] bg-[#087f70] text-white text-[13px] font-semibold hover:bg-[#076b5e] transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {panelState.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                Save Changes
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 w-full">
+        {activeTab === "expense_policy" ? (
+          <ExpensePanel
+            key="expense_policy"
+            onStateChange={handlePanelState}
+            onRegisterActions={(actions: any) => { actionsRef.current = actions; }}
+          />
+        ) : (
+          <SpendProgramPanel
+            key="procurement_policy"
+            onStateChange={handlePanelState}
+            onRegisterActions={(actions: any) => { actionsRef.current = actions; }}
+          />
+        )}
       </div>
       <Dialog open={!!pendingNav} onOpenChange={(open) => !open && setPendingNav(null)}>
         <DialogContent className="max-w-[420px] p-0 overflow-hidden bg-white border-0 rounded-2xl shadow-xl">

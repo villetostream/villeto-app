@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-stores";
 import { useAxios } from "@/hooks/useAxios";
 import { AUTHORIZATION_INVALIDATED_EVENT } from "@/features/auth/authorization";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
+import { SplashScreen } from "@/components/ui/splash-screen";
 import { useEntityWorkspaceStore, type WorkspaceSnapshot } from "./store";
 
 export function EntityWorkspaceProvider({ children }: { children: ReactNode }) {
@@ -30,7 +32,7 @@ export function EntityWorkspaceProvider({ children }: { children: ReactNode }) {
   const workspace = useQuery({
     queryKey: ["entity-workspace-bootstrap", identity, authorization?.revision],
     enabled: !!identity,
-    staleTime: 30_000,
+    staleTime: STALE_TIMES.SLOW,
     retry: 1,
     queryFn: async ({ signal }) => {
       try {
@@ -130,5 +132,16 @@ export function EntityWorkspaceProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("change", edited, true);
     };
   }, [pathname, state.setDirty]);
+
+  // Wait for initial workspace hydration so child pages, UserSection, and
+  // Sidebar mount once with the resolved entity selection instead of firing
+  // legacy generation=0 queries that are immediately cancelled and re-fired.
+  const isHydratingInitialWorkspace =
+    Boolean(identity) &&
+    (state.identity !== identity || state.snapshot === null);
+  if (isHydratingInitialWorkspace) {
+    return <SplashScreen />;
+  }
+
   return children;
 }

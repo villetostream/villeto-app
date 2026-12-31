@@ -1,30 +1,55 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react';
 import { DataTable } from '@/components/datatable';
 import { columns } from './column';
 import { useDataTable } from '@/components/datatable/useDataTable';
 import { useGetAllRolesApi } from '@/queries/role/get-all-roles';
 import { useGetAllUsersApi } from '@/queries/users/get-all-users';
 import { useGetAllDepartmentsApi, AppUser } from '@/queries/departments/get-all-departments';
-import { logger } from '@/lib/logger';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import {
     formatDepartmentOptionLabel,
     formatRoleOptionLabel,
     getDepartmentOptionValue,
+    toStringFilterRecord,
+    unwrapFilterKeys,
 } from '../user-table-utils';
 
 const UsersTable = () => {
-    const usersApi = useGetAllUsersApi();
-    const depts = useGetAllDepartmentsApi();
-    const roles = useGetAllRolesApi();
+    const tableprops = useTableData();
+    const [filtersOpened, setFiltersOpened] = useState(false);
+    const debouncedSearch = useDebouncedValue(tableprops.globalSearch.trim(), 300);
+    const searchReady = debouncedSearch === tableprops.globalSearch.trim();
+    const filters = tableprops.filterBy || {};
 
-    const tableprops = useTableData(usersApi?.data?.data ?? []);
+    const usersApi = useGetAllUsersApi({
+        enabled: searchReady,
+        params: {
+            view: "summary",
+            page: tableprops.page,
+            limit: tableprops.pageSize,
+            search: debouncedSearch || undefined,
+            status: filters.status || "all",
+            departmentId: filters.departmentId && filters.departmentId !== "all" ? filters.departmentId : undefined,
+            roleId: filters.roleId && filters.roleId !== "all" ? filters.roleId : undefined,
+        },
+    });
+    const depts = useGetAllDepartmentsApi({ enabled: filtersOpened });
+    const roles = useGetAllRolesApi({ view: "lookup", limit: 100 }, { enabled: filtersOpened });
+
+    useEffect(() => {
+        if (usersApi.data?.meta) {
+            tableprops.setBackendMeta(usersApi.data.meta);
+        }
+    }, [usersApi.data?.meta, tableprops.setBackendMeta]);
 
     return (
         <DataTable
             data={usersApi?.data?.data ?? []}
-            isLoading={usersApi.isLoading || depts.isLoading || roles.isLoading}
+            isLoading={usersApi.isLoading || !searchReady}
+            manualPagination={true}
+            manualFiltering={true}
             columns={columns(() => {})}
-            paginationProps={{ ...tableprops.paginationProps, total: usersApi?.data?.meta.totalCount ?? 0 }}
+            paginationProps={tableprops.paginationProps}
             enableRowSelection={true}
             enableColumnVisibility={true}
             selectedDataIds={tableprops.selectedDataIds}
@@ -39,6 +64,7 @@ const UsersTable = () => {
                 searchQuery: tableprops.setGlobalSearch,
                 filterProps: {
                     title: "Filter Users",
+                    onOpen: () => setFiltersOpened(true),
                     filterData: [
                         {
                             name: "status",
@@ -68,24 +94,27 @@ const UsersTable = () => {
                             })) || [],
                         },
                     ],
-                    onFilter: (filters) => {
-                        logger.log("Filters:", filters);
+                    onFilter: (nextFilters) => {
+                        tableprops.setFilterBy(
+                            toStringFilterRecord(unwrapFilterKeys(nextFilters)),
+                        );
                     },
                 },
                 bulkActions: [],
             }}
         />
-    )
-}
+    );
+};
 
-export default UsersTable
+export default UsersTable;
 
-export const useTableData = (data: AppUser[]) => {
+export const useTableData = (_data?: AppUser[]) => {
     return useDataTable({
         initialPage: 1,
-        totalItems: data.length,
+        initialPageSize: 20,
+        totalItems: 0,
         manualSorting: false,
-        manualFiltering: false,
-        manualPagination: false,
+        manualFiltering: true,
+        manualPagination: true,
     });
-}
+};

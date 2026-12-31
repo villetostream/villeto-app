@@ -15,7 +15,6 @@ import type {
   BillPayInvoiceDetail,
   ExternalPayeeBillSummary,
 } from "@/queries/bill-pay/invoices";
-import { useEligibleLegalEntities } from "@/queries/legal-entities";
 import { getApiErrorMessage } from "@/lib/types/api-error";
 import { useExternalPayees } from "../../external-payees/queries";
 import {
@@ -148,12 +147,12 @@ export function useManualBillEditor(
     file: File | null;
   }>({ scope: "", file: null });
   const { setBackHandler, clearBackHandler } = useHeaderBackStore();
-  const financeEntities = useEligibleLegalEntities("finance");
   const {
     data: legalEntitiesData,
     workspaceEnabled,
     isLoading: entitiesLoading,
     isError: entitiesError,
+    refetch: refetchFinanceEntities,
   } = useTransactionLegalEntities("finance");
   const legalEntities = legalEntitiesData?.data || [];
   const workspaceEntityId = legalEntities[0]?.legalEntityId;
@@ -168,7 +167,7 @@ export function useManualBillEditor(
   );
   const financeEntityEligible = Boolean(
     legalEntityId &&
-      financeEntities.data?.some(
+      legalEntities.some(
         (entity) => entity.legalEntityId === legalEntityId,
       ),
   );
@@ -489,9 +488,9 @@ export function useManualBillEditor(
     entitiesLoading,
     entitiesError,
     financeEntityEligible,
-    financeEntitiesLoading: financeEntities.isLoading,
-    financeEntitiesError: financeEntities.isError,
-    refetchFinanceEntities: financeEntities.refetch,
+    financeEntitiesLoading: entitiesLoading,
+    financeEntitiesError: entitiesError,
+    refetchFinanceEntities,
     vendorId,
     vendorSiteId,
     selectedVendor,

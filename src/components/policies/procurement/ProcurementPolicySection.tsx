@@ -266,9 +266,9 @@ export function ProcurementPolicySection({
         header: "Policy Name",
         cell: ({ row }) => (
           <div>
-            <p className="text-sm font-bold text-[#0b100e]">{capitalizeName(row.original.name)}</p>
+            <p className="text-[13px] font-semibold text-[#0b100e]">{capitalizeName(row.original.name)}</p>
             {row.original.description && (
-              <p className="text-xs text-[#68726d] truncate max-w-[200px]">{row.original.description}</p>
+              <p className="text-[12px] text-[#84908a] truncate max-w-[220px] mt-0.5">{row.original.description}</p>
             )}
           </div>
         ),
@@ -283,11 +283,11 @@ export function ProcurementPolicySection({
           const grps = [...raw].sort(
             (a, b) => GROUP_SORT_ORDER.indexOf(a) - GROUP_SORT_ORDER.indexOf(b)
           );
-          if (!grps.length) return <span className="text-sm text-[#68726d]">—</span>;
+          if (!grps.length) return <span className="text-[13px] text-[#68726d]">—</span>;
           return (
             <div className="flex flex-wrap gap-1">
               {grps.map(g => (
-                <span key={g} className="text-xs bg-[#f0fbf9] text-[#087f70] px-2 py-0.5 rounded font-medium whitespace-nowrap">
+                <span key={g} className="text-[11px] bg-[#e7f6f2] text-[#087f70] px-2.5 py-0.5 rounded-full font-semibold whitespace-nowrap">
                   {groupLabel(g)}
                 </span>
               ))}
@@ -301,7 +301,7 @@ export function ProcurementPolicySection({
         header: "Categories",
         cell: ({ row }) => {
           const cats = row.original.categories ?? [];
-          if (!cats.length) return <span className="text-sm text-[#68726d]">—</span>;
+          if (!cats.length) return <span className="text-[13px] text-[#68726d]">—</span>;
           const visible = cats.slice(0, 1);
           const rest = cats.slice(1);
           return (
@@ -309,7 +309,7 @@ export function ProcurementPolicySection({
               {visible.map(c => (
                 <span
                   key={c.categoryId}
-                  className="text-xs bg-[#f5f7f6] text-[#3a4a44] px-2.5 py-1 rounded-full font-medium border border-black/[0.05] whitespace-nowrap max-w-[140px] truncate"
+                  className="text-[11px] bg-[#f5f7f6] text-[#68726d] px-2.5 py-0.5 rounded-full font-semibold whitespace-nowrap max-w-[140px] truncate"
                   title={c.name}
                 >
                   {c.name}
@@ -319,7 +319,7 @@ export function ProcurementPolicySection({
                 <TooltipProvider delayDuration={100}>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span className="text-xs bg-[#e8f5f3] text-[#087f70] px-2.5 py-1 rounded-full font-semibold border border-[#a6e6df]/40 cursor-default whitespace-nowrap">
+                      <span className="text-[11px] bg-[#e7f6f2] text-[#087f70] px-2.5 py-0.5 rounded-full font-semibold cursor-default whitespace-nowrap">
                         +{rest.length} more
                       </span>
                     </TooltipTrigger>
@@ -346,7 +346,7 @@ export function ProcurementPolicySection({
         accessorKey: "versionNumber",
         header: "Version",
         cell: ({ row }) => (
-          <span className="text-sm text-[#68726d]">
+          <span className="text-[13px] font-normal text-[#68726d]">
             {row.original.versionNumber ? `v${row.original.versionNumber}` : "v1"}
           </span>
         ),
@@ -360,7 +360,7 @@ export function ProcurementPolicySection({
           const currentUserId = user?.userId || (user as any)?.id || "";
           const currentUserName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim();
           return (
-            <span className="text-sm text-[#3a4a44]">
+            <span className="text-[13px] font-normal text-[#68726d]">
               {createdByName(row.original, details, currentUserId, currentUserName)}
             </span>
           );
@@ -375,7 +375,7 @@ export function ProcurementPolicySection({
         },
         header: "Date",
         cell: ({ row }) => (
-          <span className="text-sm text-[#68726d] tabular-nums">
+          <span className="text-[13px] font-normal text-[#68726d] tabular-nums">
             {formatDate(row.original.createdAt)}
           </span>
         ),
@@ -383,7 +383,7 @@ export function ProcurementPolicySection({
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }) => <StatusBadge status={row.original.status} className="border-transparent" />,
       },
       {
         id: "actions",
@@ -447,76 +447,113 @@ export function ProcurementPolicySection({
   );
 
   return (
-    <>
-      <PolicySummaryStrip items={summary} isLoading={isLoading} />
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      {/* Top Scope Switcher (Policies | Archived) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
+          <button
+            type="button"
+            onClick={() => { setViewTab("policies"); setStatusFilter("all"); }}
+            className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+              viewTab === "policies"
+                ? "bg-[#087f70] text-white shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]"
+            }`}
+          >
+            Policies
+          </button>
+          <button
+            type="button"
+            onClick={() => { setViewTab("archived"); setStatusFilter("all"); }}
+            className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+              viewTab === "archived"
+                ? "bg-[#087f70] text-white shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]"
+            }`}
+          >
+            Archived
+          </button>
+        </div>
+      </div>
 
-      {/* Main card */}
-      <div className="bg-white rounded-[15px] border border-black/[0.07] shadow-[0_12px_35px_-30px_rgba(14,28,23,0.7)] overflow-hidden flex flex-col flex-1 min-h-0 mt-5">
+      {/* Main unified table card */}
+      <div className="bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden flex flex-col flex-1 min-h-0">
 
         {/* Header bar */}
-        <div className="flex items-center justify-between px-4 md:px-5 py-4 shrink-0 flex-wrap gap-3 border-b border-black/[0.055]">
-          {/* Left: top tabs + status sub-tabs */}
-          <div className="flex flex-col gap-2">
-            {/* Policies / Archived top tabs */}
-            <div className="inline-flex w-fit max-w-full overflow-x-auto bg-[#f5f7f6] rounded-[10px] p-1 h-10">
-              <button
-                onClick={() => { setViewTab("policies"); setStatusFilter("all"); }}
-                className={`h-full px-4 text-[13px] rounded-[6px] transition-all whitespace-nowrap ${viewTab === "policies" ? "bg-white text-[#0b100e] font-semibold shadow-sm" : "text-[#68726d] font-semibold hover:text-[#0b100e]"}`}
-              >
-                Policies
-              </button>
-              <button
-                onClick={() => { setViewTab("archived"); setStatusFilter("all"); }}
-                className={`h-full px-4 text-[13px] rounded-[6px] transition-all whitespace-nowrap ${viewTab === "archived" ? "bg-white text-[#0b100e] font-semibold shadow-sm" : "text-[#68726d] font-semibold hover:text-[#0b100e]"}`}
-              >
-                Archived
-              </button>
-            </div>
-
-            {/* Status sub-filters (only under Policies tab) */}
-            {viewTab === "policies" && (
-              <div className="flex items-center gap-1.5">
-                {STATUS_FILTERS.map(f => (
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between p-4 sm:p-5 shrink-0 gap-4 border-b border-black/[0.06]">
+          {/* Left: status filter pill bar */}
+          {viewTab === "policies" ? (
+            <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
+              {STATUS_FILTERS.map(f => {
+                const isActive = statusFilter === f.value;
+                const count =
+                  f.value === "all"
+                    ? data?.summary.total
+                    : f.value === "draft"
+                      ? data?.summary.draft
+                      : f.value === "pending"
+                        ? data?.summary.pending
+                        : f.value === "active"
+                          ? data?.summary.active
+                          : undefined;
+                return (
                   <button
                     key={f.value}
+                    type="button"
                     onClick={() => setStatusFilter(f.value)}
-                    className={`h-7 px-3 text-[12px] rounded-full transition-all whitespace-nowrap font-semibold
-                      ${statusFilter === f.value
-                        ? "bg-[#087f70] text-white"
-                        : "bg-[#f5f7f6] text-[#68726d] hover:bg-[#e8f5f3] hover:text-[#087f70]"
-                      }`}
+                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-[13px] rounded-[8px] transition-all whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? "bg-white text-[#0b100e] font-semibold shadow-xs"
+                        : "text-[#68726d] font-medium hover:text-[#0b100e]"
+                    }`}
                   >
-                    {f.label}
+                    <span>{f.label}</span>
+                    {!isLoading && count != null && (
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                          isActive
+                            ? "bg-[#e7f6f2] text-[#087f70]"
+                            : "bg-black/[0.06] text-[#52605b]"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div />
+          )}
 
           {/* Right: group filter + search + refresh */}
-          <div className="flex w-full items-center gap-2 sm:w-auto self-start sm:self-center mt-2 sm:mt-0">
+          <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
             {/* Group filter dropdown */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setGroupDropdownOpen(o => !o)}
-                className="h-10 px-3 rounded-[9px] border border-black/[0.07] bg-white text-[13px] text-[#3a4a44] font-medium flex items-center gap-1.5 hover:bg-[#f4f8f6] transition-colors whitespace-nowrap"
+                className="h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] text-[#0b100e] font-medium flex items-center gap-2 hover:bg-[#f9faf9] transition-colors whitespace-nowrap cursor-pointer"
               >
                 {groupFilter === "all" ? "All Groups" : groupLabel(groupFilter)}
-                <ChevronDown className="w-3.5 h-3.5 text-[#68726d]" />
+                <ChevronDown className="w-3.5 h-3.5 text-[#84908a]" />
               </button>
               {groupDropdownOpen && (
-                <div className="absolute top-full mt-1 left-0 z-20 bg-white border border-black/[0.07] rounded-[10px] shadow-lg py-1 min-w-[170px]">
+                <div className="absolute top-full mt-1 right-0 z-20 bg-white border border-black/[0.08] rounded-[10px] shadow-lg py-1 min-w-[170px]">
                   <button
+                    type="button"
                     onClick={() => { setGroupFilter("all"); setGroupDropdownOpen(false); }}
-                    className={`w-full text-left px-4 py-2.5 text-[13px] hover:bg-[#f4f8f6] ${groupFilter === "all" ? "font-semibold text-[#087f70]" : "text-[#3a4a44]"}`}
+                    className={`w-full text-left px-3.5 py-2 text-[12px] hover:bg-[#f9faf9] cursor-pointer ${groupFilter === "all" ? "font-semibold text-[#087f70] bg-[#f0faf8]" : "text-[#0b100e]"}`}
                   >
                     All Groups
                   </button>
                   {SPEND_PROGRAM_GROUPS.map(g => (
                     <button
                       key={g.value}
+                      type="button"
                       onClick={() => { setGroupFilter(g.value); setGroupDropdownOpen(false); }}
-                      className={`w-full text-left px-4 py-2.5 text-[13px] hover:bg-[#f4f8f6] ${groupFilter === g.value ? "font-semibold text-[#087f70]" : "text-[#3a4a44]"}`}
+                      className={`w-full text-left px-3.5 py-2 text-[12px] hover:bg-[#f9faf9] cursor-pointer ${groupFilter === g.value ? "font-semibold text-[#087f70] bg-[#f0faf8]" : "text-[#0b100e]"}`}
                     >
                       {g.shortLabel}
                     </button>
@@ -525,26 +562,27 @@ export function ProcurementPolicySection({
               )}
             </div>
 
-            <div className="relative flex-1 sm:flex-none">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#68726d]" />
+            <div className="relative flex-1 sm:w-56">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
               <input
-                placeholder="Search policies…"
+                placeholder="Search..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="h-10 w-full rounded-[9px] border border-black/[0.07] bg-white pl-9 pr-4 text-[13px] placeholder:text-[#929c97] focus:outline-none focus:border-[#0ea894] transition-colors sm:w-[220px]"
+                className="h-9 w-full rounded-[8px] border border-black/[0.08] bg-white pl-9 pr-3 text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] transition-colors"
               />
             </div>
             <button
+              type="button"
               onClick={() => refetch()}
               disabled={isRefetching}
-              className="flex size-10 shrink-0 items-center justify-center rounded-[9px] border border-black/[0.07] bg-white text-[#68726d] hover:bg-[#f4f8f6] hover:text-[#087f70] transition-colors"
+              className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
             >
               {isRefetching ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087f70]" />
               ) : (
-                <RefreshCcw className="w-4 h-4" />
+                <RefreshCcw className="w-3.5 h-3.5 text-[#087f70]" />
               )}
-              <span className="sr-only">Refresh procurement policies</span>
+              <span>{isRefetching ? "Refreshing..." : "Refresh"}</span>
             </button>
           </div>
         </div>
@@ -592,6 +630,7 @@ export function ProcurementPolicySection({
         ) : (
           <div className="flex-1 overflow-hidden flex flex-col">
             <DataTable
+              embedded
               manualPagination={true}
               data={filteredPrograms}
               columns={columns}
@@ -702,6 +741,6 @@ export function ProcurementPolicySection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </div>
   );
 }

@@ -240,7 +240,7 @@ function RecurringBillDetailsPage() {
                   Start Date
                 </p>
                 <p className="mt-1 font-semibold text-xs text-gray-900">
-                  {formatDate(value.firstExpectedInvoiceDate)}
+                  {formatDate(value.firstBillingDate || value.firstExpectedInvoiceDate || null)}
                 </p>
               </div>
               <div>
@@ -420,7 +420,7 @@ function RecurringBillDetailsPage() {
                     Agreement: {value.status.replace(/_/g, " ")}
                   </p>
                   <p className="text-[11px] text-gray-300">
-                    Started {formatDate(value.firstExpectedInvoiceDate)}
+                    Started {formatDate(value.firstBillingDate || value.firstExpectedInvoiceDate || null)}
                   </p>
                 </div>
               </div>

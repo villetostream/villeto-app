@@ -1,9 +1,5 @@
-import { PersonalExpensesSkeleton } from "@/components/expenses/PersonalExpensesSkeleton";
+import { TablePageSkeleton } from "@/components/ui/skeletons";
 
 export default function Loading() {
-  return (
-    <div className="space-y-6">
-      <PersonalExpensesSkeleton statsCount={4} />
-    </div>
-  );
+  return <TablePageSkeleton topTabs={0} tableTabs={3} columns={6} rows={8} showFilter={false} />;
 }

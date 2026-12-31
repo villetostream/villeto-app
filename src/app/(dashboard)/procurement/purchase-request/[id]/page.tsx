@@ -1437,12 +1437,6 @@ function PRDetailPage() {
   const rejectPR = useRejectPurchaseRequest(id);
   const convertToPO = useConvertToPO(id);
   const deletePR = useDeletePurchaseRequest(id);
-  const canChangeDept = policies.people.canManageDepartments;
-  const { data: deptData } = useGetAllDepartmentsApi({ enabled: canChangeDept });
-  const canCreatePOAccess = policies.purchaseRequests.canConvertToPurchaseOrder;
-  const { data: vendorData } = useGetVendors({ enabled: canCreatePOAccess });
-  const { data: catData } = useGetProcurementCategories();
-
   const [editingLineItem, setEditingLineItem] = useState<PurchaseRequestLineItem | null>(null);
   const [selectedDetailItem, setSelectedDetailItem] = useState<PurchaseRequestLineItem | null>(null);
   const updateLineItemHook = useUpdateLineItem(id, selectedDetailItem?.purchaseRequestLineItemId || "");
@@ -1459,6 +1453,32 @@ function PRDetailPage() {
   const [itemToDelete, setItemToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isConvertingPartially, setIsConvertingPartially] = useState(false);
   const pr: PurchaseRequestDetail | undefined = data?.data;
+
+  const canChangeDept = policies.people.canManageDepartments;
+  const needsDeptLookup = Boolean(
+    canChangeDept &&
+      (modal === "edit_header" ||
+        (pr?.departmentId && !pr?.departmentName && !(pr as any)?.department)),
+  );
+  const { data: deptData } = useGetAllDepartmentsApi({ enabled: needsDeptLookup });
+  const canCreatePOAccess = policies.purchaseRequests.canConvertToPurchaseOrder;
+  const needsVendorLookup = Boolean(
+    canCreatePOAccess &&
+      pr &&
+      (pr.status === "approved" || pr.status === "partially_converted"),
+  );
+  const { data: vendorData } = useGetVendors({ enabled: needsVendorLookup });
+  const needsCategoryLookup = Boolean(
+    panelOpen ||
+      isDetailModalOpen ||
+      editingLineItem ||
+      (pr?.lineItems ?? []).some(
+        (li: any) => Boolean(li?.categoryId && !li?.categoryName && !li?.category?.name),
+      ),
+  );
+  const { data: catData } = useGetProcurementCategories({
+    enabled: needsCategoryLookup,
+  });
   const departments: { label: string; value: string }[] = (deptData?.data || []).map(d => ({ label: d.departmentName || d.name || "Unknown", value: d.departmentId }));
   
   // Try to find the category name across all parent and child categories

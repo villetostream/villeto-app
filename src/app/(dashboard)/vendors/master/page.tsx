@@ -3,6 +3,9 @@
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
   Search,
   SlidersHorizontal,
   ChevronDown,
@@ -52,6 +55,40 @@ import { asRecord, getString, pickString } from "@/lib/types/api-error";
 
 type MasterTab = "all" | "connected" | "not_connected";
 type MasterRelationship = "connected" | "not_connected" | "pending_connection";
+type MasterSortKey = "name" | "regNo" | "status" | "entities" | "invitedOn";
+
+function MasterSortableHeader({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: MasterSortKey;
+  currentSort: { key: MasterSortKey; direction: "asc" | "desc" } | null;
+  onSort: (key: MasterSortKey) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
 
 interface MasterVendorItem {
   id: string;
@@ -129,10 +166,24 @@ export default function MasterVendorListPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [showMasterModal, setShowMasterModal] = useState(false);
-  const [pageSize, setPageSize] = useState("10");
+  const [pageSize, setPageSize] = useState("20");
   const [currentPage, setCurrentPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [eligibleOnly, setEligibleOnly] = useState(false);
+  const [sortConfig, setSortConfig] = useState<{
+    key: MasterSortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
+
+  const handleSort = (key: MasterSortKey) => {
+    setSortConfig((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
   const [recoveryTarget, setRecoveryTarget] = useState<{
     vendorId: string;
     vendorName: string;
@@ -162,14 +213,17 @@ export default function MasterVendorListPage() {
     return () => clearAction();
   }, [canInviteVendor, setAction, clearAction]);
 
-  const perPageNum = parseInt(pageSize, 10) || 10;
+  const perPageNum = Math.min(100, Math.max(1, parseInt(pageSize, 10) || 20));
+  const hasClientMasterFilter = Boolean(
+    activeTab !== "all" || statusFilter !== "all" || fromDate || toDate,
+  );
 
-  // Pass supported §4.1 server filters (`entityInvitationEligible`, `search`)
-  // and keep client-side filtering for local tabs/date range.
+  // Pass supported §4.1 server filters (`entityInvitationEligible`, `search`, `page`, `limit`)
+  // and only fall back to 100-row slice when local relationship/lifecycle/date filters are active.
   const vendorsApi = useMasterVendorList({
     search: debouncedSearch || undefined,
-    page: 1,
-    limit: 100,
+    page: hasClientMasterFilter ? 1 : currentPage,
+    limit: hasClientMasterFilter ? 100 : perPageNum,
     ...(eligibleOnly ? { entityInvitationEligible: true } : {}),
   });
 
@@ -262,13 +316,49 @@ export default function MasterVendorListPage() {
     });
   }, [mappedVendors, activeTab, statusFilter, debouncedSearch, fromDate, toDate]);
 
-  const totalEntries = filteredVendors.length;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / perPageNum));
-  const safePage = Math.min(currentPage, totalPages);
-  const pagedVendors = filteredVendors.slice(
-    (safePage - 1) * perPageNum,
-    safePage * perPageNum,
+  const serverMeta = vendorsApi.data?.data?.meta;
+  const totalEntries = hasClientMasterFilter
+    ? filteredVendors.length
+    : (serverMeta?.totalCount ?? filteredVendors.length);
+  const totalPages = Math.max(
+    1,
+    hasClientMasterFilter
+      ? Math.ceil(totalEntries / perPageNum)
+      : (serverMeta?.totalPages ?? Math.ceil(totalEntries / perPageNum)),
   );
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedVendors = useMemo(() => {
+    const base = hasClientMasterFilter
+      ? filteredVendors.slice(
+          (safePage - 1) * perPageNum,
+          safePage * perPageNum,
+        )
+      : mappedVendors;
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "name") {
+        valA = a.name.toLowerCase();
+        valB = b.name.toLowerCase();
+      } else if (sortConfig.key === "regNo") {
+        valA = a.regNo.toLowerCase();
+        valB = b.regNo.toLowerCase();
+      } else if (sortConfig.key === "status") {
+        valA = a.lifecycleStatus;
+        valB = b.lifecycleStatus;
+      } else if (sortConfig.key === "entities") {
+        valA = a.legalEntityCount;
+        valB = b.legalEntityCount;
+      } else if (sortConfig.key === "invitedOn") {
+        valA = Number.isNaN(a.invitedAtMs) ? 0 : a.invitedAtMs;
+        valB = Number.isNaN(b.invitedAtMs) ? 0 : b.invitedAtMs;
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [hasClientMasterFilter, filteredVendors, mappedVendors, safePage, perPageNum, sortConfig]);
 
   const startEntry =
     totalEntries === 0
@@ -476,12 +566,37 @@ export default function MasterVendorListPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-black/[0.06] text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
-                  <th className="py-3.5 px-5">VENDOR NAME</th>
-                  <th className="py-3.5 px-5">REG NO.</th>
-                  <th className="py-3.5 px-5">STATUS</th>
-                  <th className="py-3.5 px-5">CONNECTED ENTITIES</th>
-                  <th className="py-3.5 px-5">INVITED ON</th>
-                  <th className="py-3.5 px-5 text-right">ACTIONS</th>
+                  <MasterSortableHeader
+                    title="VENDOR NAME"
+                    sortKey="name"
+                    currentSort={sortConfig}
+                    onSort={handleSort}
+                  />
+                  <MasterSortableHeader
+                    title="REG NO."
+                    sortKey="regNo"
+                    currentSort={sortConfig}
+                    onSort={handleSort}
+                  />
+                  <MasterSortableHeader
+                    title="STATUS"
+                    sortKey="status"
+                    currentSort={sortConfig}
+                    onSort={handleSort}
+                  />
+                  <MasterSortableHeader
+                    title="CONNECTED ENTITIES"
+                    sortKey="entities"
+                    currentSort={sortConfig}
+                    onSort={handleSort}
+                  />
+                  <MasterSortableHeader
+                    title="INVITED ON"
+                    sortKey="invitedOn"
+                    currentSort={sortConfig}
+                    onSort={handleSort}
+                  />
+                  <th className="py-3.5 px-5 bg-white sticky top-0 z-10 text-right">ACTIONS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black/[0.04]">
@@ -646,6 +761,9 @@ export default function MasterVendorListPage() {
                   </SelectItem>
                   <SelectItem value="50" className="text-[12px]">
                     50
+                  </SelectItem>
+                  <SelectItem value="100" className="text-[12px]">
+                    100
                   </SelectItem>
                 </SelectContent>
               </Select>

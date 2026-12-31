@@ -1,5 +1,6 @@
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import {
+  keepPreviousData,
   UseQueryOptions,
   UseQueryResult,
   useQuery,
@@ -175,6 +176,7 @@ export const useGetAllRolesApi = (
       return response.data;
     },
     staleTime: STALE_TIMES.STATIC,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };
@@ -216,6 +218,7 @@ export const useGetCompanyRolesApi = (
       return response.data;
     },
     staleTime: STALE_TIMES.STATIC,
+    placeholderData: keepPreviousData,
     ...options,
   });
 };

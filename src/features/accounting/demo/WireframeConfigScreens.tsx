@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OwnershipScopeBadge } from "@/components/accounting/OwnershipScopeBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -115,9 +116,12 @@ export function FiscalPeriodsScreen() {
       <div className="rounded-2xl border border-black/[0.07] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#10231d]">
-              Fiscal Periods
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[#10231d]">
+                Fiscal Periods
+              </h2>
+              <OwnershipScopeBadge scope="entity_or_shared" />
+            </div>
             <p className="mt-0.5 text-xs text-[#68726d]">
               Control which accounting periods accept postings. Closed periods
               require Controller approval and a written reason to reopen.
@@ -710,9 +714,15 @@ export function EventRulesAndRolesScreen() {
       <section className="rounded-2xl border border-black/[0.07] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-[#10231d]">
-              Accounting Rules &amp; Event Templates
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[#10231d]">
+                Accounting Rules &amp; Event Templates
+              </h2>
+              <OwnershipScopeBadge
+                scope="legal_entity"
+                label="Legal entity · Posting rules, banks & tax"
+              />
+            </div>
             <p className="mt-0.5 text-xs text-[#68726d]">
               Choose which automated accounting events are active for this
               entity and assign their corresponding GL accounts below.
@@ -1110,9 +1120,15 @@ export function CategoryMappingsScreen({
       <div className="rounded-2xl border border-black/[0.07] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#10231d]">
-              Category Mappings
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[#10231d]">
+                Category Mappings
+              </h2>
+              <OwnershipScopeBadge
+                scope="legal_entity"
+                label="Legal entity · Expense & procurement mappings"
+              />
+            </div>
             <p className="mt-0.5 text-xs text-[#68726d]">
               Connect expense and bill categories to GL accounts. More specific
               Cost Center and Department rules take priority over general

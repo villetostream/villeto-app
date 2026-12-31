@@ -30,6 +30,9 @@ import { ProcurementPageHeader, ProcurementSection, ProcurementWorkspaceHeader, 
 import { UserProfileModal } from "@/components/dashboard/people/modals/UserProfileModal";
 import { useUpdateCompanyDetailsApi } from "@/queries/companies/update-company-details";
 import { useOnboardingStore } from "@/stores/useVilletoStore";
+import { useQueryClient } from "@tanstack/react-query";
+import { workspaceQueryKey } from "@/features/entity-workspace/store";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
 import { getCurrencyConfig } from "@/lib/utils/currency";
 import { asArray, asRecord, getNumber, getOptionalString, getString, pickString } from "@/lib/types/api-error";
 
@@ -298,206 +301,310 @@ function MyProfileTab() {
   };
 
   const accountHolderName = `${form.firstName} ${form.lastName}`.trim() || user?.email;
+  const fullName = `${form.firstName || user?.firstName || ""} ${form.lastName || user?.lastName || ""}`.trim() || "—";
   const roleName = String(user?.villetoRole?.name || user?.position || "—");
-  const formattedRole = roleName !== "—" ? roleName.charAt(0).toUpperCase() + roleName.slice(1).toLowerCase().replace(/_/g, ' ') : "—";
+  const formattedRole =
+    roleName !== "—"
+      ? roleName
+          .toLowerCase()
+          .replace(/_/g, " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase())
+      : "—";
+  const managerName =
+    typeof user?.manager === "object" && user.manager !== null
+      ? (user.manager as any).name ||
+        [(user.manager as any).firstName, (user.manager as any).lastName]
+          .filter(Boolean)
+          .join(" ") ||
+        "—"
+      : typeof user?.manager === "string"
+        ? user.manager
+        : "—";
+  const lastActiveFormatted = user?.lastLoginAt
+    ? new Intl.DateTimeFormat("en-US", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(user.lastLoginAt))
+    : "Online";
 
   return (
-    <div className="space-y-5" data-tour="account-details-section">
-      {profile.isPending && <p role="status">Loading profile details…</p>}
-      {profile.isError && <p role="alert">Could not load profile details. <button onClick={() => void profile.refetch()}>Retry</button></p>}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <ProcurementMetric 
-          label="Active Profile" 
-          value={user?.firstName || "—"} 
-          detail={user?.email || "—"} 
-          icon={<CheckCircle2 className="size-4" />} 
-          tone="teal" 
-        />
-        <ProcurementMetric 
-          label="Role" 
-          value={formattedRole} 
-          detail={user?.jobTitle || user?.position || "No title"} 
-          icon={<ShieldCheck className="size-4" />} 
-          tone="blue" 
-        />
-        <ProcurementMetric 
-          label="Account Status" 
-          value="Active" 
-          detail="Good standing" 
-          icon={<CheckCircle2 className="size-4" />} 
-          tone="amber" 
-        />
-        <ProcurementMetric 
-          label="Last Active" 
-          value="Just now" 
-          detail="Online" 
-          icon={<CheckCircle2 className="size-4" />} 
-          tone="rose" 
-        />
-      </div>
+    <div className="space-y-6" data-tour="account-details-section">
+      {profile.isPending && (
+        <div className="rounded-[12px] border border-black/[0.06] bg-white px-4 py-3 text-[13px] text-[#68726d] flex items-center gap-2" role="status">
+          <Loader2 className="w-4 h-4 animate-spin text-[#087f70]" />
+          Loading profile details…
+        </div>
+      )}
+      {profile.isError && (
+        <div className="rounded-[12px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-[#d33d44] flex items-center justify-between" role="alert">
+          <span>Could not load profile details.</span>
+          <button type="button" onClick={() => void profile.refetch()} className="font-semibold underline cursor-pointer">
+            Retry
+          </button>
+        </div>
+      )}
 
-      <ProcurementSection 
-        title="Personal Details"
-        description="Manage your profile information and contact details."
-        action={!isEditing && profile.isSuccess ? { label: "Edit details", onClick: () => setIsEditing(true) } : undefined}
-      >
-        <div className="p-5">
-          {isEditing && (
-            <div className="flex items-center justify-end gap-2 mb-6 border-b border-black/[0.04] pb-5">
-              <Button
-                variant="outline"
-                onClick={() => setIsEditing(false)}
-                className="h-8 px-4 text-[12px] font-medium text-[#68726d] border-black/[0.12] rounded-[8px] hover:bg-[#f9faf9]"
+      {/* Personal Details Unified Card */}
+      <section className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+        {/* Profile Identity Banner */}
+        <div className="p-5 sm:p-6 border-b border-black/[0.06] bg-gradient-to-r from-[#f8fbfa] to-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="relative shrink-0">
+              <div className="w-16 h-16 rounded-full overflow-hidden bg-[#e7f6f2] border-2 border-white shadow-sm">
+                {avatarPreview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-[22px] font-bold text-[#087f70]">
+                    {(user?.firstName?.[0] || "U").toUpperCase()}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                title="Change profile photo"
+                className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#087f70] flex items-center justify-center border-2 border-white shadow-xs transition-transform hover:scale-105 cursor-pointer"
               >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSave}
-                disabled={isSaving}
-                className="bg-[#087f70] text-white hover:bg-[#076b5e] h-8 px-4 text-[12px] font-semibold rounded-[8px]"
-              >
-                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-2" /> : null} 
-                Save Changes
-              </Button>
+                <Camera className="w-3.5 h-3.5 text-white" />
+              </button>
+              <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
             </div>
-          )}
 
-          {/* Avatar */}
-          <div className="mb-6 relative w-20">
-            <div className="w-20 h-20 rounded-full overflow-hidden bg-[#f9faf9] border border-black/[0.08]">
-              {avatarPreview ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-2xl font-semibold text-[#087f70] bg-[#f0faf8]">
-                  {(user?.firstName?.[0] || "U").toUpperCase()}
-                </div>
-              )}
-            </div>
-            <button
-              onClick={() => avatarInputRef.current?.click()}
-              className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-[#087f70] flex items-center justify-center border-2 border-white transition-transform hover:scale-105"
-            >
-              <Camera className="w-3.5 h-3.5 text-white" />
-            </button>
-            <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-5">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">First Name</p>
-              {isEditing ? (
-                <Input
-                  value={form.firstName}
-                  onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
-                  className="h-9 text-[13px] border-black/[0.12] bg-[#f9faf9] rounded-[8px]"
-                />
-              ) : (
-                <p className="text-[13px] font-semibold text-[#0b100e]">{form.firstName || "—"}</p>
-              )}
-            </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Last Name</p>
-              {isEditing ? (
-                <Input
-                  value={form.lastName}
-                  onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
-                  className="h-9 text-[13px] border-black/[0.12] bg-[#f9faf9] rounded-[8px]"
-                />
-              ) : (
-                <p className="text-[13px] font-semibold text-[#0b100e]">{form.lastName || "—"}</p>
-              )}
-            </div>
-            <div className="space-y-1 lg:col-span-1 sm:col-span-2">
-              <p className="text-[11px] font-medium text-[#84908a]">Email Address</p>
-              <p className="text-[13px] font-semibold text-[#0b100e]">{form.email || "—"}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Country</p>
-              <p className="text-[13px] font-semibold text-[#0b100e]">{form.country || "—"}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">City</p>
-              {isEditing ? (
-                <Input
-                  value={form.city}
-                  onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
-                  className="h-9 text-[13px] border-black/[0.12] bg-[#f9faf9] rounded-[8px]"
-                />
-              ) : (
-                <p className="text-[13px] font-semibold text-[#0b100e]">{form.city || "—"}</p>
-              )}
-            </div>
-            
-            <div className="col-span-1 sm:col-span-2 lg:col-span-3 border-t border-black/[0.04] pt-4 mt-2 mb-1" />
-            
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Position</p>
-              <p className="text-[13px] font-semibold text-[#0b100e]">{user?.position || "—"}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Job Title</p>
-              <p className="text-[13px] font-semibold text-[#0b100e]">{user?.jobTitle || "—"}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Employment Type</p>
-              <p className="text-[13px] font-semibold text-[#0b100e] capitalize">{user?.employmentType?.replaceAll("_", " ").toLowerCase() || "—"}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Reports to</p>
-              <p className="text-[13px] font-semibold text-[#0b100e]">
-                {typeof user?.manager === 'object' && user.manager !== null 
-                  ? ((user.manager as any).name || [(user.manager as any).firstName, (user.manager as any).lastName].filter(Boolean).join(" ")) || "—"
-                  : typeof user?.manager === 'string' ? user.manager : "—"}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[18px] font-bold text-[#0b100e] truncate">{fullName}</h2>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e7f6f2] px-2.5 py-0.5 text-[11px] font-semibold text-[#087f70]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#087f70]" />
+                  Active
+                </span>
+                {formattedRole !== "—" && (
+                  <span className="inline-flex items-center rounded-full bg-[#f5f7f6] px-2.5 py-0.5 text-[11px] font-semibold text-[#52605b]">
+                    {formattedRole}
+                  </span>
+                )}
+              </div>
+              <p className="text-[13px] text-[#68726d] mt-1 truncate">
+                {[user?.jobTitle, form.email || user?.email].filter(Boolean).join(" · ") || "—"}
               </p>
             </div>
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-[#84908a]">Last Active</p>
-              <p className="text-[13px] font-semibold text-[#0b100e]">{user?.lastLoginAt ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(user.lastLoginAt)) : "—"}</p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+            {isEditing ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsEditing(false)}
+                  className="h-9 px-4 text-[13px] font-medium text-[#68726d] border-black/[0.08] rounded-[8px] hover:bg-[#f9faf9] cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={isSaving}
+                  className="bg-[#087f70] text-white hover:bg-[#076b5e] h-9 px-4 text-[13px] font-semibold rounded-[8px] cursor-pointer"
+                >
+                  {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-2" /> : null}
+                  Save Changes
+                </Button>
+              </>
+            ) : (
+              profile.isSuccess && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className="h-9 px-4 rounded-[8px] border border-black/[0.08] bg-white hover:bg-[#f9faf9] hover:border-[#087f70]/40 text-[13px] font-semibold text-[#087f70] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit details
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Structured Details Body */}
+        <div className="p-5 sm:p-6 space-y-6">
+          {/* Contact & Location */}
+          <div>
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#84908a] mb-3">
+              Contact &amp; Location
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">First Name</p>
+                {isEditing ? (
+                  <Input
+                    value={form.firstName}
+                    onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
+                    className="h-9 mt-1.5 text-[13px] border-black/[0.1] bg-white rounded-[8px]"
+                  />
+                ) : (
+                  <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{form.firstName || "—"}</p>
+                )}
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Last Name</p>
+                {isEditing ? (
+                  <Input
+                    value={form.lastName}
+                    onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
+                    className="h-9 mt-1.5 text-[13px] border-black/[0.1] bg-white rounded-[8px]"
+                  />
+                ) : (
+                  <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{form.lastName || "—"}</p>
+                )}
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Email Address</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1 truncate" title={form.email || undefined}>
+                  {form.email || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Phone Number</p>
+                {isEditing ? (
+                  <Input
+                    value={form.phone}
+                    onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+                    placeholder="Enter phone number"
+                    className="h-9 mt-1.5 text-[13px] border-black/[0.1] bg-white rounded-[8px]"
+                  />
+                ) : (
+                  <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{form.phone || "—"}</p>
+                )}
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Country</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{form.country || "—"}</p>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">City</p>
+                {isEditing ? (
+                  <Input
+                    value={form.city}
+                    onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
+                    placeholder="Enter city"
+                    className="h-9 mt-1.5 text-[13px] border-black/[0.1] bg-white rounded-[8px]"
+                  />
+                ) : (
+                  <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{form.city || "—"}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Role & Organization */}
+          <div className="pt-5 border-t border-black/[0.06]">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#84908a] mb-3">
+              Role &amp; Organization
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Role / Position</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{formattedRole}</p>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Job Title</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{user?.jobTitle || "—"}</p>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Employment Type</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1 capitalize">
+                  {user?.employmentType?.replaceAll("_", " ").toLowerCase() || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Reports To</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{managerName}</p>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Account Status</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="inline-flex items-center rounded-full bg-[#e7f6f2] px-2.5 py-0.5 text-[11px] font-semibold text-[#087f70]">
+                    Active
+                  </span>
+                  <span className="text-[12px] text-[#84908a]">Good standing</span>
+                </div>
+              </div>
+
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
+                <p className="text-[11px] font-medium text-[#84908a]">Last Active</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{lastActiveFormatted}</p>
+              </div>
             </div>
           </div>
         </div>
-      </ProcurementSection>
+      </section>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <ProcurementSection 
-          title="Bank Details"
-          description="Used for expense reimbursements"
-          action={{ label: "Update details", onClick: () => setBankModalOpen(true) }}
-        >
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+          <div className="flex items-center justify-between gap-4 border-b border-black/[0.06] p-4 sm:p-5">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#0b100e]">Bank Details</h2>
+              <p className="mt-0.5 text-[12px] text-[#84908a]">Used for expense reimbursements</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBankModalOpen(true)}
+              className="h-9 px-3.5 rounded-[8px] border border-black/[0.08] bg-white hover:bg-[#f9faf9] text-[13px] font-semibold text-[#087f70] transition-colors cursor-pointer"
+            >
+              Update details
+            </button>
+          </div>
           <div className="p-5">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <div className="space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
                 <p className="text-[11px] font-medium text-[#84908a]">Account Number</p>
-                <p className="text-[13px] font-semibold text-[#0b100e]">{bankDetails?.accountNumber || "—"}</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{bankDetails?.accountNumber || "—"}</p>
               </div>
-              <div className="space-y-1">
+              <div className="rounded-[12px] border border-black/[0.05] bg-[#f9faf9]/70 px-4 py-3.5">
                 <p className="text-[11px] font-medium text-[#84908a]">Bank Name</p>
-                <p className="text-[13px] font-semibold text-[#0b100e]">{bankDetails?.bankName || "—"}</p>
+                <p className="text-[13px] font-semibold text-[#0b100e] mt-1">{bankDetails?.bankName || "—"}</p>
               </div>
             </div>
           </div>
-        </ProcurementSection>
+        </section>
 
-        <ProcurementSection 
-          title="Account Management"
-          description="Permanent actions"
-        >
-          <div className="p-5">
-            <div className="flex items-start gap-2 mb-3">
+        <section className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+          <div className="flex items-center justify-between gap-4 border-b border-black/[0.06] p-4 sm:p-5">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#0b100e]">Account Management</h2>
+              <p className="mt-0.5 text-[12px] text-[#84908a]">Permanent actions</p>
+            </div>
+          </div>
+          <div className="p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start gap-2.5 rounded-[12px] border border-[#d33d44]/15 bg-[#fdf2f2]/60 p-3.5">
               <div className="w-4 h-4 rounded-full border border-[#d33d44]/40 flex items-center justify-center shrink-0 mt-0.5">
                 <span className="text-[10px] text-[#d33d44] font-bold">i</span>
               </div>
-              <p className="text-[12px] text-[#68726d]">
+              <p className="text-[12px] text-[#68726d] leading-relaxed">
                 After making a deletion request, you will have 1 month to recover your account.
               </p>
             </div>
-            <button className="flex items-center gap-2 text-[12px] text-[#d33d44] font-semibold border border-[#d33d44]/30 rounded-[8px] px-4 py-2 hover:bg-[#fff5f5] transition-colors mt-4">
-              <Trash2 className="w-3.5 h-3.5" />
-              Delete Account
-            </button>
+            <div>
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 h-9 text-[13px] text-[#d33d44] font-semibold border border-[#d33d44]/30 rounded-[8px] px-4 hover:bg-[#fdf2f2] transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Account
+              </button>
+            </div>
           </div>
-        </ProcurementSection>
+        </section>
       </div>
 
       <BankDetailsModal
@@ -674,6 +781,7 @@ function CompanyProfileTab() {
   const user = useAuthStore((s) => s.user);
   const onboarding = useOnboardingStore();
   const axios = useAxios();
+  const queryClient = useQueryClient();
   const router = useRouter();
   const updateCompany = useUpdateCompanyDetailsApi();
 
@@ -732,18 +840,29 @@ function CompanyProfileTab() {
       try {
         setIsLoading(true);
         const results = await Promise.allSettled([
-          axios.get(API_KEYS.COMPANY.COMPANY_DETAILS(companyId)),
-          axios.get(API_KEYS.USER.USERS, { params: { view: "company-summary" } }),
+          queryClient.fetchQuery({
+            queryKey: workspaceQueryKey(["company", companyId, user.userId]),
+            staleTime: STALE_TIMES.SESSION,
+            queryFn: async () => {
+              const res = await axios.get(API_KEYS.COMPANY.COMPANY_DETAILS(companyId));
+              return res?.data?.data || res?.data;
+            },
+          }),
+          queryClient.fetchQuery({
+            queryKey: workspaceQueryKey(["company-admin-summary", companyId]),
+            staleTime: STALE_TIMES.NORMAL,
+            queryFn: async () =>
+              (await axios.get(API_KEYS.USER.USERS, { params: { view: "company-summary" } })).data,
+          }),
         ]);
 
         const compResult = results[0];
         const usersResult = results[1];
 
         let companyPayload: CompanyData = parseCompanyData(user?.company);
-        if (compResult.status === 'fulfilled' && compResult.value?.data) {
-          const resp = compResult.value.data;
-          const respRecord = asRecord(resp);
-          companyPayload = parseCompanyData(respRecord.data ? asRecord(respRecord.data).company ?? respRecord.data : resp);
+        if (compResult.status === 'fulfilled' && compResult.value) {
+          const respRecord = asRecord(compResult.value);
+          companyPayload = parseCompanyData(respRecord.data ? asRecord(respRecord.data).company ?? respRecord.data : compResult.value);
         }
         setCompanyData(companyPayload);
         
@@ -754,8 +873,8 @@ function CompanyProfileTab() {
           getOptionalString(user?.company?.logo);
         if (fetchedLogo) setLogoPreview(fetchedLogo);
 
-        if (usersResult.status === 'fulfilled' && usersResult.value?.data) {
-          const usersData = usersResult.value.data;
+        if (usersResult.status === 'fulfilled' && usersResult.value) {
+          const usersData = usersResult.value;
           const usersDataRecord = asRecord(usersData);
           const nested = asRecord(usersDataRecord.data);
           const allUsersResponse = asArray(
@@ -1328,30 +1447,22 @@ export default function PersonalSettingsPage() {
   };
 
   return (
-    <div className="pb-12">
-      <Tabs value={defaultTab} onValueChange={handleTabChange}>
-        <div className="sticky -top-3 sm:-top-5 lg:-top-6 z-20 bg-[#f4f7f5] -mx-3 px-3 sm:-mx-5 sm:px-5 lg:-mx-6 lg:px-6 -mt-3 pt-5 sm:-mt-5 sm:pt-7 lg:-mt-6 lg:pt-8 pb-4 mb-6 border-b border-transparent shadow-none">
-          <div className="w-full">
-            <ProcurementPageHeader 
-              title="Settings" 
-              description="Manage your personal preferences, company details, and notifications."
-            />
-            <div className="mt-6">
-              <TabsList className="bg-[#f5f7f6] p-1 h-10 rounded-[10px] inline-flex max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide">
-                <TabsTrigger value="my-profile" className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-6 text-[13px] font-semibold h-full">
-                  My Profile
-                </TabsTrigger>
-                {canSeeCompany && (
-                  <TabsTrigger value="company-profile" className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-6 text-[13px] font-semibold h-full">
-                    Company Profile
-                  </TabsTrigger>
-                )}
-                <TabsTrigger value="notifications" className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-6 text-[13px] font-semibold h-full">
-                  Notifications
-                </TabsTrigger>
-              </TabsList>
-            </div>
-          </div>
+    <div className="space-y-6 pb-12">
+      <Tabs value={defaultTab} onValueChange={handleTabChange} className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <TabsList className="inline-flex h-auto rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide">
+            <TabsTrigger value="my-profile" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+              My Profile
+            </TabsTrigger>
+            {canSeeCompany && (
+              <TabsTrigger value="company-profile" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+                Company Profile
+              </TabsTrigger>
+            )}
+            <TabsTrigger value="notifications" className="data-[state=active]:bg-[#087f70] data-[state=active]:text-white data-[state=active]:shadow-xs text-[#68726d] hover:text-[#10231d] rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer">
+              Notifications
+            </TabsTrigger>
+          </TabsList>
         </div>
 
         <div className="w-full">

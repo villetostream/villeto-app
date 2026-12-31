@@ -57,18 +57,25 @@ function PaymentSetupPage() {
   const { data: legalEntitiesData } = useTransactionLegalEntities("finance");
   const legalEntityId = legalEntitiesData?.data?.[0]?.legalEntityId || "";
 
-  const { data: fundingData } = useGetFundingAccounts(legalEntityId);
+  const status = payment?.status || "draft";
+  const isReadonly =
+    !["draft", "rejected"].includes(status) ||
+    !policies.billPay.canPreparePayment;
+
+  const needsFundingAccounts = Boolean(
+    payment &&
+      (!isReadonly ||
+        (payment.fundingAccountId && !(payment as any).fundingAccount?.name)),
+  );
+  const { data: fundingData } = useGetFundingAccounts(legalEntityId, 1, 20, {
+    enabled: needsFundingAccounts,
+  });
   const fundingAccounts = (fundingData as any)?.data || [];
 
   useEffect(() => {
     setBackHandler(() => router.back());
     return () => clearBackHandler();
   }, [setBackHandler, clearBackHandler, router]);
-
-  const status = payment?.status || "draft";
-  const isReadonly =
-    !["draft", "rejected"].includes(status) ||
-    !policies.billPay.canPreparePayment;
 
   // Form state for Draft/Editing
   const [fundingAccount, setFundingAccount] = useState<string>(

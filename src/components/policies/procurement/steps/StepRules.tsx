@@ -64,7 +64,9 @@ export function StepRules({ draft, onChange, activeStages }: StepRulesProps) {
   const [editingRule, setEditingRule] = useState<SpendProgramRule | undefined>(undefined);
   const [togglingRuleId, setTogglingRuleId] = useState<string | null>(null);
 
-  const { formatExceptionSummary } = useExceptionFormatter();
+  const { formatExceptionSummary } = useExceptionFormatter({
+    groups: draft.groups,
+  });
   const toggleRuleStatusMutation = useToggleSpendProgramRuleStatus();
 
   const { data: categoriesData } = useGetProcurementCategories();

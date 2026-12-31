@@ -4,15 +4,12 @@ import { useMemo, useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
   Search,
   SlidersHorizontal,
-  MoreHorizontal,
-  Eye,
-  Loader2,
   X,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -20,12 +17,8 @@ import { toast } from "sonner";
 import { Receipt2, Cards } from "iconsax-reactjs";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Pagination } from "@/components/ui/custom-pagination";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -67,6 +60,8 @@ const SCHEDULE_STATUSES = [
   { value: "ended",  label: "Ended" },
 ] as const;
 
+type SortKey = "id" | "vendor" | "description" | "amount" | "cadence" | "date" | "status";
+
 function formatCurrency(amount: string | number | null, currency: string = "NGN") {
   if (amount == null || amount === "") return "Variable";
   const numeric = typeof amount === "number" ? amount : parseFloat(amount) || 0;
@@ -82,21 +77,62 @@ function formatDate(value: string | null) {
   }
 }
 
+function SortableHeader({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: SortKey;
+  currentSort: { key: SortKey; direction: "asc" | "desc" } | null;
+  onSort: (key: SortKey) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
+
 function InvoiceRecurringBillsTable() {
   const router = useRouter();
   const entities = useTransactionLegalEntities("finance");
   const entityOptions = entities.data?.data || [];
-  const [selectedEntityId, setSelectedEntityId] = useState("");
+  const [selectedEntityId] = useState("");
   const legalEntityId = entityOptions.some((entity) => entity.legalEntityId === selectedEntityId)
     ? selectedEntityId
     : entityOptions[0]?.legalEntityId || "";
 
   const [view, setView] = useState<(typeof VIEWS)[number]["key"]>("schedules");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState("");
   const [debouncedSearch] = useDebounce(search.trim(), 300);
   const isSearchPending = search.trim() !== debouncedSearch;
+  const [sortConfig, setSortConfig] = useState<{
+    key: SortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
+
+  useEffect(() => {
+    setPage(1);
+  }, [legalEntityId]);
 
   const [showFilters, setShowFilters] = useState(false);
   const [scheduleStatus, setScheduleStatus] = useState("");
@@ -106,7 +142,6 @@ function InvoiceRecurringBillsTable() {
 
   const filterRef = useRef<HTMLDivElement>(null);
 
-  // Close filter panel on outside click
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
@@ -129,7 +164,7 @@ function InvoiceRecurringBillsTable() {
       page,
       limit: pageSize,
     },
-    view === "schedules" && !isSearchPending
+    view === "schedules" && !isSearchPending,
   );
 
   const occurrencesQuery = useRecurringOccurrences(
@@ -141,7 +176,7 @@ function InvoiceRecurringBillsTable() {
       page,
       limit: pageSize,
     },
-    view !== "schedules"
+    view !== "schedules",
   );
 
   const activeQuery = view === "schedules" ? schedulesQuery : occurrencesQuery;
@@ -151,17 +186,98 @@ function InvoiceRecurringBillsTable() {
 
   const meta = activeQuery.data?.meta;
   const totalEntries = meta?.totalCount ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
-  const startEntry = totalEntries === 0 ? 0 : Math.min((page - 1) * pageSize + 1, totalEntries);
-  const endEntry = Math.min(page * pageSize, totalEntries);
+  const totalPages = Math.max(
+    1,
+    meta?.totalPages ?? Math.ceil(totalEntries / pageSize),
+  );
+  const safePage = Math.min(page, totalPages);
 
-  const pageNumbers = useMemo(() => {
-    const maxPagesToShow = 6;
-    return Array.from({ length: Math.min(totalPages, maxPagesToShow) }, (_, i) => i + 1);
-  }, [totalPages]);
+  useEffect(() => {
+    if (totalEntries > 0 && page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [totalEntries, page, totalPages]);
+
+  const sortedSchedules = useMemo(() => {
+    const base = schedulesQuery.data?.data || [];
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "id") {
+        valA = a.recurringBillId;
+        valB = b.recurringBillId;
+      } else if (sortConfig.key === "vendor") {
+        valA = (a.vendorName || "").toLowerCase();
+        valB = (b.vendorName || "").toLowerCase();
+      } else if (sortConfig.key === "description") {
+        valA = (a.description || "").toLowerCase();
+        valB = (b.description || "").toLowerCase();
+      } else if (sortConfig.key === "amount") {
+        valA = Number(a.expectedAmount || 0);
+        valB = Number(b.expectedAmount || 0);
+      } else if (sortConfig.key === "cadence") {
+        valA = a.cadence || "";
+        valB = b.cadence || "";
+      } else if (sortConfig.key === "date") {
+        valA = a.nextExpectedDate ? new Date(a.nextExpectedDate).getTime() : 0;
+        valB = b.nextExpectedDate ? new Date(b.nextExpectedDate).getTime() : 0;
+      } else if (sortConfig.key === "status") {
+        valA = a.status || "";
+        valB = b.status || "";
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [schedulesQuery.data?.data, sortConfig]);
+
+  const sortedOccurrences = useMemo(() => {
+    const base = occurrencesQuery.data?.data || [];
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "id") {
+        valA = a.recurringBillOccurrenceId;
+        valB = b.recurringBillOccurrenceId;
+      } else if (sortConfig.key === "vendor") {
+        valA = (a.vendorName || "").toLowerCase();
+        valB = (b.vendorName || "").toLowerCase();
+      } else if (sortConfig.key === "description") {
+        valA = (a.description || "").toLowerCase();
+        valB = (b.description || "").toLowerCase();
+      } else if (sortConfig.key === "amount") {
+        valA = Number(a.expectedAmount || 0);
+        valB = Number(b.expectedAmount || 0);
+      } else if (sortConfig.key === "cadence") {
+        valA = a.cadence || "";
+        valB = b.cadence || "";
+      } else if (sortConfig.key === "date") {
+        valA = a.expectedDate ? new Date(a.expectedDate).getTime() : 0;
+        valB = b.expectedDate ? new Date(b.expectedDate).getTime() : 0;
+      } else if (sortConfig.key === "status") {
+        valA = a.status || "";
+        valB = b.status || "";
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [occurrencesQuery.data?.data, sortConfig]);
+
+  const handleSort = (key: SortKey) => {
+    setSortConfig((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
 
   const hasActiveFilters = Boolean(
-    scheduleStatus || cadence || fromDate || toDate || (!entities.workspaceEnabled && selectedEntityId)
+    scheduleStatus || cadence || fromDate || toDate || (!entities.workspaceEnabled && selectedEntityId),
   );
 
   function resetFilters() {
@@ -173,11 +289,11 @@ function InvoiceRecurringBillsTable() {
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-sm space-y-4">
+    <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
       {/* ── Toolbar ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4 shrink-0">
         {/* Status Tabs */}
-        <div className="flex items-center gap-1 bg-[#f3f4f6] p-1 rounded-xl max-w-full overflow-x-auto shrink-0">
+        <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
           {VIEWS.map((tab) => (
             <button
               key={tab.key}
@@ -186,10 +302,10 @@ function InvoiceRecurringBillsTable() {
                 setView(tab.key);
                 setPage(1);
               }}
-              className={`px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-all ${
+              className={`px-4 py-1.5 rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
                 view === tab.key
-                  ? "bg-white text-gray-900 font-semibold shadow-sm"
-                  : "text-gray-500 hover:text-gray-900 font-medium"
+                  ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                  : "text-[#68726d] hover:text-[#0b100e]"
               }`}
             >
               {tab.label}
@@ -198,19 +314,19 @@ function InvoiceRecurringBillsTable() {
         </div>
 
         {/* Search, Filter & Actions */}
-        <div className="flex items-center gap-2 w-full lg:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
           {view === "schedules" && (
-            <div className="relative flex-1 lg:w-60">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="relative flex-1 sm:w-56">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#84908a] pointer-events-none" />
               <input
                 type="text"
-                placeholder="Search vendor, description…"
+                placeholder="Search..."
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                className="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#087f70] focus:ring-1 focus:ring-[#087f70]/20 placeholder-gray-400 bg-white"
+                className="w-full h-9 pl-9 pr-8 rounded-[8px] border border-black/[0.08] text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] bg-white transition-colors"
               />
               {search && (
                 <button
@@ -219,7 +335,7 @@ function InvoiceRecurringBillsTable() {
                     setSearch("");
                     setPage(1);
                   }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#84908a] hover:text-[#0b100e]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -232,28 +348,28 @@ function InvoiceRecurringBillsTable() {
             <button
               type="button"
               onClick={() => setShowFilters((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors shrink-0 bg-white ${
+              className={`flex items-center gap-2 h-9 px-3 rounded-[8px] border text-[13px] transition-colors shrink-0 bg-white cursor-pointer ${
                 hasActiveFilters
-                  ? "border-[#087f70] text-[#087f70] bg-[#f0faf8]"
-                  : "border-gray-200 text-gray-700 hover:bg-gray-50"
+                  ? "border-[#087f70]/40 text-[#087f70] font-medium bg-[#f0faf8]"
+                  : "border-black/[0.08] text-[#0b100e] hover:bg-[#f9faf9]"
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Filters</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#68726d]" />
+              <span>Filter</span>
               {hasActiveFilters && (
                 <span className="w-1.5 h-1.5 rounded-full bg-[#087f70]" />
               )}
             </button>
 
             {showFilters && (
-              <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-2xl border border-black/[0.08] bg-white p-4 shadow-xl space-y-3.5">
-                <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-                  <span className="text-xs font-semibold text-gray-900">Filter Options</span>
+              <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-[14px] border border-black/[0.08] bg-white p-4 shadow-xl space-y-3.5">
+                <div className="flex items-center justify-between pb-2 border-b border-black/[0.06]">
+                  <span className="text-[12px] font-semibold text-[#0b100e]">Filter Options</span>
                   {hasActiveFilters && (
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="text-[11px] font-medium text-[#087f70] hover:underline"
+                      className="text-[11px] font-medium text-[#087f70] hover:underline cursor-pointer"
                     >
                       Reset all
                     </button>
@@ -263,7 +379,7 @@ function InvoiceRecurringBillsTable() {
                 {view === "schedules" ? (
                   <>
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-gray-600">Frequency (Cadence)</label>
+                      <label className="text-[11px] font-medium text-[#68726d]">Frequency (Cadence)</label>
                       <Select
                         value={cadence || "all"}
                         onValueChange={(val) => {
@@ -271,13 +387,13 @@ function InvoiceRecurringBillsTable() {
                           setPage(1);
                         }}
                       >
-                        <SelectTrigger className="w-full h-8 px-2.5 rounded-lg border-gray-200 text-xs bg-white text-gray-800">
+                        <SelectTrigger className="w-full h-8 px-2.5 rounded-[8px] border-black/[0.08] text-[12px] bg-white text-[#0b100e]">
                           <SelectValue placeholder="All frequencies" />
                         </SelectTrigger>
-                        <SelectContent className="rounded-xl border-black/[0.08] shadow-lg">
-                          <SelectItem value="all" className="text-xs">All frequencies</SelectItem>
+                        <SelectContent className="rounded-[10px] border-black/[0.08] shadow-lg">
+                          <SelectItem value="all" className="text-[12px]">All frequencies</SelectItem>
                           {CADENCES.map((c) => (
-                            <SelectItem key={c.value} value={c.value} className="text-xs">
+                            <SelectItem key={c.value} value={c.value} className="text-[12px]">
                               {c.label}
                             </SelectItem>
                           ))}
@@ -286,7 +402,7 @@ function InvoiceRecurringBillsTable() {
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-gray-600">Schedule Status</label>
+                      <label className="text-[11px] font-medium text-[#68726d]">Schedule Status</label>
                       <Select
                         value={scheduleStatus || "all"}
                         onValueChange={(val) => {
@@ -294,13 +410,13 @@ function InvoiceRecurringBillsTable() {
                           setPage(1);
                         }}
                       >
-                        <SelectTrigger className="w-full h-8 px-2.5 rounded-lg border-gray-200 text-xs bg-white text-gray-800">
+                        <SelectTrigger className="w-full h-8 px-2.5 rounded-[8px] border-black/[0.08] text-[12px] bg-white text-[#0b100e]">
                           <SelectValue placeholder="All statuses" />
                         </SelectTrigger>
-                        <SelectContent className="rounded-xl border-black/[0.08] shadow-lg">
-                          <SelectItem value="all" className="text-xs">All statuses</SelectItem>
+                        <SelectContent className="rounded-[10px] border-black/[0.08] shadow-lg">
+                          <SelectItem value="all" className="text-[12px]">All statuses</SelectItem>
                           {SCHEDULE_STATUSES.map((s) => (
-                            <SelectItem key={s.value} value={s.value} className="text-xs">
+                            <SelectItem key={s.value} value={s.value} className="text-[12px]">
                               {s.label}
                             </SelectItem>
                           ))}
@@ -310,7 +426,7 @@ function InvoiceRecurringBillsTable() {
                   </>
                 ) : (
                   <div className="space-y-2">
-                    <label className="text-[11px] font-medium text-gray-600">Expected Date Range</label>
+                    <label className="text-[11px] font-medium text-[#68726d]">Expected Date Range</label>
                     <div className="space-y-2">
                       <DatePicker
                         date={fromDate}
@@ -319,7 +435,7 @@ function InvoiceRecurringBillsTable() {
                           setPage(1);
                         }}
                         placeholder="From date"
-                        className="h-8 text-xs rounded-lg"
+                        className="h-8 text-[12px] rounded-[8px]"
                         toDate={toDate}
                       />
                       <DatePicker
@@ -329,7 +445,7 @@ function InvoiceRecurringBillsTable() {
                           setPage(1);
                         }}
                         placeholder="To date"
-                        className="h-8 text-xs rounded-lg"
+                        className="h-8 text-[12px] rounded-[8px]"
                         fromDate={fromDate}
                       />
                     </div>
@@ -347,130 +463,57 @@ function InvoiceRecurringBillsTable() {
             }}
             disabled={isLoading || isFetching || !legalEntityId}
             title="Refresh recurring bills"
-            className="flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-black/[0.12] text-[13px] text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
+            className="flex items-center gap-2 h-9 px-3 rounded-[8px] border border-black/[0.08] text-[13px] font-medium text-[#0b100e] bg-white hover:bg-[#f9faf9] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#087f70] ${isLoading || isFetching ? "animate-spin" : ""}`} />
-            <span className="font-semibold text-[13px]">{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
+            <span>{isLoading || isFetching ? "Refreshing..." : "Refresh"}</span>
           </button>
         </div>
       </div>
 
-      {/* ── Active Filter Pills ── */}
-      {hasActiveFilters && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-gray-500">Active filters:</span>
-          {cadence && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f0faf8] text-[#087f70] text-xs font-medium border border-[#087f70]/20">
-              Cadence: {CADENCES.find((c) => c.value === cadence)?.label || cadence}
-              <button
-                type="button"
-                onClick={() => {
-                  setCadence("");
-                  setPage(1);
-                }}
-                className="hover:text-red-500 ml-0.5"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {scheduleStatus && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f0faf8] text-[#087f70] text-xs font-medium border border-[#087f70]/20">
-              Status: {SCHEDULE_STATUSES.find((s) => s.value === scheduleStatus)?.label || scheduleStatus}
-              <button
-                type="button"
-                onClick={() => {
-                  setScheduleStatus("");
-                  setPage(1);
-                }}
-                className="hover:text-red-500 ml-0.5"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {fromDate && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f0faf8] text-[#087f70] text-xs font-medium border border-[#087f70]/20">
-              From: {format(fromDate, "dd MMM yyyy")}
-              <button
-                type="button"
-                onClick={() => {
-                  setFromDate(undefined);
-                  setPage(1);
-                }}
-                className="hover:text-red-500 ml-0.5"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {toDate && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f0faf8] text-[#087f70] text-xs font-medium border border-[#087f70]/20">
-              To: {format(toDate, "dd MMM yyyy")}
-              <button
-                type="button"
-                onClick={() => {
-                  setToDate(undefined);
-                  setPage(1);
-                }}
-                className="hover:text-red-500 ml-0.5"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="text-xs text-gray-500 hover:text-gray-800 underline ml-1"
-          >
-            Clear all
-          </button>
-        </div>
-      )}
-
       {/* ── Table Content ── */}
-      <div className="overflow-x-auto -mx-5 px-5">
+      <div className="flex-1 overflow-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
-            <Loader2 className="w-4 h-4 animate-spin text-[#087f70]" />
-            Loading recurring schedules…
+          <div className="p-5 space-y-3">
+            {[1, 2, 3, 4, 5].map((row) => (
+              <Skeleton key={row} className="h-12 w-full rounded-[8px]" />
+            ))}
           </div>
         ) : entities.isError ? (
-          <div className="py-14 text-center">
-            <p className="text-sm text-red-500">Could not load legal entity access.</p>
+          <div className="py-16 text-center">
+            <p className="text-[13px] text-[#d33d44]">Could not load legal entity access.</p>
             <button
               type="button"
               onClick={() => void entities.refetch()}
-              className="mt-3 text-xs font-semibold text-[#087f70] hover:underline"
+              className="mt-3 text-[13px] font-semibold text-[#087f70] hover:underline"
             >
               Try again
             </button>
           </div>
         ) : !legalEntityId ? (
-          <div className="py-14 text-center">
-            <p className="text-sm font-medium text-gray-700">No eligible legal entity selected</p>
-            <p className="mt-1 text-xs text-gray-400">
+          <div className="py-16 text-center">
+            <p className="text-[15px] font-semibold text-[#0b100e]">No eligible legal entity selected</p>
+            <p className="mt-1 text-[13px] text-[#68726d]">
               Select one legal entity to view recurring bills.
             </p>
           </div>
         ) : isError ? (
-          <div className="py-14 text-center">
-            <p className="text-sm text-red-500">Failed to load recurring bills.</p>
+          <div className="py-16 text-center">
+            <p className="text-[13px] text-[#d33d44]">Failed to load recurring bills.</p>
             <button
               type="button"
               onClick={() => void activeQuery.refetch()}
-              className="mt-3 text-xs font-semibold text-[#087f70] hover:underline"
+              className="mt-3 text-[13px] font-semibold text-[#087f70] hover:underline"
             >
               Try again
             </button>
           </div>
         ) : (activeQuery.data?.data.length || 0) === 0 ? (
-          <div className="py-14 text-center">
-            <p className="text-sm font-medium text-gray-700">
+          <div className="py-20 text-center">
+            <p className="text-[15px] font-semibold text-[#0b100e]">
               {view === "schedules" ? "No recurring schedules found" : `No ${view} occurrences found`}
             </p>
-            <p className="mt-1 text-xs text-gray-400">
+            <p className="mt-1 text-[13px] text-[#68726d]">
               {search || hasActiveFilters
                 ? "Try adjusting your search or filters."
                 : "Set up a recurring bill to automatically track and review expected vendor invoices."}
@@ -479,84 +522,87 @@ function InvoiceRecurringBillsTable() {
               <Button
                 type="button"
                 onClick={() => router.push("/bill-pay/add-recurring")}
-                className="mt-4 rounded-xl bg-[#087f70] hover:bg-[#076a5e] text-white text-xs font-semibold"
+                className="mt-4 h-9 rounded-[8px] bg-[#087f70] hover:bg-[#076a5e] text-white text-[13px] font-semibold"
               >
-                <Plus className="w-3.5 h-3.5 mr-1.5" /> Set Up Recurring Bill
+                <Plus className="w-4 h-4 mr-1.5" /> Set Up Recurring Bill
               </Button>
             )}
           </div>
         ) : (
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-gray-100 text-[10px] font-semibold tracking-wider text-gray-400 uppercase">
-                <th className="py-3 px-4">ID</th>
-                <th className="py-3 px-4">VENDOR NAME</th>
-                <th className="py-3 px-4">DESCRIPTION</th>
-                <th className="py-3 px-4">AMOUNT</th>
-                <th className="py-3 px-4">FREQUENCY</th>
-                <th className="py-3 px-4">
-                  {view === "schedules" ? "NEXT DUE" : "EXPECTED DATE"}
-                </th>
-                <th className="py-3 px-4">STATUS</th>
+              <tr className="border-b border-black/[0.06] text-[11px] font-bold tracking-wider text-[#84908a] uppercase">
+                <SortableHeader title="ID" sortKey="id" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="VENDOR NAME" sortKey="vendor" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="DESCRIPTION" sortKey="description" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="AMOUNT" sortKey="amount" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader title="FREQUENCY" sortKey="cadence" currentSort={sortConfig} onSort={handleSort} />
+                <SortableHeader
+                  title={view === "schedules" ? "NEXT DUE" : "EXPECTED DATE"}
+                  sortKey="date"
+                  currentSort={sortConfig}
+                  onSort={handleSort}
+                />
+                <SortableHeader title="STATUS" sortKey="status" currentSort={sortConfig} onSort={handleSort} />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-black/[0.04]">
               {view === "schedules"
-                ? (schedulesQuery.data?.data || []).map((row: RecurringProfile) => (
+                ? sortedSchedules.map((row: RecurringProfile) => (
                     <tr
                       key={row.recurringBillId}
                       onClick={() => router.push(`/bill-pay/recurring/${row.recurringBillId}`)}
-                      className="hover:bg-gray-50/70 transition-colors cursor-pointer group"
+                      className="hover:bg-[#f9faf9] transition-colors cursor-pointer text-[13px]"
                     >
-                      <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                         {row.recurringBillId.slice(0, 8)}
                       </td>
-                      <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                         {row.vendorName || "Vendor"}
                       </td>
-                      <td className="py-4 px-4 text-xs font-normal text-gray-600 max-w-[200px] truncate">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] max-w-[220px] truncate">
                         {row.description}
                       </td>
-                      <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                         {formatCurrency(row.expectedAmount, row.currency)}
                       </td>
-                      <td className="py-4 px-4 text-xs font-medium text-gray-700 capitalize whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] capitalize whitespace-nowrap">
                         {row.cadence}
                       </td>
-                      <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                         {formatDate(row.nextExpectedDate)}
                       </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <StatusBadge status={row.status} />
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        <StatusBadge status={row.status} className="border-transparent" />
                       </td>
                     </tr>
                   ))
-                : (occurrencesQuery.data?.data || []).map((row: RecurringOccurrence) => (
+                : sortedOccurrences.map((row: RecurringOccurrence) => (
                     <tr
                       key={row.recurringBillOccurrenceId}
                       onClick={() => router.push(`/bill-pay/recurring/${row.recurringBillId}`)}
-                      className="hover:bg-gray-50/70 transition-colors cursor-pointer group"
+                      className="hover:bg-[#f9faf9] transition-colors cursor-pointer text-[13px]"
                     >
-                      <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                         {row.recurringBillOccurrenceId.slice(0, 8)}
                       </td>
-                      <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                         {row.vendorName || "Vendor"}
                       </td>
-                      <td className="py-4 px-4 text-xs font-normal text-gray-600 max-w-[200px] truncate">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] max-w-[220px] truncate">
                         {row.description}
                       </td>
-                      <td className="py-4 px-4 text-xs font-bold text-gray-900 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
                         {formatCurrency(row.expectedAmount, row.currency)}
                       </td>
-                      <td className="py-4 px-4 text-xs font-medium text-gray-700 capitalize whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] capitalize whitespace-nowrap">
                         {row.cadence}
                       </td>
-                      <td className="py-4 px-4 text-xs font-normal text-gray-500 whitespace-nowrap">
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
                         {formatDate(row.expectedDate)}
                       </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <StatusBadge status={row.status} />
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        <StatusBadge status={row.status} className="border-transparent" />
                       </td>
                     </tr>
                   ))}
@@ -567,66 +613,17 @@ function InvoiceRecurringBillsTable() {
 
       {/* ── Pagination Footer ── */}
       {!isLoading && totalEntries > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 text-xs text-gray-500 border-t border-gray-100">
-          <div className="flex items-center gap-3">
-            <span>
-              Showing {startEntry}–{endEntry} of {totalEntries} entries
-            </span>
-            <div className="relative inline-flex items-center">
-              <Select
-                value={String(pageSize)}
-                onValueChange={(val) => {
-                  setPageSize(Number(val));
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="h-8 px-2.5 text-xs bg-white border-gray-200 rounded-lg text-gray-700">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl border-black/[0.08] shadow-lg">
-                  {[10, 20, 50].map((size) => (
-                    <SelectItem key={size} value={String(size)} className="text-xs">
-                      {size} / page
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            {pageNumbers.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPage(p)}
-                className={`min-w-8 h-8 px-2 rounded-lg text-xs font-semibold transition-colors ${
-                  page === p
-                    ? "bg-[#087f70] text-white"
-                    : "text-gray-600 hover:bg-gray-100"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        <Pagination
+          total={totalEntries}
+          page={safePage}
+          perPage={pageSize}
+          totalPages={totalPages}
+          onPage={setPage}
+          onPerPage={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
       )}
     </div>
   );
@@ -636,31 +633,31 @@ export function RecurringBillsTable() {
   const [type, setType] = useState<"invoice" | "card">("invoice");
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 flex-1 flex flex-col min-h-0">
       {/* Sub-view toggle (Vendor Invoices vs Card Subscriptions) */}
-      <div className="inline-flex p-1 bg-[#edeef0] rounded-xl border border-black/[0.04]">
+      <div className="inline-flex self-start rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] shrink-0">
         <button
           type="button"
           onClick={() => setType("invoice")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+          className={`flex items-center gap-2 rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
             type === "invoice"
-              ? "bg-white text-gray-900 shadow-sm"
-              : "text-gray-500 hover:text-gray-900"
+              ? "bg-[#087f70] text-white shadow-xs"
+              : "text-[#68726d] hover:text-[#10231d]"
           }`}
         >
-          <Receipt2 variant={type === "invoice" ? "Bold" : "Linear"} className="w-4 h-4 text-[#087f70]" />
+          <Receipt2 variant={type === "invoice" ? "Bold" : "Linear"} className="w-4 h-4" />
           Vendor Invoices
         </button>
         <button
           type="button"
           onClick={() => setType("card")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+          className={`flex items-center gap-2 rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
             type === "card"
-              ? "bg-white text-gray-900 shadow-sm"
-              : "text-gray-500 hover:text-gray-900"
+              ? "bg-[#087f70] text-white shadow-xs"
+              : "text-[#68726d] hover:text-[#10231d]"
           }`}
         >
-          <Cards variant={type === "card" ? "Bold" : "Linear"} className="w-4 h-4 text-[#087f70]" />
+          <Cards variant={type === "card" ? "Bold" : "Linear"} className="w-4 h-4" />
           Company Card Subscriptions
         </button>
       </div>

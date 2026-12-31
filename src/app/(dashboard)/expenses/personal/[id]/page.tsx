@@ -59,9 +59,17 @@ function PersonalExpenseDetailPage() {
     error,
   } = usePersonalExpenseDetail(reportId);
 
-  // Pre-fetch users so the cache is warm before the modal opens.
-  // This prevents the "Unknown User" flash when viewing split allocations.
-  useGetSplitExpenseUsersApi({ enabled: true });
+  // Only fetch directory users if this report actually contains split expenses
+  const hasSplitExpenses = Boolean(
+    expenseDetail?.expenses?.some(
+      (exp: any) =>
+        Boolean(exp?.isSplit) ||
+        (Array.isArray(exp?.splitAllocations) && exp.splitAllocations.length > 0) ||
+        (Array.isArray(exp?.splits) && exp.splits.length > 0) ||
+        (Array.isArray(exp?.splitParticipants) && exp.splitParticipants.length > 0),
+    ),
+  );
+  useGetSplitExpenseUsersApi({ enabled: hasSplitExpenses });
 
   if (isLoading) {
     return <ExpenseDetailSkeleton />;

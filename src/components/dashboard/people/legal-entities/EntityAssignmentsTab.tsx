@@ -5,6 +5,7 @@ import { Building2, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/custom-pagination";
 import {
   Dialog,
   DialogContent,
@@ -40,6 +41,7 @@ export function EntityAssignmentsTab({ canManage }: { canManage: boolean }) {
     "all",
   );
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
     if (search.trim() === debouncedSearch) return;
@@ -51,11 +53,10 @@ export function EntityAssignmentsTab({ canManage }: { canManage: boolean }) {
   }, [search, debouncedSearch]);
   const assignmentsQuery = useEmployeeAssignmentsPage({
     page,
-    limit: 10,
+    limit,
     search: debouncedSearch,
     filter,
   });
-  const limit = 10;
 
   const [selected, setSelected] = useState<EmployeeAssignmentRow | null>(null);
   const [legalEntityId, setLegalEntityId] = useState("");
@@ -281,47 +282,15 @@ export function EntityAssignmentsTab({ canManage }: { canManage: boolean }) {
         </div>
 
         {!isLoading && !assignmentsQuery.isError && totalCount > 0 && (
-          <div className="flex items-center justify-between border-t border-black/[0.06] px-5 py-3 bg-white mt-auto">
-            <p className="text-[12px] text-[#66706b]">
-              Showing{" "}
-              <span className="font-semibold text-[#0b100e]">
-                {(currentPage - 1) * limit + 1}
-              </span>{" "}
-              to{" "}
-              <span className="font-semibold text-[#0b100e]">
-                {Math.min(currentPage * limit, totalCount)}
-              </span>{" "}
-              of{" "}
-              <span className="font-semibold text-[#0b100e]">{totalCount}</span>{" "}
-              employees
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(Math.max(1, currentPage - 1))}
-                disabled={currentPage === 1 || assignmentsQuery.isFetching}
-                className="h-8 rounded-[8px] px-2.5"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                <span className="sr-only">Previous</span>
-              </Button>
-              <div className="text-[13px] font-medium text-[#0b100e] px-2">
-                Page {currentPage} of {totalPages}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
-                disabled={
-                  currentPage === totalPages || assignmentsQuery.isFetching
-                }
-                className="h-8 rounded-[8px] px-2.5"
-              >
-                <ChevronRight className="h-4 w-4" />
-                <span className="sr-only">Next</span>
-              </Button>
-            </div>
+          <div className="bg-white mt-auto">
+            <Pagination
+              total={totalCount}
+              page={currentPage}
+              perPage={limit}
+              totalPages={totalPages}
+              onPage={setPage}
+              onPerPage={setLimit}
+            />
           </div>
         )}
       </div>

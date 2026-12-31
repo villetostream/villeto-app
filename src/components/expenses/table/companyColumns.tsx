@@ -51,18 +51,22 @@ function ActionsCell({ row, scope }: { row: Row<CompanyExpenseReport>; scope: st
 
 export const getCompanyColumns = (scope: string): ColumnDef<CompanyExpenseReport>[] => [
   {
-    accessorKey: "employee",
+    accessorKey: "reportedBy",
     header: "REQUESTED BY",
     cell: ({ row }) => {
       const report = row.original;
       return (
         <div className="flex items-center gap-3">
-          <Avatar>
-            <AvatarFallback>{getInitials(report.reportedBy)}</AvatarFallback>
+          <Avatar className="h-8 w-8 shrink-0">
+            <AvatarFallback className="bg-[#f5f7f6] text-[#5d6b64] text-[11px] font-semibold">
+              {getInitials(report.reportedBy)}
+            </AvatarFallback>
           </Avatar>
-          <div>
-            <div className="font-medium">{report.reportedBy}</div>
-            <div className="text-sm text-muted-foreground">
+          <div className="min-w-0">
+            <div className="font-semibold text-[#0b100e] leading-snug">
+              {report.reportedBy}
+            </div>
+            <div className="text-[12px] font-normal text-[#84908a] leading-snug truncate max-w-[220px]">
               {report.reportTitle}
             </div>
           </div>
@@ -75,7 +79,11 @@ export const getCompanyColumns = (scope: string): ColumnDef<CompanyExpenseReport
     header: "COST CENTER",
     cell: ({ row }) => {
       const costCenter = row.getValue("costCenter") as string;
-      return <span>{costCenter || "Uncategorized"}</span>;
+      return (
+        <span className="font-normal text-[#68726d]">
+          {costCenter || "Uncategorized"}
+        </span>
+      );
     },
   },
   {
@@ -86,7 +94,11 @@ export const getCompanyColumns = (scope: string): ColumnDef<CompanyExpenseReport
         const getCurrencySymbol = useAuthStore((state) => state.getCurrencySymbol);
         const currencySymbol = getCurrencySymbol();
         const amount = row.getValue("totalAmount") as number;
-        return <span className="font-semibold">{currencySymbol}{amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>;
+        return (
+          <span className="font-semibold text-[#0b100e]">
+            {currencySymbol}{amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </span>
+        );
     },
   },
   {
@@ -101,6 +113,7 @@ export const getCompanyColumns = (scope: string): ColumnDef<CompanyExpenseReport
         <ExpenseStatusBadge
           status={displayStatus}
           context="manager"
+          className="border-transparent"
         />
       );
     },
@@ -110,7 +123,7 @@ export const getCompanyColumns = (scope: string): ColumnDef<CompanyExpenseReport
     header: "MODIFIED DATE",
     cell: ({ row }) => {
         const updatedAt = row.getValue("updatedAt") as string;
-        return <span>{formatDate(updatedAt)}</span>;
+        return <span className="font-normal text-[#68726d]">{formatDate(updatedAt)}</span>;
     }
   },
   {
@@ -118,7 +131,7 @@ export const getCompanyColumns = (scope: string): ColumnDef<CompanyExpenseReport
     header: "CREATED DATE",
     cell: ({ row }) => {
       const createdAt = row.getValue("createdAt") as string;
-      return <span>{formatDate(createdAt)}</span>;
+      return <span className="font-normal text-[#68726d]">{formatDate(createdAt)}</span>;
     },
     enableHiding: true,
   },

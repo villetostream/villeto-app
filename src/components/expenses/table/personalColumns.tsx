@@ -53,12 +53,30 @@ export const personalExpenseColumns: ColumnDef<PersonalExpenseRow>[] = [
   {
     accessorKey: "reportName",
     header: "REPORT NAME",
+    cell: ({ row }) => (
+      <span className="font-semibold text-[#0b100e]">
+        {String(row.getValue("reportName") ?? "—")}
+      </span>
+    ),
   },
   {
     accessorKey: "date",
     header: "DATE",
+    cell: ({ row }) => (
+      <span className="font-normal text-[#68726d]">
+        {String(row.getValue("date") ?? "—")}
+      </span>
+    ),
   },
-  { accessorKey: "category", header: "COST CENTER" },
+  {
+    accessorKey: "category",
+    header: "COST CENTER",
+    cell: ({ row }) => (
+      <span className="font-normal text-[#68726d]">
+        {String(row.getValue("category") ?? "Uncategorized")}
+      </span>
+    ),
+  },
   {
     accessorKey: "amount",
     header: "AMOUNT",
@@ -67,7 +85,7 @@ export const personalExpenseColumns: ColumnDef<PersonalExpenseRow>[] = [
       const getCurrencySymbol = useAuthStore((state) => state.getCurrencySymbol);
       const currencySymbol = getCurrencySymbol();
       return (
-        <span className="font-semibold">
+        <span className="font-semibold text-[#0b100e]">
           {currencySymbol}{Number(row.getValue("amount") ?? 0).toLocaleString()}
         </span>
       );
@@ -77,7 +95,10 @@ export const personalExpenseColumns: ColumnDef<PersonalExpenseRow>[] = [
     accessorKey: "status",
     header: "STATUS",
     cell: ({ row }) => (
-      <ExpenseStatusBadge status={row.getValue("status") as string} />
+      <ExpenseStatusBadge
+        status={row.getValue("status") as string}
+        className="border-transparent"
+      />
     ),
   },
   {

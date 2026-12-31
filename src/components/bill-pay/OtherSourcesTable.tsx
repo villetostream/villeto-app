@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/datatable";
 import { useDataTable } from "@/components/datatable/useDataTable";
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
+import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useGetBillPayIntakes, BillPayIntake } from "@/queries/bill-pay";
 import { format } from "date-fns";
 
@@ -15,25 +16,43 @@ const columnHelper = createColumnHelper<BillPayIntake>();
 
 export function OtherSourcesTable() {
   const router = useRouter();
-  
+  const { data: legalEntitiesData } = useTransactionLegalEntities("finance");
+  const legalEntityId = legalEntitiesData?.data?.[0]?.legalEntityId || "";
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+
   const tableprops = useDataTable({
     initialPage: 1,
+    initialPageSize: 20,
     totalItems: 0,
     manualSorting: false,
     manualFiltering: true,
     manualPagination: true,
   });
 
+  useEffect(() => {
+    tableprops.setPage(1);
+  }, [legalEntityId, tableprops.setPage]);
+
+  const statusFilter =
+    (filters["filters[status]"] as string | undefined) ||
+    (filters.status as string | undefined);
+  const sourceFilter =
+    (filters["filters[source]"] as string | undefined) ||
+    (filters.source as string | undefined);
+
   const { data, isLoading, refetch, isFetching } = useGetBillPayIntakes({
+    legalEntityId: legalEntityId && legalEntityId !== "all" ? legalEntityId : undefined,
     page: tableprops.page,
     limit: tableprops.pageSize,
+    status: statusFilter || undefined,
+    source: sourceFilter || undefined,
   });
 
   useEffect(() => {
-    if (data?.meta?.totalCount !== undefined) {
-      tableprops.setTotalItems(data.meta.totalCount);
+    if (data?.meta) {
+      tableprops.setBackendMeta(data.meta);
     }
-  }, [data?.meta?.totalCount]);
+  }, [data?.meta, tableprops.setBackendMeta]);
 
   const columns = useMemo(() => [
     columnHelper.accessor("invoiceIntakeId", {
@@ -190,7 +209,8 @@ export function OtherSourcesTable() {
               ]
             }
           ],
-          onFilter: () => {
+          onFilter: (nextFilters) => {
+            setFilters(nextFilters);
             tableprops.setPage(1);
           },
         },

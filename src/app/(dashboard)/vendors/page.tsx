@@ -3,10 +3,9 @@
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Users,
-  BadgeCheck,
-  Clock,
-  XCircle,
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
   Search,
   SlidersHorizontal,
   ChevronDown,
@@ -41,6 +40,40 @@ import {
 import { asRecord, getString, pickString } from "@/lib/types/api-error";
 
 type MyVendorTab = "all" | "verified" | "invited" | "under_review" | "rejected";
+type VendorSortKey = "name" | "regNo" | "email" | "invitedOn" | "status" | "lastUpdated";
+
+function VendorSortableHeader({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: VendorSortKey;
+  currentSort: { key: VendorSortKey; direction: "asc" | "desc" } | null;
+  onSort: (key: VendorSortKey) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
 
 interface MyVendorItem {
   id: string;
@@ -140,9 +173,23 @@ function MyVendorsPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
-  const [pageSize, setPageSize] = useState("10");
+  const [pageSize, setPageSize] = useState("20");
   const [currentPage, setCurrentPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [sortConfig, setSortConfig] = useState<{
+    key: VendorSortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
+
+  const handleSort = (key: VendorSortKey) => {
+    setSortConfig((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -188,9 +235,23 @@ function MyVendorsPage() {
     router,
   ]);
 
-  const perPageNum = parseInt(pageSize, 10) || 10;
+  const perPageNum = Math.min(100, Math.max(1, parseInt(pageSize, 10) || 20));
+  const hasClientVendorFilter = Boolean(
+    activeTab !== "all" ||
+      statusFilter !== "all" ||
+      debouncedSearch ||
+      fromDate ||
+      toDate,
+  );
 
-  const vendorsApi = useMyVendorsList({ directory: "registered", page: 1, limit: 100 });
+  const vendorsApi = useMyVendorsList(
+    {
+      directory: "registered",
+      page: hasClientVendorFilter ? 1 : currentPage,
+      limit: hasClientVendorFilter ? 100 : perPageNum,
+    },
+    directoryTab === "registered",
+  );
 
   const mappedVendors: MyVendorItem[] = useMemo(() => {
     const list = vendorsApi.data?.data?.data || [];
@@ -262,19 +323,62 @@ function MyVendorsPage() {
   }, [mappedVendors, activeTab, statusFilter, debouncedSearch, fromDate, toDate]);
 
   const summary = vendorsApi.data?.data?.summary;
-  const totalEntries = filteredVendors.length;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / perPageNum));
-  const safePage = Math.min(currentPage, totalPages);
-  const pagedVendors = filteredVendors.slice(
-    (safePage - 1) * perPageNum,
-    safePage * perPageNum,
+  const serverMeta = vendorsApi.data?.data?.meta;
+  const totalEntries = hasClientVendorFilter
+    ? filteredVendors.length
+    : (serverMeta?.totalCount ?? filteredVendors.length);
+  const totalPages = Math.max(
+    1,
+    hasClientVendorFilter
+      ? Math.ceil(totalEntries / perPageNum)
+      : (serverMeta?.totalPages ?? Math.ceil(totalEntries / perPageNum)),
   );
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedVendors = useMemo(() => {
+    const base = hasClientVendorFilter
+      ? filteredVendors.slice(
+          (safePage - 1) * perPageNum,
+          safePage * perPageNum,
+        )
+      : mappedVendors;
+    if (!sortConfig) return base;
+    return [...base].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (sortConfig.key === "name") {
+        valA = a.name.toLowerCase();
+        valB = b.name.toLowerCase();
+      } else if (sortConfig.key === "regNo") {
+        valA = a.regNo.toLowerCase();
+        valB = b.regNo.toLowerCase();
+      } else if (sortConfig.key === "email") {
+        valA = a.email.toLowerCase();
+        valB = b.email.toLowerCase();
+      } else if (sortConfig.key === "invitedOn") {
+        valA = Number.isNaN(a.invitedAtMs) ? 0 : a.invitedAtMs;
+        valB = Number.isNaN(b.invitedAtMs) ? 0 : b.invitedAtMs;
+      } else if (sortConfig.key === "status") {
+        valA = a.lifecycleStatus;
+        valB = b.lifecycleStatus;
+      } else if (sortConfig.key === "lastUpdated") {
+        valA = a.lastUpdated;
+        valB = b.lastUpdated;
+      }
+      if (valA < valB) return sortConfig.direction === "asc" ? -1 : 1;
+      if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [hasClientVendorFilter, filteredVendors, mappedVendors, safePage, perPageNum, sortConfig]);
 
   const computedCounts = useMemo(() => {
+    const invitedCount = mappedVendors.filter(
+      (v) => v.lifecycleStatus === "invited" || v.lifecycleStatus === "pending_vendor_action",
+    ).length;
     if (summary) {
       return {
         total: summary.total,
         verified: summary.approved,
+        invited: invitedCount,
         pending: summary.pending,
         rejected: summary.rejected,
       };
@@ -282,6 +386,7 @@ function MyVendorsPage() {
     return {
       total: vendorsApi.data?.data?.meta?.totalCount ?? mappedVendors.length,
       verified: mappedVendors.filter((v) => v.lifecycleStatus === "active").length,
+      invited: invitedCount,
       pending: mappedVendors.filter(
         (v) => v.lifecycleStatus === "pending_company_approval",
       ).length,
@@ -289,37 +394,6 @@ function MyVendorsPage() {
         .length,
     };
   }, [summary, mappedVendors, vendorsApi.data]);
-
-  const statCards = [
-    {
-      title: "Total Vendors",
-      value: computedCounts.total.toString(),
-      accent: "#087f70",
-      icon: Users,
-      subtitle: "All vendors added",
-    },
-    {
-      title: "Verified Vendors",
-      value: computedCounts.verified.toString(),
-      accent: "#9333ea",
-      icon: BadgeCheck,
-      subtitle: "Vendors fully approved",
-    },
-    {
-      title: "Verification Pending",
-      value: computedCounts.pending.toString(),
-      accent: "#d97706",
-      icon: Clock,
-      subtitle: "Vendors who submitted onboarding",
-    },
-    {
-      title: "Rejected Vendors",
-      value: computedCounts.rejected.toString(),
-      accent: "#ef4444",
-      icon: XCircle,
-      subtitle: "Total number of vendors rejected",
-    },
-  ];
 
   const startEntry =
     totalEntries === 0 ? 0 : Math.min((safePage - 1) * perPageNum + 1, totalEntries);
@@ -372,36 +446,6 @@ function MyVendorsPage() {
             onSuccess={() => void vendorsApi.refetch()}
           />
 
-      {/* 4 Stat Cards in a row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
-        {statCards.map((s) => (
-          <div
-            key={s.title}
-            className="flex flex-col justify-between rounded-[14px] border border-black/[0.06] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-[13px] font-medium text-[#68726d]">{s.title}</p>
-                {vendorsApi.isLoading ? (
-                  <Skeleton className="h-7 w-14 mt-2 rounded-[6px]" />
-                ) : (
-                  <p className="text-[26px] font-bold text-[#0b100e] mt-2 leading-none">
-                    {s.value}
-                  </p>
-                )}
-              </div>
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-                style={{ backgroundColor: `${s.accent}15` }}
-              >
-                <s.icon className="w-5 h-5" style={{ color: s.accent }} />
-              </div>
-            </div>
-            <p className="text-[12px] text-[#84908a] mt-4">{s.subtitle}</p>
-          </div>
-        ))}
-      </div>
-
       {/* Main Table Card */}
       <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
         {/* Table Filter Tabs & Search Bar */}
@@ -410,29 +454,43 @@ function MyVendorsPage() {
           <div className="inline-flex p-1 rounded-[10px] bg-[#f5f7f6] overflow-x-auto max-w-full">
             {(
               [
-                { id: "all", label: "All Vendors" },
-                { id: "verified", label: "Verified" },
-                { id: "invited", label: "Invited" },
-                { id: "under_review", label: "Under Review" },
-                { id: "rejected", label: "Rejected" },
+                { id: "all", label: "All Vendors", count: computedCounts.total },
+                { id: "verified", label: "Verified", count: computedCounts.verified },
+                { id: "invited", label: "Invited", count: computedCounts.invited },
+                { id: "under_review", label: "Under Review", count: computedCounts.pending },
+                { id: "rejected", label: "Rejected", count: computedCounts.rejected },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setCurrentPage(1);
-                }}
-                className={`px-4 py-1.5 rounded-[8px] text-[13px] font-medium transition-all whitespace-nowrap cursor-pointer ${
-                  activeTab === tab.id
-                    ? "bg-white text-[#0b100e] shadow-xs font-semibold"
-                    : "text-[#68726d] hover:text-[#0b100e]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setCurrentPage(1);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[8px] text-[13px] font-medium transition-all whitespace-nowrap cursor-pointer ${
+                    isActive
+                      ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                      : "text-[#68726d] hover:text-[#0b100e]"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {!vendorsApi.isLoading && (
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                        isActive
+                          ? "bg-[#e7f6f2] text-[#087f70]"
+                          : "bg-black/[0.06] text-[#52605b]"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {/* Right Controls: Search & Custom Filter */}
@@ -535,12 +593,12 @@ function MyVendorsPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-black/[0.06] text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
-                  <th className="py-3.5 px-5">VENDOR NAME</th>
-                  <th className="py-3.5 px-5">REG NO.</th>
-                  <th className="py-3.5 px-5">EMAIL</th>
-                  <th className="py-3.5 px-5">INVITED ON</th>
-                  <th className="py-3.5 px-5">STATUS</th>
-                  <th className="py-3.5 px-5">LAST UPDATED</th>
+                  <VendorSortableHeader title="VENDOR NAME" sortKey="name" currentSort={sortConfig} onSort={handleSort} />
+                  <VendorSortableHeader title="REG NO." sortKey="regNo" currentSort={sortConfig} onSort={handleSort} />
+                  <VendorSortableHeader title="EMAIL" sortKey="email" currentSort={sortConfig} onSort={handleSort} />
+                  <VendorSortableHeader title="INVITED ON" sortKey="invitedOn" currentSort={sortConfig} onSort={handleSort} />
+                  <VendorSortableHeader title="STATUS" sortKey="status" currentSort={sortConfig} onSort={handleSort} />
+                  <VendorSortableHeader title="LAST UPDATED" sortKey="lastUpdated" currentSort={sortConfig} onSort={handleSort} />
                 </tr>
               </thead>
               <tbody className="divide-y divide-black/[0.04]">
@@ -614,6 +672,9 @@ function MyVendorsPage() {
                   </SelectItem>
                   <SelectItem value="50" className="text-[12px]">
                     50
+                  </SelectItem>
+                  <SelectItem value="100" className="text-[12px]">
+                    100
                   </SelectItem>
                 </SelectContent>
               </Select>

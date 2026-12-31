@@ -11,7 +11,9 @@ export function ReviewStep({ state: s }: { state: RecurringSetupState }) {
   const currency = s.entity.entity?.baseCurrency || s.profile?.currency || "NGN";
   const isGenerated = s.billingMode === "schedule_generated";
   const supplierName =
+    s.selectedSupplierName ||
     s.vendors.data?.vendors.find((v) => v.vendorId === s.vendorId)?.name ||
+    s.profile?.vendorName ||
     s.vendorId;
 
   const items: Array<[string, string]> = [

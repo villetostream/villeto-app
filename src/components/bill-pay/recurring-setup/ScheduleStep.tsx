@@ -3,21 +3,11 @@
 import { useMemo, useState } from "react";
 import {
   CalendarClock,
-  Check,
-  ChevronDown,
   FileSpreadsheet,
   FileText,
-  Loader2,
-  Search,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -26,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { computeUpcomingScheduledCycles } from "@/components/bill-pay/recurring-schedule-helpers";
+import { BillSupplierPicker } from "@/features/bill-pay/intake/manual/BillSupplierPicker";
 import { PurchaseOrderPicker } from "@/features/bill-pay/recurring/PurchaseOrderPicker";
 import {
   formatIsoDate,
@@ -41,17 +32,9 @@ const fieldClass =
   "mt-1.5 h-10 w-full rounded-[10px] border border-black/10 bg-white px-3 text-sm text-[#10231d] placeholder:text-gray-400 focus:border-[#087f70] focus:outline-none";
 
 export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
-  const [supplierOpen, setSupplierOpen] = useState(false);
-  const [supplierSearch, setSupplierSearch] = useState("");
   const [noEndDate, setNoEndDate] = useState(!s.endDate);
 
   const vendorList = s.vendors.data?.vendors || [];
-  const selectedVendor = vendorList.find((v) => v.vendorId === s.vendorId);
-  const filteredVendors = useMemo(() => {
-    const q = supplierSearch.trim().toLowerCase();
-    if (!q) return vendorList;
-    return vendorList.filter((v) => v.name.toLowerCase().includes(q));
-  }, [vendorList, supplierSearch]);
 
   const parsedFirstDate = useMemo(() => parseIsoDate(s.firstDate), [s.firstDate]);
   const parsedEndDate = useMemo(() => parseIsoDate(s.endDate), [s.endDate]);
@@ -210,82 +193,29 @@ export function ScheduleStep({ state: s }: { state: RecurringSetupState }) {
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#10231d]">
+          <label
+            htmlFor="bill-vendor"
+            className="block text-xs font-semibold text-[#10231d]"
+          >
             Supplier <span className="text-red-500">*</span>
           </label>
-          <Popover open={supplierOpen} onOpenChange={setSupplierOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={s.vendors.isLoading || !s.selectedEntityId}
-                className="mt-1.5 h-10 w-full justify-between rounded-[10px] border-black/10 bg-white px-3 text-left text-sm font-normal text-[#10231d] hover:bg-gray-50 disabled:opacity-60"
-              >
-                <span className="truncate">
-                  {s.vendors.isLoading ? (
-                    <span className="inline-flex items-center gap-1.5 text-[#68726d]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading
-                      suppliers…
-                    </span>
-                  ) : selectedVendor ? (
-                    <span className="font-medium">{selectedVendor.name}</span>
-                  ) : (
-                    <span className="text-[#68726d]">Choose a supplier</span>
-                  )}
-                </span>
-                <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="start"
-              className="w-[var(--radix-popover-trigger-width)] min-w-[260px] rounded-xl border border-black/[0.08] p-2 shadow-lg"
-            >
-              <div className="relative mb-2">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-gray-400" />
-                <input
-                  type="search"
-                  value={supplierSearch}
-                  onChange={(e) => setSupplierSearch(e.target.value)}
-                  placeholder="Search suppliers…"
-                  className="h-8.5 w-full rounded-lg border border-black/10 bg-[#fbfcfb] pl-8 pr-2.5 text-xs text-[#10231d] placeholder:text-gray-400 focus:border-[#087f70] focus:outline-none"
-                />
-              </div>
-              <div className="max-h-56 space-y-0.5 overflow-y-auto">
-                {filteredVendors.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-[#68726d]">
-                    No matching suppliers found.
-                  </p>
-                ) : (
-                  filteredVendors.map((v) => {
-                    const active = v.vendorId === s.vendorId;
-                    return (
-                      <button
-                        key={v.vendorId}
-                        type="button"
-                        onClick={() => {
-                          s.setVendorId(v.vendorId);
-                          s.setPurchaseOrderId("");
-                          s.setSelectedPo(null);
-                          s.setPoRequired(false);
-                          setSupplierOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                          active
-                            ? "bg-[#f0faf8] font-semibold text-[#087f70]"
-                            : "text-[#10231d] hover:bg-gray-50"
-                        }`}
-                      >
-                        <span className="truncate">{v.name}</span>
-                        {active && (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-[#087f70]" />
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </PopoverContent>
-          </Popover>
+          <div className="mt-1.5">
+            <BillSupplierPicker
+              legalEntityId={s.selectedEntityId}
+              selectedName={s.selectedSupplierName || undefined}
+              selectedBadge={s.selectedSupplierBadge}
+              vendors={vendorList}
+              vendorsLoading={s.vendors.isLoading}
+              vendorError={
+                s.vendors.isError ? "Could not load Villeto vendors." : undefined
+              }
+              onSelectVendor={s.selectVendor}
+              onSelectExternal={s.selectExternalSupplier}
+              requireVendorId
+              placeholder="Choose a supplier"
+              triggerClassName="border-black/10"
+            />
+          </div>
         </div>
 
         <div>

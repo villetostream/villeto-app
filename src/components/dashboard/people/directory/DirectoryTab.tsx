@@ -112,10 +112,12 @@ export function DirectoryTab() {
     const totalCount = usersApi?.data?.meta?.totalCount ?? 0;
 
     const isLoading = usersApi.isLoading;
-    const { setTotalItems } = tableProps;
+    const { setBackendMeta } = tableProps;
     useEffect(() => {
-        setTotalItems(usersApi.data?.meta?.totalCount ?? 0);
-    }, [usersApi.data?.meta?.totalCount, setTotalItems]);
+        if (usersApi.data?.meta) {
+            setBackendMeta(usersApi.data.meta);
+        }
+    }, [usersApi.data?.meta, setBackendMeta]);
 
     // Empty state
     if (!isLoading && totalCount === 0 && !tableProps.globalSearch && Object.keys(tableProps.filterBy || {}).length === 0) {

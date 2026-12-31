@@ -4,16 +4,25 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import {
+  ArrowDown,
+  ArrowUp,
   Building2,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
+  ChevronsUpDown,
   FileEdit,
   Mail,
   Plus,
   Search,
-  Users,
+  SlidersHorizontal,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/custom-pagination";
 import {
   Select,
   SelectContent,
@@ -40,13 +49,48 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 type ListMode = "suppliers" | "drafts";
 type SupplierStatusFilter = "all" | ExternalSupplierStatus;
 type InvitationStatusFilter = "all" | ExternalSupplierInvitationStatus;
+type SupplierSortKey = "name" | "email" | "bank" | "status" | "invitation";
+type DraftSortKey = "name" | "email" | "method" | "updatedAt";
+
+function SortableHeader<K extends string>({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: K;
+  currentSort: { key: K; direction: "asc" | "desc" } | null;
+  onSort: (key: K) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="px-5 py-3.5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
 
 interface ExternalSuppliersTabProps {
   addModalOpen: boolean;
   onAddModalOpenChange: (open: boolean) => void;
 }
 
-const PAGE_LIMIT = 20;
+const DEFAULT_PAGE_LIMIT = 20;
 
 function formatTimestamp(raw?: string | null): string {
   if (!raw) return "—";
@@ -82,7 +126,36 @@ export function ExternalSuppliersTab({
   const [invitationFilter, setInvitationFilter] =
     useState<InvitationStatusFilter>("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT);
   const [resumeDraftId, setResumeDraftId] = useState<string | null>(null);
+  const [supplierSort, setSupplierSort] = useState<{
+    key: SupplierSortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
+  const [draftSort, setDraftSort] = useState<{
+    key: DraftSortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
+
+  const handleSupplierSort = (key: SupplierSortKey) => {
+    setSupplierSort((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
+
+  const handleDraftSort = (key: DraftSortKey) => {
+    setDraftSort((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
 
   const workspaceEntityId = legalEntities[0]?.legalEntityId || "";
   const effectiveEntityId = workspaceEnabled
@@ -94,7 +167,7 @@ export function ExternalSuppliersTab({
   // Section 16 & 17: reset pagination & close draft modal when legal entity, search, or filters change
   useEffect(() => {
     setPage(1);
-  }, [effectiveEntityId, debouncedSearch, statusFilter, invitationFilter, listMode]);
+  }, [effectiveEntityId, debouncedSearch, statusFilter, invitationFilter, listMode, pageSize]);
 
   useEffect(() => {
     setResumeDraftId(null);
@@ -106,7 +179,7 @@ export function ExternalSuppliersTab({
     Boolean(effectiveEntityId) && listMode === "suppliers",
     {
       page,
-      limit: PAGE_LIMIT,
+      limit: pageSize,
       status: statusFilter === "all" ? undefined : statusFilter,
       invitationStatus:
         invitationFilter === "all" ? undefined : invitationFilter,
@@ -120,20 +193,71 @@ export function ExternalSuppliersTab({
     Boolean(effectiveEntityId),
     {
       page: listMode === "drafts" ? page : 1,
-      limit: PAGE_LIMIT,
+      limit: listMode === "drafts" ? pageSize : 1,
     },
   );
 
-  const suppliers = useMemo(
-    () => payeesQuery.data?.data ?? [],
-    [payeesQuery.data?.data],
-  );
+  const suppliers = useMemo(() => {
+    const list = payeesQuery.data?.data ?? [];
+    if (!supplierSort) return list;
+    return [...list].sort((a, b) => {
+      let valA = "";
+      let valB = "";
+      if (supplierSort.key === "name") {
+        valA = a.name || "";
+        valB = b.name || "";
+      } else if (supplierSort.key === "email") {
+        valA = a.contactEmail || "";
+        valB = b.contactEmail || "";
+      } else if (supplierSort.key === "bank") {
+        valA =
+          a.paymentDestination?.bankName ||
+          a.paymentDestination?.maskedIdentifier ||
+          a.invitation?.destination?.maskedIdentifier ||
+          "";
+        valB =
+          b.paymentDestination?.bankName ||
+          b.paymentDestination?.maskedIdentifier ||
+          b.invitation?.destination?.maskedIdentifier ||
+          "";
+      } else if (supplierSort.key === "status") {
+        valA = a.status || "";
+        valB = b.status || "";
+      } else if (supplierSort.key === "invitation") {
+        valA = a.invitation?.status || a.paymentMethodType || "";
+        valB = b.invitation?.status || b.paymentMethodType || "";
+      }
+      if (valA < valB) return supplierSort.direction === "asc" ? -1 : 1;
+      if (valA > valB) return supplierSort.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [payeesQuery.data?.data, supplierSort]);
   const supplierMeta = payeesQuery.data?.meta;
 
-  const drafts = useMemo(
-    () => draftsQuery.data?.data ?? [],
-    [draftsQuery.data?.data],
-  );
+  const drafts = useMemo(() => {
+    const list = draftsQuery.data?.data ?? [];
+    if (!draftSort) return list;
+    return [...list].sort((a, b) => {
+      let valA: string | number = "";
+      let valB: string | number = "";
+      if (draftSort.key === "name") {
+        valA = a.data?.name || "";
+        valB = b.data?.name || "";
+      } else if (draftSort.key === "email") {
+        valA = a.data?.contactEmail || "";
+        valB = b.data?.contactEmail || "";
+      } else if (draftSort.key === "method") {
+        valA = a.data?.paymentType || "";
+        valB = b.data?.paymentType || "";
+      } else if (draftSort.key === "updatedAt") {
+        valA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+        valB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+      }
+      if (valA < valB) return draftSort.direction === "asc" ? -1 : 1;
+      if (valA > valB) return draftSort.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [draftsQuery.data?.data, draftSort]);
   const draftMeta = draftsQuery.data?.meta;
 
   const activeMeta = listMode === "suppliers" ? supplierMeta : draftMeta;
@@ -179,52 +303,77 @@ export function ExternalSuppliersTab({
 
       {/* Main Card */}
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-        {/* Top Bar: Suppliers vs Drafts + Entity Picker + Search */}
+        {/* Single Unified Toolbar matching Registered Vendors */}
         <div className="flex flex-col justify-between gap-4 border-b border-black/[0.06] p-4 sm:p-5 lg:flex-row lg:items-center shrink-0">
+          {/* Status & Drafts Pill Tabs */}
           <div className="inline-flex max-w-full overflow-x-auto rounded-[10px] bg-[#f5f7f6] p-1">
-            <button
-              type="button"
-              onClick={() => setListMode("suppliers")}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
-                listMode === "suppliers"
-                  ? "bg-white text-[#10231d] shadow-xs font-semibold"
-                  : "text-[#68726d] hover:text-[#10231d]"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              External Suppliers
-              {supplierMeta ? (
-                <span className="ml-1 rounded-full bg-[#eef1f0] px-1.5 py-0.5 text-[10px] font-bold text-[#52605b]">
-                  {supplierMeta.totalCount}
-                </span>
-              ) : null}
-            </button>
+            {(
+              [
+                { id: "all", label: "All Suppliers" },
+                { id: "active", label: "Active" },
+                { id: "pending", label: "Waiting for supplier" },
+                { id: "pending_confirmation", label: "Awaiting confirmation" },
+                { id: "inactive", label: "Inactive" },
+                { id: "archived", label: "Archived" },
+              ] as Array<{ id: SupplierStatusFilter; label: string }>
+            ).map((tab) => {
+              const isActive = listMode === "suppliers" && statusFilter === tab.id;
+              const badgeCount = isActive ? supplierMeta?.totalCount : undefined;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setListMode("suppliers");
+                    setStatusFilter(tab.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer ${
+                    isActive
+                      ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                      : "text-[#68726d] hover:text-[#0b100e]"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {badgeCount != null && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none bg-[#e7f6f2] text-[#087f70]">
+                      {badgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => setListMode("drafts")}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[8px] px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer ${
                 listMode === "drafts"
-                  ? "bg-white text-[#10231d] shadow-xs font-semibold"
-                  : "text-[#68726d] hover:text-[#10231d]"
+                  ? "bg-white text-[#0b100e] shadow-xs font-semibold"
+                  : "text-[#68726d] hover:text-[#0b100e]"
               }`}
             >
-              <FileEdit className="h-3.5 w-3.5" />
-              Saved Drafts
-              {(draftMeta?.totalCount ?? 0) > 0 ? (
-                <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+              <span>Saved Drafts</span>
+              {(draftMeta?.totalCount ?? 0) > 0 && (
+                <span
+                  className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold leading-none ${
+                    listMode === "drafts"
+                      ? "bg-[#e7f6f2] text-[#087f70]"
+                      : "bg-[#fff9e6] text-[#b27b00]"
+                  }`}
+                >
                   {draftMeta?.totalCount}
                 </span>
-              ) : null}
+              )}
             </button>
           </div>
 
+          {/* Right Controls: Entity Picker, Search & Invitation Filter */}
           <div className="flex flex-wrap items-center gap-2.5">
             {!workspaceEnabled && legalEntities.length > 1 && (
               <Select
                 value={effectiveEntityId}
                 onValueChange={setSelectedEntityId}
               >
-                <SelectTrigger className="h-9 w-[200px] rounded-[10px] border-black/[0.08] bg-white text-[12px]">
+                <SelectTrigger className="h-9 w-[200px] rounded-[8px] border-black/[0.08] bg-white text-[13px]">
                   <SelectValue placeholder="Select legal entity" />
                 </SelectTrigger>
                 <SelectContent className="rounded-[10px]">
@@ -250,80 +399,56 @@ export function ExternalSuppliersTab({
                 placeholder={
                   listMode === "drafts"
                     ? "Search saved drafts..."
-                    : "Search name, contact, or email..."
+                    : "Search..."
                 }
-                className="h-9 w-full rounded-[10px] border border-black/[0.08] bg-white pl-9 pr-3 text-[13px] text-[#10231d] placeholder:text-[#84908a] focus:border-[#087f70] focus:outline-none"
+                className="h-9 w-full rounded-[8px] border border-black/[0.08] bg-white pl-9 pr-3 text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:border-[#087f70] focus:outline-none transition-colors"
               />
             </div>
+
+            {listMode === "suppliers" && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className={`h-9 px-3 rounded-[8px] border bg-white text-[13px] hover:bg-[#f9faf9] transition-colors flex items-center gap-2 cursor-pointer shrink-0 ${
+                      invitationFilter !== "all"
+                        ? "border-[#087f70]/40 text-[#087f70] font-medium"
+                        : "border-black/[0.08] text-[#0b100e]"
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#68726d]" />
+                    <span>Filter</span>
+                    <ChevronDown className="w-3 h-3 text-[#84908a]" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48 p-1">
+                  {(
+                    [
+                      { value: "all", label: "All Invitations" },
+                      { value: "sent", label: "Invitation sent" },
+                      { value: "expired", label: "Expired" },
+                      { value: "completed", label: "Submitted" },
+                      { value: "delivery_failed", label: "Delivery failed" },
+                      { value: "not_requested", label: "Not requested" },
+                    ] as const
+                  ).map((opt) => (
+                    <DropdownMenuItem
+                      key={opt.value}
+                      onClick={() => setInvitationFilter(opt.value)}
+                      className={`text-[12px] cursor-pointer ${
+                        invitationFilter === opt.value
+                          ? "font-semibold text-[#087f70]"
+                          : ""
+                      }`}
+                    >
+                      {opt.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
-
-        {/* Supplier Filters Row (only in Suppliers view) */}
-        {listMode === "suppliers" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] bg-[#fafcfb] px-4 py-3 sm:px-5 shrink-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "all", label: "All Statuses" },
-                  { id: "active", label: "Active" },
-                  { id: "pending", label: "Waiting for supplier" },
-                  { id: "pending_confirmation", label: "Awaiting confirmation" },
-                  { id: "inactive", label: "Inactive" },
-                  { id: "archived", label: "Archived" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
-                    statusFilter === tab.id
-                      ? "bg-[#087f70] text-white font-semibold"
-                      : "border border-black/[0.08] bg-white text-[#52605b] hover:border-[#087f70]/40 hover:text-[#10231d]"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#68726d]">
-                Invitation:
-              </span>
-              <Select
-                value={invitationFilter}
-                onValueChange={(value) =>
-                  setInvitationFilter(value as InvitationStatusFilter)
-                }
-              >
-                <SelectTrigger className="h-8 w-[170px] rounded-[8px] border-black/[0.08] bg-white text-[12px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-[10px]">
-                  <SelectItem value="all" className="text-[12px]">
-                    All Invitations
-                  </SelectItem>
-                  <SelectItem value="sent" className="text-[12px]">
-                    Invitation sent
-                  </SelectItem>
-                  <SelectItem value="expired" className="text-[12px]">
-                    Expired
-                  </SelectItem>
-                  <SelectItem value="completed" className="text-[12px]">
-                    Submitted
-                  </SelectItem>
-                  <SelectItem value="delivery_failed" className="text-[12px]">
-                    Delivery failed
-                  </SelectItem>
-                  <SelectItem value="not_requested" className="text-[12px]">
-                    Not requested
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        )}
 
         {/* Table Body */}
         <div className="flex-1 overflow-auto">
@@ -385,11 +510,36 @@ export function ExternalSuppliersTab({
               <table className="w-full min-w-[780px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-black/[0.06] text-[11px] font-bold uppercase tracking-wider text-[#84908a]">
-                    <th className="px-5 py-3.5">SUPPLIER</th>
-                    <th className="px-5 py-3.5">CONTACT &amp; CATEGORY</th>
-                    <th className="px-5 py-3.5">BANK ACCOUNT</th>
-                    <th className="px-5 py-3.5">SUPPLIER STATUS</th>
-                    <th className="px-5 py-3.5">INVITATION</th>
+                    <SortableHeader
+                      title="SUPPLIER"
+                      sortKey="name"
+                      currentSort={supplierSort}
+                      onSort={handleSupplierSort}
+                    />
+                    <SortableHeader
+                      title="CONTACT & CATEGORY"
+                      sortKey="email"
+                      currentSort={supplierSort}
+                      onSort={handleSupplierSort}
+                    />
+                    <SortableHeader
+                      title="BANK ACCOUNT"
+                      sortKey="bank"
+                      currentSort={supplierSort}
+                      onSort={handleSupplierSort}
+                    />
+                    <SortableHeader
+                      title="SUPPLIER STATUS"
+                      sortKey="status"
+                      currentSort={supplierSort}
+                      onSort={handleSupplierSort}
+                    />
+                    <SortableHeader
+                      title="INVITATION"
+                      sortKey="invitation"
+                      currentSort={supplierSort}
+                      onSort={handleSupplierSort}
+                    />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-black/[0.04] text-[13px]">
@@ -531,10 +681,30 @@ export function ExternalSuppliersTab({
             <table className="w-full min-w-[680px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-black/[0.06] text-[11px] font-bold uppercase tracking-wider text-[#84908a]">
-                  <th className="px-5 py-3.5">DRAFT SUPPLIER</th>
-                  <th className="px-5 py-3.5">CONTACT EMAIL</th>
-                  <th className="px-5 py-3.5">SETUP METHOD</th>
-                  <th className="px-5 py-3.5">LAST UPDATED</th>
+                  <SortableHeader
+                    title="DRAFT SUPPLIER"
+                    sortKey="name"
+                    currentSort={draftSort}
+                    onSort={handleDraftSort}
+                  />
+                  <SortableHeader
+                    title="CONTACT EMAIL"
+                    sortKey="email"
+                    currentSort={draftSort}
+                    onSort={handleDraftSort}
+                  />
+                  <SortableHeader
+                    title="SETUP METHOD"
+                    sortKey="method"
+                    currentSort={draftSort}
+                    onSort={handleDraftSort}
+                  />
+                  <SortableHeader
+                    title="LAST UPDATED"
+                    sortKey="updatedAt"
+                    currentSort={draftSort}
+                    onSort={handleDraftSort}
+                  />
                 </tr>
               </thead>
               <tbody className="divide-y divide-black/[0.04] text-[13px]">
@@ -577,37 +747,15 @@ export function ExternalSuppliersTab({
         </div>
 
         {/* Pagination Footer */}
-        {effectiveEntityId && totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-black/[0.06] px-5 py-3 text-[12px] text-[#68726d] shrink-0">
-            <span>
-              Page <strong>{currentPage}</strong> of{" "}
-              <strong>{totalPages}</strong> ({totalCount} total)
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="h-8 gap-1 rounded-[8px] text-[12px]"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="h-8 gap-1 rounded-[8px] text-[12px]"
-              >
-                Next
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+        {effectiveEntityId && totalCount > 0 && (
+          <Pagination
+            total={totalCount}
+            page={currentPage}
+            perPage={pageSize}
+            totalPages={totalPages}
+            onPage={setPage}
+            onPerPage={setPageSize}
+          />
         )}
       </div>
     </div>

@@ -1,5 +1,10 @@
 import { invalidateVendorManagement } from "@/queries/vendors/cache";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
 import { useAxios } from "@/hooks/useAxios";
 import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
@@ -361,6 +366,7 @@ export function useExternalPayees(
         },
       };
     },
+    placeholderData: keepPreviousData,
     enabled: enabled && Boolean(legalEntityId) && legalEntityId !== "all",
   });
 }

@@ -8,7 +8,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ProcurementPageHeader } from "@/components/procurement/ProcurementWorkspace";
 import {
   type LegalEntityInput,
   useCreateLegalEntity,
@@ -100,7 +99,7 @@ function LegalEntitiesPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<LegalEntityInput>(emptyForm);
   const { data, isLoading, error } = useLegalEntities();
-  const { data: currencyData } = useCurrencies();
+  const { data: currencyData } = useCurrencies({ enabled: open });
   const createEntity = useCreateLegalEntity();
   const setDefault = useSetDefaultLegalEntity();
   const setStatus = useSetLegalEntityStatus();
@@ -134,15 +133,9 @@ function LegalEntitiesPage() {
 
   return (
     <div className="space-y-6 pb-12 h-full">
-      <ProcurementPageHeader 
-        title="Legal Entities" 
-        description="Entity readiness and base currency control procurement and accounting workflows."
-        action={{ label: "Add entity", onClick: () => setOpen(true) }}
-      />
-
-      <div className="sm:hidden mb-4">
-        <Button onClick={() => setOpen(true)} className="w-full bg-[#087f70] text-white hover:bg-[#076b5e] rounded-[10px] h-10 text-[13px] font-semibold">
-          <Plus className="mr-2 size-4" /> Add entity
+      <div className="flex items-center justify-end">
+        <Button onClick={() => setOpen(true)} className="bg-[#087f70] text-white hover:bg-[#076b5e] rounded-[8px] h-9 px-4 text-[13px] font-semibold cursor-pointer">
+          <Plus className="mr-1.5 size-4" /> Add entity
         </Button>
       </div>
 

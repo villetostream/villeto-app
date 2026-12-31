@@ -1,6 +1,7 @@
 "use client";
 import { workspaceQueryKey } from "@/features/entity-workspace/store";
-
+import { QUERY_KEYS } from "@/shared/lib/query/keys";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 
 import { useParams, useRouter } from "next/navigation";
@@ -77,8 +78,14 @@ function DeleteExpenseReportPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const response = await axios.get(`reports/${reportId}`);
-      const data = response.data.data as ReportDetail;
+      const data = await queryClient.fetchQuery({
+        queryKey: workspaceQueryKey(QUERY_KEYS.expenses.report(reportId)),
+        staleTime: STALE_TIMES.LIVE,
+        queryFn: async () => {
+          const response = await axios.get(`reports/${reportId}`);
+          return (response.data?.data ?? response.data) as ReportDetail;
+        },
+      });
       setReportDetail(data);
       setSelectedIds(new Set());
       return data;

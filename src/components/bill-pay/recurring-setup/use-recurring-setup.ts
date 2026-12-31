@@ -2,7 +2,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useRecurringEntity } from "@/features/bill-pay/recurring/use-recurring-entity";
-import { useEligibleInvoiceVendors } from "@/features/bill-pay/intake/manual/queries";
+import {
+  useEligibleInvoiceVendors,
+  useExternalPayees,
+  type EligibleInvoiceVendor,
+} from "@/features/bill-pay/intake/manual/queries";
+import {
+  EXTERNAL_SUPPLIER_STATUS_META,
+  normalizeExternalSupplierStatus,
+} from "@/features/bill-pay/external-payees/status";
+import type { ExternalPayeeBillSummary } from "@/queries/bill-pay/invoices";
 import {
   useCreateRecurring,
   useUpdateRecurring,
@@ -50,9 +59,19 @@ export function useRecurringSetupState({
     ),
     selectedEntityId = entity.id;
   const vendors = useEligibleInvoiceVendors(selectedEntityId);
+  const externalPayees = useExternalPayees(
+    selectedEntityId,
+    "",
+    Boolean(selectedEntityId),
+  );
   const [vendorId, setVendorId] = useState(
     profile?.vendorId || initialValues?.vendorId || "",
   );
+  const [selectedSupplier, setSelectedSupplier] = useState<{
+    vendorId: string;
+    name: string;
+    badge?: string;
+  } | null>(null);
   const [billingMode, setBillingMode] = useState<
     "invoice_driven" | "schedule_generated"
   >(profile?.billingMode || "invoice_driven");
@@ -67,12 +86,63 @@ export function useRecurringSetupState({
   useEffect(() => {
     if (!profile && previous.current && previous.current !== selectedEntityId) {
       setVendorId("");
+      setSelectedSupplier(null);
       setPurchaseOrderId("");
       setSelectedPo(null);
       setPoRequired(false);
     }
     previous.current = selectedEntityId;
   }, [selectedEntityId, profile]);
+
+  const matchedRegisteredVendor = (vendors.data?.vendors ?? []).find(
+    (v) => v.vendorId === vendorId,
+  );
+  const matchedExternalPayee = (externalPayees.data?.data ?? []).find(
+    (p) => Boolean(p.vendorId) && p.vendorId === vendorId,
+  );
+  const selectedSupplierName =
+    matchedRegisteredVendor?.name ||
+    matchedExternalPayee?.name ||
+    (selectedSupplier?.vendorId === vendorId ? selectedSupplier.name : "") ||
+    (profile?.vendorId === vendorId ? profile.vendorName || "" : "");
+  const selectedSupplierBadge = matchedRegisteredVendor
+    ? "Villeto Network"
+    : matchedExternalPayee
+      ? `External · ${EXTERNAL_SUPPLIER_STATUS_META[matchedExternalPayee.status].label}`
+      : selectedSupplier?.vendorId === vendorId
+        ? selectedSupplier.badge
+        : undefined;
+
+  function selectVendor(vendor: EligibleInvoiceVendor) {
+    setVendorId(vendor.vendorId);
+    setSelectedSupplier({
+      vendorId: vendor.vendorId,
+      name: vendor.name,
+      badge: "Villeto Network",
+    });
+    setPurchaseOrderId("");
+    setSelectedPo(null);
+    setPoRequired(false);
+  }
+
+  function selectExternalSupplier(payee: ExternalPayeeBillSummary) {
+    if (!payee.vendorId) {
+      toast.error(
+        "This external supplier does not have a linked vendor ID yet. Add a new external supplier to use in recurring bills.",
+      );
+      return;
+    }
+    const status = normalizeExternalSupplierStatus(payee.status);
+    setVendorId(payee.vendorId);
+    setSelectedSupplier({
+      vendorId: payee.vendorId,
+      name: payee.name,
+      badge: `External · ${EXTERNAL_SUPPLIER_STATUS_META[status].label}`,
+    });
+    setPurchaseOrderId("");
+    setSelectedPo(null);
+    setPoRequired(false);
+  }
   const [description, setDescription] = useState(
     profile?.description || initialValues?.description || "",
   );
@@ -83,7 +153,10 @@ export function useRecurringSetupState({
     profile?.cadence || "monthly",
   );
   const [firstDate, setFirstDate] = useState(
-    profile?.firstExpectedInvoiceDate || initialValues?.firstDate || "",
+    profile?.firstBillingDate ||
+      profile?.firstExpectedInvoiceDate ||
+      initialValues?.firstDate ||
+      "",
   );
   const [endDate, setEndDate] = useState(profile?.endDate || "");
   const [expectedAmount, setExpectedAmount] = useState(
@@ -136,7 +209,7 @@ export function useRecurringSetupState({
       billingReference: billingReference.trim() || null,
       purchaseOrderId: purchaseOrderId || null,
       cadence,
-      firstExpectedInvoiceDate: firstDate,
+      firstBillingDate: firstDate,
       endDate: endDate || null,
       expectedAmount: expectedAmount || null,
       variancePercent:
@@ -170,6 +243,10 @@ export function useRecurringSetupState({
     vendors,
     vendorId,
     setVendorId,
+    selectedSupplierName,
+    selectedSupplierBadge,
+    selectVendor,
+    selectExternalSupplier,
     billingMode,
     setBillingMode,
     purchaseOrderId,

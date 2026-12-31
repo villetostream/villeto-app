@@ -1,5 +1,7 @@
 "use client";
 import { useEntityWorkspaceStore, workspaceQueryKey } from "@/features/entity-workspace/store";
+import { QUERY_KEYS } from "@/shared/lib/query/keys";
+import { STALE_TIMES } from "@/lib/constants/stale-times";
 import { useWorkspaceUnsavedChanges } from "@/features/entity-workspace/hooks";
 
 import withPermissions from "@/components/permissions/permission-protected-routes";
@@ -179,33 +181,52 @@ function EditReportPage() {
   // Confirmation state for Report Deletion
   const [isDeleteReportModalOpen, setIsDeleteReportModalOpen] = useState(false);
 
-  // Fetch data on mount
+  // Fetch data on mount (reusing shared React Query caches for categories and report details)
   useEffect(() => {
     const fetchData = async () => {
       try {
         setIsLoading(true);
 
-        // 1. Fetch Categories
-        const categoriesResponse = await axios.get<{ data: ExpenseCategory[] }>(
-          API_KEYS.EXPENSE.CATEGORIES_WITH_POLICIES,
-        );
-        if (categoriesResponse.data?.data) {
-          setCategories(categoriesResponse.data.data);
+        // 1. Fetch Categories from shared 30-min React Query cache
+        const categoriesPayload = await queryClient.fetchQuery({
+          queryKey: workspaceQueryKey([
+            ...QUERY_KEYS.expenses.categories,
+            "with-policies",
+          ]),
+          staleTime: STALE_TIMES.STATIC,
+          queryFn: async () =>
+            (
+              await axios.get<{ data: ExpenseCategory[] }>(
+                API_KEYS.EXPENSE.CATEGORIES_WITH_POLICIES,
+              )
+            ).data,
+        });
+        if (categoriesPayload?.data) {
+          setCategories(categoriesPayload.data);
         }
 
-        // 2. Fetch Report Details
+        // 2. Fetch Report Details from shared React Query cache
         let reportData;
         if (isResubmitMode) {
-          const reportResponse = await axios.get<any>(
-            `${API_KEYS.EXPENSE.PERSONAL_EXPENSES}/${reportId}`,
-          );
-          reportData = reportResponse.data?.data || {};
+          reportData = await queryClient.fetchQuery({
+            queryKey: workspaceQueryKey(QUERY_KEYS.expenses.report(reportId)),
+            staleTime: STALE_TIMES.LIVE,
+            queryFn: async () => {
+              const reportResponse = await axios.get<any>(
+                `${API_KEYS.EXPENSE.PERSONAL_EXPENSES}/${reportId}`,
+              );
+              return reportResponse.data?.data || {};
+            },
+          });
         } else {
-          const reportResponse = await axios.get<any>(
-            `reports/drafts/${reportId}`,
-          );
+          const draftPayload = await queryClient.fetchQuery({
+            queryKey: workspaceQueryKey(["expenses", "draft", reportId]),
+            staleTime: STALE_TIMES.LIVE,
+            queryFn: async () =>
+              (await axios.get<any>(`reports/drafts/${reportId}`)).data,
+          });
           // Handle double-nested data if present
-          const innerData = reportResponse.data?.data || {};
+          const innerData = draftPayload?.data || {};
           reportData = innerData.data ? innerData.data : innerData;
         }
 
@@ -220,7 +241,7 @@ function EditReportPage() {
             // or we get categoryName directly in others.
             const categoryName =
               e.categoryName ||
-              categoriesResponse.data?.data?.find(
+              categoriesPayload?.data?.find(
                 (c: ExpenseCategory) => c.categoryId === e.expenseCategoryId,
               )?.name ||
               "Uncategorized";

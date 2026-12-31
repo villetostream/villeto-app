@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OwnershipScopeBadge } from "@/components/accounting/OwnershipScopeBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
@@ -100,8 +101,10 @@ export function OverviewScreen() {
               Legal Entities Overview
             </h2>
             <p className="mt-1 text-xs text-[#68726d]">
-              Each entity maintains its own chart of accounts, fiscal calendar,
-              and currency.
+              All legal entities share the Organization Master Chart of Accounts
+              (codes, names, classifications, hierarchy), while managing account
+              availability, mappings, posting rules, banks, tax, currency, and
+              ledgers independently.
             </p>
           </div>
           <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-medium text-amber-800">
@@ -685,12 +688,15 @@ export function EntitySettingsScreen() {
     <div className="rounded-2xl border border-black/[0.07] bg-white p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] pb-4">
         <div>
-          <h2 className="text-base font-semibold text-[#10231d]">
-            Accounting Settings — {entity.legalName}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-[#10231d]">
+              Accounting Settings — {entity.legalName}
+            </h2>
+            <OwnershipScopeBadge scope="legal_entity" />
+          </div>
           <p className="mt-0.5 text-xs text-[#68726d]">
-            Controls currency, cutover date, approvals, and dimensions for this
-            entity only.
+            Controls functional currency, fiscal period scope, cutover date,
+            approvals, and dimensions for this legal entity.
           </p>
         </div>
         <span className="rounded-full bg-[#edf7f4] px-3 py-1 text-xs font-semibold text-primary">
@@ -748,6 +754,37 @@ export function EntitySettingsScreen() {
           <p className="text-[11px] text-[#68726d]">
             Transactions dated before this cutover will not generate ledger
             entries.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label className="text-xs font-semibold text-[#10231d]">
+            Fiscal Period Scope
+          </Label>
+          <Select
+            value={settings.fiscalPeriodScope ?? "LEGAL_ENTITY"}
+            disabled={disabled}
+            onValueChange={(val) =>
+              update({
+                fiscalPeriodScope: val as "LEGAL_ENTITY" | "SHARED_LEDGER",
+              })
+            }
+          >
+            <SelectTrigger className="h-10 w-full rounded-xl border-black/[0.08] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="LEGAL_ENTITY">
+                Legal entity (independent close calendar)
+              </SelectItem>
+              <SelectItem value="SHARED_LEDGER">
+                Shared ledger (organization-aligned close calendar)
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-[#68726d]">
+            Choose whether fiscal periods are controlled per legal entity or
+            shared across the organization ledger.
           </p>
         </div>
 

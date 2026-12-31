@@ -37,8 +37,10 @@ export function useRecurringReviews(
   legalEntityId: string,
   status: ReviewStatus,
   page: number,
+  limit = 20,
 ) {
   const api = useAxios();
+  const safeLimit = Math.min(100, Math.max(1, limit));
   return useQuery({
     queryKey: workspaceQueryKey([
       "bill-pay",
@@ -47,12 +49,13 @@ export function useRecurringReviews(
       legalEntityId,
       status,
       page,
+      safeLimit,
     ]),
     queryFn: async ({ signal }) =>
       unwrap<PaginatedResult<ReviewSummary>>(
         (
           await api.get("/bill-pay/recurring-invoice-reviews", {
-            params: { legalEntityId, status, page, limit: 20 },
+            params: { legalEntityId, status, page, limit: safeLimit },
             signal,
           })
         ).data,
@@ -60,6 +63,7 @@ export function useRecurringReviews(
     enabled: Boolean(legalEntityId && legalEntityId !== "all"),
     retry: false,
     staleTime: 30000,
+    placeholderData: (previousData) => previousData,
   });
 }
 export function useRecurringReview(invoiceId: string, enabled = true) {

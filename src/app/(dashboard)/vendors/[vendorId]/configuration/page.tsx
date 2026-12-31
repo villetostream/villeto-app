@@ -69,7 +69,7 @@ function VendorConfigurationPage() {
 
   // Use the exact same cached queries as the Profile page to avoid duplicate/blocking requests
   const { data: vendorResponse, isLoading: isVendorLoading } =
-    useVendorNetworkDetail(vendorId);
+    useVendorNetworkDetail(vendorId, { enabled: !fromMaster });
   const { data: masterResponse, isLoading: isMasterLoading } =
     useMasterVendorDetail(vendorId, fromMaster && canManageMasterList);
   const { data: vendorSites = [] } = useVendorSitesV2(vendorId);

@@ -1,19 +1,26 @@
 "use client";
-import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 
+import { useTransactionLegalEntities } from "@/features/entity-workspace/hooks";
 import { useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Search, Plus, MoreHorizontal, Settings2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
+  Download,
+  Search,
+  Plus,
+  MoreHorizontal,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { DataTable } from "@/components/datatable";
-import { useDataTable } from "@/components/datatable/useDataTable";
-import { createColumnHelper } from "@tanstack/react-table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Pagination } from "@/components/ui/custom-pagination";
+import { Skeleton } from "@/components/ui/skeleton";
 import { MailboxConnectionsSettings } from "@/components/bill-pay/MailboxConnectionsSettings";
 import { toast } from "sonner";
 import withPermissions from "@/components/permissions/permission-protected-routes";
 import { useAuthorizationPolicies } from "@/features/auth/use-authorization-policies";
+import exportCSV from "@/lib/exportCSV";
 
 import {
   useGetFundingAccounts,
@@ -23,7 +30,6 @@ import {
   FundingAccount,
   ApprovalRule,
 } from "@/queries/bill-pay";
-import { format } from "date-fns";
 import {
   Dialog,
   DialogContent,
@@ -43,15 +49,47 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 
-const fundingColumnHelper = createColumnHelper<FundingAccount>();
-const approvalRuleColumnHelper = createColumnHelper<ApprovalRule>();
+type FundingSortKey = "name" | "accountType" | "maskedIdentifier" | "currency" | "isActive";
+type RuleSortKey = "minimumAmount" | "maximumAmount" | "requiredApprovals" | "requireDistinctFromCreator" | "isActive";
+
+function SortableHeader<K extends string>({
+  title,
+  sortKey,
+  currentSort,
+  onSort,
+}: {
+  title: string;
+  sortKey: K;
+  currentSort: { key: K; direction: "asc" | "desc" } | null;
+  onSort: (key: K) => void;
+}) {
+  const isSorted = currentSort?.key === sortKey;
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      className="py-3.5 px-5 bg-white sticky top-0 z-10 whitespace-nowrap select-none cursor-pointer group hover:text-[#0b100e] transition-colors"
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <span className={isSorted ? "text-[#0b100e]" : ""}>{title}</span>
+        {isSorted ? (
+          currentSort.direction === "asc" ? (
+            <ArrowUp className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3.5 h-3.5 text-[#087f70] shrink-0" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3.5 h-3.5 text-[#84908a]/50 group-hover:text-[#0b100e] transition-colors shrink-0" />
+        )}
+      </div>
+    </th>
+  );
+}
 
 function BillPaySettingsPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const policies = useAuthorizationPolicies();
 
-  const [activeTab, setActiveTab] = useState(() => {
+  const [activeTab, setActiveTab] = useState<"funding" | "rules" | "mailboxes">(() => {
     const tabQuery = searchParams.get("tab");
     if (tabQuery === "mailboxes" && policies.billPay.canViewMailboxConnections)
       return "mailboxes";
@@ -78,35 +116,45 @@ function BillPaySettingsPage() {
   const [reqApprovals, setReqApprovals] = useState("1");
   const [reqDistinct, setReqDistinct] = useState(true);
 
-  // Data Tables Props
-  const fundingTableProps = useDataTable({
-    initialPage: 1,
-    totalItems: 0,
-    manualSorting: false,
-    manualFiltering: true,
-    manualPagination: true,
-  });
+  // Table states (keyed by legalEntityId so switching entity resets to page 1 cleanly)
+  const [fundingSearch, setFundingSearch] = useState("");
+  const [fundingPageByEntity, setFundingPageByEntity] = useState<Record<string, number>>({});
+  const [fundingPageSize, setFundingPageSize] = useState(20);
+  const [fundingSort, setFundingSort] = useState<{
+    key: FundingSortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
 
-  const ruleTableProps = useDataTable({
-    initialPage: 1,
-    totalItems: 0,
-    manualSorting: false,
-    manualFiltering: true,
-    manualPagination: true,
-  });
+  const [rulePageByEntity, setRulePageByEntity] = useState<Record<string, number>>({});
+  const [rulePageSize, setRulePageSize] = useState(20);
+  const [ruleSort, setRuleSort] = useState<{
+    key: RuleSortKey;
+    direction: "asc" | "desc";
+  } | null>(null);
 
-  // Queries
+  const fundingPage = fundingPageByEntity[legalEntityId] ?? 1;
+  const setFundingPage = (nextPage: number) =>
+    setFundingPageByEntity((prev) => ({ ...prev, [legalEntityId]: nextPage }));
+
+  const rulePage = rulePageByEntity[legalEntityId] ?? 1;
+  const setRulePage = (nextPage: number) =>
+    setRulePageByEntity((prev) => ({ ...prev, [legalEntityId]: nextPage }));
+
+  const hasClientFundingSearch = Boolean(fundingSearch.trim());
+
   const { data: fundingData, isLoading: fundingLoading } =
     useGetFundingAccounts(
       legalEntityId,
-      fundingTableProps.page,
-      fundingTableProps.pageSize,
+      hasClientFundingSearch ? 1 : fundingPage,
+      hasClientFundingSearch ? 100 : fundingPageSize,
+      { enabled: activeTab === "funding" },
     );
 
   const { data: rulesData, isLoading: rulesLoading } = useGetApprovalRules(
     legalEntityId,
-    ruleTableProps.page,
-    ruleTableProps.pageSize,
+    rulePage,
+    rulePageSize,
+    { enabled: activeTab === "rules" },
   );
 
   const createFundingMutation = useCreateFundingAccount();
@@ -127,7 +175,7 @@ function BillPaySettingsPage() {
       setFundingName("");
       setMaskedIdentifier("");
       setExternalReference("");
-    } catch (e) {
+    } catch {
       toast.error("Failed to create funding account");
     }
   };
@@ -145,301 +193,444 @@ function BillPaySettingsPage() {
       setShowAddRule(false);
       setMinAmount("");
       setMaxAmount("");
-    } catch (e) {
+    } catch {
       toast.error("Failed to create approval rule");
     }
   };
 
-  // Columns for Funding Accounts
-  const fundingColumns = useMemo(
-    () => [
-      fundingColumnHelper.accessor("name", {
-        header: "ACCOUNT NAME",
-        cell: (info) => (
-          <p className="font-bold text-[#0b100e]">{info.getValue()}</p>
-        ),
-      }),
-      fundingColumnHelper.accessor("accountType", {
-        header: "TYPE",
-        cell: (info) => (
-          <p className="text-[#68726d] font-medium">{info.getValue()}</p>
-        ),
-      }),
-      fundingColumnHelper.accessor("maskedIdentifier", {
-        header: "ACCOUNT NUMBER",
-        cell: (info) => (
-          <p className="text-[#68726d] tracking-wide">
-            ***{info.getValue()?.slice(-4)}
-          </p>
-        ),
-      }),
-      fundingColumnHelper.accessor("currency", {
-        header: "CURRENCY",
-        cell: (info) => (
-          <p className="text-[#68726d] font-bold">{info.getValue()}</p>
-        ),
-      }),
-      fundingColumnHelper.accessor("isActive", {
-        header: "STATUS",
-        cell: (info) => (
-          <StatusBadge
-            status={info.getValue() ? "active" : "inactive"}
-            label={info.getValue() ? "Active" : "Inactive"}
-          />
-        ),
-      }),
-      fundingColumnHelper.display({
-        id: "actions",
-        header: "ACTION",
-        enableHiding: false,
-        cell: () => (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-[#68726d] hover:text-[#0b100e]"
-          >
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        ),
-      }),
-    ],
-    [],
-  );
-
-  // Columns for Approval Rules
-  const ruleColumns = useMemo(
-    () => [
-      approvalRuleColumnHelper.accessor("minimumAmount", {
-        header: "MIN AMOUNT",
-        cell: (info) => (
-          <p className="font-bold text-[#0b100e]">
-            ₦
-            {parseFloat(info.getValue() || "0").toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-            })}
-          </p>
-        ),
-      }),
-      approvalRuleColumnHelper.accessor("maximumAmount", {
-        header: "MAX AMOUNT",
-        cell: (info) => (
-          <p className="font-bold text-[#0b100e]">
-            {info.getValue()
-              ? `₦${parseFloat(info.getValue() || "0").toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-              : "No Limit"}
-          </p>
-        ),
-      }),
-      approvalRuleColumnHelper.accessor("requiredApprovals", {
-        header: "REQUIRED APPROVALS",
-        cell: (info) => (
-          <p className="text-[#68726d] font-medium">
-            {info.getValue()} Approver(s)
-          </p>
-        ),
-      }),
-      approvalRuleColumnHelper.accessor("requireDistinctFromCreator", {
-        header: "DISTINCT CREATOR",
-        cell: (info) => (
-          <p className="text-[#68726d] font-medium">
-            {info.getValue() ? "Yes" : "No"}
-          </p>
-        ),
-      }),
-      approvalRuleColumnHelper.accessor("isActive", {
-        header: "STATUS",
-        cell: (info) => (
-          <StatusBadge
-            status={info.getValue() ? "active" : "inactive"}
-            label={info.getValue() ? "Active" : "Inactive"}
-          />
-        ),
-      }),
-      approvalRuleColumnHelper.display({
-        id: "actions",
-        header: "ACTION",
-        enableHiding: false,
-        cell: () => (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-[#68726d] hover:text-[#0b100e]"
-          >
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        ),
-      }),
-    ],
-    [],
-  );
-
   const displayFunding = useMemo(() => {
-    let data = (fundingData as any)?.data || [];
-    if (fundingTableProps.globalSearch) {
-      const q = fundingTableProps.globalSearch.toLowerCase();
-      data = data.filter((p: FundingAccount) =>
-        p.name?.toLowerCase().includes(q),
-      );
+    let list: FundingAccount[] =
+      (fundingData as { data?: FundingAccount[] } | undefined)?.data || [];
+    if (fundingSearch.trim()) {
+      const q = fundingSearch.toLowerCase().trim();
+      list = list.filter((p) => p.name?.toLowerCase().includes(q));
     }
-    return data;
-  }, [fundingData, fundingTableProps.globalSearch]);
+    if (fundingSort) {
+      list = [...list].sort((a, b) => {
+        let valA: string | number = "";
+        let valB: string | number = "";
+        if (fundingSort.key === "name") {
+          valA = (a.name || "").toLowerCase();
+          valB = (b.name || "").toLowerCase();
+        } else if (fundingSort.key === "accountType") {
+          valA = (a.accountType || "").toLowerCase();
+          valB = (b.accountType || "").toLowerCase();
+        } else if (fundingSort.key === "maskedIdentifier") {
+          valA = a.maskedIdentifier || "";
+          valB = b.maskedIdentifier || "";
+        } else if (fundingSort.key === "currency") {
+          valA = a.currency || "";
+          valB = b.currency || "";
+        } else if (fundingSort.key === "isActive") {
+          valA = a.isActive ? 1 : 0;
+          valB = b.isActive ? 1 : 0;
+        }
+        if (valA < valB) return fundingSort.direction === "asc" ? -1 : 1;
+        if (valA > valB) return fundingSort.direction === "asc" ? 1 : -1;
+        return 0;
+      });
+    }
+    return list;
+  }, [fundingData, fundingSearch, fundingSort]);
 
   const displayRules = useMemo(() => {
-    return (rulesData as any)?.data || [];
-  }, [rulesData]);
+    const list: ApprovalRule[] =
+      (rulesData as { data?: ApprovalRule[] } | undefined)?.data || [];
+    if (!ruleSort) return list;
+    return [...list].sort((a, b) => {
+      let valA: number = 0;
+      let valB: number = 0;
+      if (ruleSort.key === "minimumAmount") {
+        valA = parseFloat(a.minimumAmount || "0");
+        valB = parseFloat(b.minimumAmount || "0");
+      } else if (ruleSort.key === "maximumAmount") {
+        valA = a.maximumAmount ? parseFloat(a.maximumAmount) : Number.MAX_SAFE_INTEGER;
+        valB = b.maximumAmount ? parseFloat(b.maximumAmount) : Number.MAX_SAFE_INTEGER;
+      } else if (ruleSort.key === "requiredApprovals") {
+        valA = Number(a.requiredApprovals || 0);
+        valB = Number(b.requiredApprovals || 0);
+      } else if (ruleSort.key === "requireDistinctFromCreator") {
+        valA = a.requireDistinctFromCreator ? 1 : 0;
+        valB = b.requireDistinctFromCreator ? 1 : 0;
+      } else if (ruleSort.key === "isActive") {
+        valA = a.isActive ? 1 : 0;
+        valB = b.isActive ? 1 : 0;
+      }
+      if (valA < valB) return ruleSort.direction === "asc" ? -1 : 1;
+      if (valA > valB) return ruleSort.direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [rulesData, ruleSort]);
+
+  const fundingMeta = (fundingData as { meta?: { totalCount?: number; totalPages?: number } } | undefined)?.meta;
+  const fundingTotal = hasClientFundingSearch
+    ? displayFunding.length
+    : (fundingMeta?.totalCount ?? displayFunding.length);
+  const fundingTotalPages = Math.max(
+    1,
+    hasClientFundingSearch
+      ? Math.ceil(fundingTotal / fundingPageSize)
+      : (fundingMeta?.totalPages ?? Math.ceil(fundingTotal / fundingPageSize)),
+  );
+  const pagedFunding = hasClientFundingSearch
+    ? displayFunding.slice(
+        (fundingPage - 1) * fundingPageSize,
+        fundingPage * fundingPageSize,
+      )
+    : displayFunding;
+
+  const ruleMeta = (rulesData as { meta?: { totalCount?: number; totalPages?: number } } | undefined)?.meta;
+  const ruleTotal = ruleMeta?.totalCount ?? displayRules.length;
+  const ruleTotalPages = Math.max(
+    1,
+    ruleMeta?.totalPages ?? Math.ceil(ruleTotal / rulePageSize),
+  );
+
+  const handleFundingSort = (key: FundingSortKey) => {
+    setFundingSort((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
+
+  const handleRuleSort = (key: RuleSortKey) => {
+    setRuleSort((curr) =>
+      curr?.key === key
+        ? curr.direction === "asc"
+          ? { key, direction: "desc" }
+          : null
+        : { key, direction: "asc" },
+    );
+  };
 
   return (
-    <div className="flex flex-col h-full pb-2 min-h-0 overflow-hidden">
-      <div className="flex justify-between items-center mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#10231d]">
-            Bill Pay Settings
-          </h1>
-          <p className="text-sm text-[#68726d] mt-1">
-            Manage funding accounts and approval rules.
-          </p>
+    <div className="space-y-6 flex-1 flex flex-col min-h-0 overflow-hidden h-full">
+      {/* Top Switcher & Action */}
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="inline-flex rounded-[12px] border border-black/[0.06] bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)] overflow-x-auto max-w-full">
+          <button
+            type="button"
+            onClick={() => setActiveTab("funding")}
+            className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === "funding"
+                ? "bg-[#087f70] text-white shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]"
+            }`}
+          >
+            Funding Accounts
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("rules")}
+            className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === "rules"
+                ? "bg-[#087f70] text-white shadow-xs"
+                : "text-[#68726d] hover:text-[#10231d]"
+            }`}
+          >
+            Approval Rules
+          </button>
+          {policies.billPay.canViewMailboxConnections && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("mailboxes")}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === "mailboxes"
+                  ? "bg-[#087f70] text-white shadow-xs"
+                  : "text-[#68726d] hover:text-[#10231d]"
+              }`}
+            >
+              Mailbox Connections
+            </button>
+          )}
         </div>
+
+        {activeTab === "funding" && (
+          <Button
+            onClick={() => setShowAddFunding(true)}
+            className="bg-[#087f70] hover:bg-[#076b5e] text-white rounded-[8px] h-9 px-4 font-semibold text-[13px] flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Account
+          </Button>
+        )}
+
+        {activeTab === "rules" && (
+          <Button
+            onClick={() => setShowAddRule(true)}
+            className="bg-[#087f70] hover:bg-[#076b5e] text-white rounded-[8px] h-9 px-4 font-semibold text-[13px] flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Rule
+          </Button>
+        )}
       </div>
 
-      <div className="space-y-6 flex-1 flex flex-col min-h-0">
-        {/* Main Tabs */}
-        <Tabs
-          value={activeTab}
-          onValueChange={setActiveTab}
-          className="flex-1 flex flex-col min-h-0"
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 shrink-0">
-            <TabsList className="bg-[#f5f7f6] p-1 h-10 rounded-[10px] inline-flex max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap scrollbar-hide shrink-0 border border-black/[0.05]">
-              <TabsTrigger
-                value="funding"
-                className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-4 text-[13px] font-semibold h-full flex items-center"
-              >
-                Funding Accounts
-              </TabsTrigger>
-              <TabsTrigger
-                value="rules"
-                className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-4 text-[13px] font-semibold h-full flex items-center"
-              >
-                Approval Rules
-              </TabsTrigger>
-              {policies.billPay.canViewMailboxConnections && (
-                <TabsTrigger
-                  value="mailboxes"
-                  className="data-[state=active]:bg-white data-[state=active]:text-[#0b100e] data-[state=active]:shadow-sm text-[#68726d] rounded-[6px] px-4 text-[13px] font-semibold h-full flex items-center"
-                >
-                  Mailbox Connections
-                </TabsTrigger>
-              )}
-            </TabsList>
+      {/* Funding Accounts Tab */}
+      {activeTab === "funding" && (
+        <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-end gap-3 shrink-0">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-[#84908a] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={fundingSearch}
+                onChange={(e) => {
+                  setFundingSearch(e.target.value);
+                  setFundingPage(1);
+                }}
+                placeholder="Search..."
+                className="w-full h-9 pl-9 pr-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] text-[#0b100e] placeholder:text-[#84908a] focus:outline-none focus:border-[#087f70] transition-colors"
+              />
+            </div>
 
-            {activeTab === "funding" && (
-              <Button
-                onClick={() => setShowAddFunding(true)}
-                className="bg-[#087f70] hover:bg-[#076b5e] text-white rounded-[8px] h-9 px-4 font-semibold text-[13px] flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                Add Account
-              </Button>
-            )}
+            <button
+              type="button"
+              onClick={() => exportCSV(displayFunding, "funding-accounts")}
+              className="h-9 px-3 rounded-[8px] border border-black/[0.08] bg-white text-[13px] font-medium text-[#0b100e] hover:bg-[#f9faf9] transition-colors flex items-center gap-2 cursor-pointer shrink-0"
+            >
+              <Download className="w-3.5 h-3.5 text-[#68726d]" />
+              <span>Export CSV</span>
+            </button>
+          </div>
 
-            {activeTab === "rules" && (
-              <Button
-                onClick={() => setShowAddRule(true)}
-                className="bg-[#087f70] hover:bg-[#076b5e] text-white rounded-[8px] h-9 px-4 font-semibold text-[13px] flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                Add Rule
-              </Button>
+          <div className="flex-1 overflow-auto">
+            {fundingLoading ? (
+              <div className="p-5 space-y-3">
+                {[1, 2, 3, 4, 5].map((row) => (
+                  <Skeleton key={row} className="h-12 w-full rounded-[8px]" />
+                ))}
+              </div>
+            ) : pagedFunding.length === 0 ? (
+              <div className="py-20 px-6 text-center">
+                <p className="text-[15px] font-semibold text-[#0b100e]">
+                  No funding accounts found
+                </p>
+                <p className="text-[13px] text-[#68726d] mt-1">
+                  Add a bank account to fund your bill payments.
+                </p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-black/[0.06] text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
+                    <SortableHeader
+                      title="ACCOUNT NAME"
+                      sortKey="name"
+                      currentSort={fundingSort}
+                      onSort={handleFundingSort}
+                    />
+                    <SortableHeader
+                      title="TYPE"
+                      sortKey="accountType"
+                      currentSort={fundingSort}
+                      onSort={handleFundingSort}
+                    />
+                    <SortableHeader
+                      title="ACCOUNT NUMBER"
+                      sortKey="maskedIdentifier"
+                      currentSort={fundingSort}
+                      onSort={handleFundingSort}
+                    />
+                    <SortableHeader
+                      title="CURRENCY"
+                      sortKey="currency"
+                      currentSort={fundingSort}
+                      onSort={handleFundingSort}
+                    />
+                    <SortableHeader
+                      title="STATUS"
+                      sortKey="isActive"
+                      currentSort={fundingSort}
+                      onSort={handleFundingSort}
+                    />
+                    <th className="py-3.5 px-5 bg-white sticky top-0 z-10 text-right whitespace-nowrap">
+                      ACTION
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04]">
+                  {pagedFunding.map((acc) => (
+                    <tr
+                      key={acc.fundingAccountId}
+                      className="hover:bg-[#f9faf9] transition-colors text-[13px]"
+                    >
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
+                        {acc.name}
+                      </td>
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
+                        {acc.accountType}
+                      </td>
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] tracking-wide whitespace-nowrap">
+                        ***{acc.maskedIdentifier?.slice(-4)}
+                      </td>
+                      <td className="py-3.5 px-5 font-semibold text-[#68726d] whitespace-nowrap">
+                        {acc.currency}
+                      </td>
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        <StatusBadge
+                          status={acc.isActive ? "active" : "inactive"}
+                          label={acc.isActive ? "Active" : "Inactive"}
+                          className="border-transparent"
+                        />
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-[#68726d] hover:bg-[#f2f5f4] hover:text-[#0b100e] cursor-pointer"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </div>
 
-          {/* Funding Tab Content */}
-          <TabsContent
-            value="funding"
-            className="flex-1 flex flex-col min-h-0 mt-4 border-none outline-none"
-          >
-            <div className="flex-1 overflow-hidden">
-              <DataTable
-                data={displayFunding}
-                isLoading={fundingLoading}
-                manualPagination={true}
-                columns={fundingColumns as any}
-                paginationProps={{
-                  ...fundingTableProps.paginationProps,
-                  total:
-                    (fundingData as any)?.meta?.totalCount ||
-                    displayFunding.length,
-                }}
-                enableRowSelection={false}
-                enableColumnVisibility={false}
-                selectedDataIds={fundingTableProps.selectedDataIds}
-                setSelectedDataIds={fundingTableProps.setSelectedDataIds}
-                tableHeader={{
-                  actionButton: <></>,
-                  isSearchable: true,
-                  isExportable: true,
-                  isFilter: false,
-                  enableColumnVisibility: false,
-                  search: fundingTableProps.globalSearch,
-                  searchQuery: fundingTableProps.setGlobalSearch,
-                  filterProps: {
-                    title: "Filter",
-                    filterData: [],
-                    onFilter: () => fundingTableProps.setPage(1),
-                  },
-                  bulkActions: [],
-                }}
-              />
-            </div>
-          </TabsContent>
-
-          {/* Rules Tab Content */}
-          <TabsContent
-            value="rules"
-            className="flex-1 flex flex-col min-h-0 mt-4 border-none outline-none"
-          >
-            <div className="flex-1 overflow-hidden">
-              <DataTable
-                data={displayRules}
-                isLoading={rulesLoading}
-                manualPagination={true}
-                columns={ruleColumns as any}
-                paginationProps={{
-                  ...ruleTableProps.paginationProps,
-                  total:
-                    (rulesData as any)?.meta?.totalCount || displayRules.length,
-                }}
-                enableRowSelection={false}
-                enableColumnVisibility={false}
-                selectedDataIds={ruleTableProps.selectedDataIds}
-                setSelectedDataIds={ruleTableProps.setSelectedDataIds}
-                tableHeader={{
-                  actionButton: <></>,
-                  isSearchable: false,
-                  isExportable: false,
-                  isFilter: false,
-                  enableColumnVisibility: false,
-                  filterProps: {
-                    title: "Filter",
-                    filterData: [],
-                    onFilter: () => ruleTableProps.setPage(1),
-                  },
-                  bulkActions: [],
-                }}
-              />
-            </div>
-          </TabsContent>
-
-          {policies.billPay.canViewMailboxConnections && (
-            <TabsContent
-              value="mailboxes"
-              className="flex-1 flex flex-col min-h-0 mt-4 border-none outline-none"
-            >
-              <MailboxConnectionsSettings legalEntityId={legalEntityId} />
-            </TabsContent>
+          {fundingTotal > 0 && (
+            <Pagination
+              total={fundingTotal}
+              page={fundingPage}
+              perPage={fundingPageSize}
+              totalPages={fundingTotalPages}
+              onPage={setFundingPage}
+              onPerPage={setFundingPageSize}
+            />
           )}
-        </Tabs>
-      </div>
+        </div>
+      )}
+
+      {/* Approval Rules Tab */}
+      {activeTab === "rules" && (
+        <div className="flex-1 flex flex-col min-h-0 bg-white rounded-[16px] border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
+          <div className="flex-1 overflow-auto">
+            {rulesLoading ? (
+              <div className="p-5 space-y-3">
+                {[1, 2, 3, 4, 5].map((row) => (
+                  <Skeleton key={row} className="h-12 w-full rounded-[8px]" />
+                ))}
+              </div>
+            ) : displayRules.length === 0 ? (
+              <div className="py-20 px-6 text-center">
+                <p className="text-[15px] font-semibold text-[#0b100e]">
+                  No approval rules configured
+                </p>
+                <p className="text-[13px] text-[#68726d] mt-1">
+                  Add an approval rule to define payment authorization thresholds.
+                </p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-black/[0.06] text-[11px] font-bold text-[#84908a] uppercase tracking-wider">
+                    <SortableHeader
+                      title="MIN AMOUNT"
+                      sortKey="minimumAmount"
+                      currentSort={ruleSort}
+                      onSort={handleRuleSort}
+                    />
+                    <SortableHeader
+                      title="MAX AMOUNT"
+                      sortKey="maximumAmount"
+                      currentSort={ruleSort}
+                      onSort={handleRuleSort}
+                    />
+                    <SortableHeader
+                      title="REQUIRED APPROVALS"
+                      sortKey="requiredApprovals"
+                      currentSort={ruleSort}
+                      onSort={handleRuleSort}
+                    />
+                    <SortableHeader
+                      title="DISTINCT CREATOR"
+                      sortKey="requireDistinctFromCreator"
+                      currentSort={ruleSort}
+                      onSort={handleRuleSort}
+                    />
+                    <SortableHeader
+                      title="STATUS"
+                      sortKey="isActive"
+                      currentSort={ruleSort}
+                      onSort={handleRuleSort}
+                    />
+                    <th className="py-3.5 px-5 bg-white sticky top-0 z-10 text-right whitespace-nowrap">
+                      ACTION
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04]">
+                  {displayRules.map((rule) => (
+                    <tr
+                      key={rule.paymentApprovalRuleId}
+                      className="hover:bg-[#f9faf9] transition-colors text-[13px]"
+                    >
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
+                        ₦
+                        {parseFloat(rule.minimumAmount || "0").toLocaleString(
+                          undefined,
+                          { minimumFractionDigits: 2 },
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 font-semibold text-[#0b100e] whitespace-nowrap">
+                        {rule.maximumAmount
+                          ? `₦${parseFloat(rule.maximumAmount).toLocaleString(
+                              undefined,
+                              { minimumFractionDigits: 2 },
+                            )}`
+                          : "No Limit"}
+                      </td>
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
+                        {rule.requiredApprovals} Approver(s)
+                      </td>
+                      <td className="py-3.5 px-5 font-normal text-[#68726d] whitespace-nowrap">
+                        {rule.requireDistinctFromCreator ? "Yes" : "No"}
+                      </td>
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        <StatusBadge
+                          status={rule.isActive ? "active" : "inactive"}
+                          label={rule.isActive ? "Active" : "Inactive"}
+                          className="border-transparent"
+                        />
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-[#68726d] hover:bg-[#f2f5f4] hover:text-[#0b100e] cursor-pointer"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {ruleTotal > 0 && (
+            <Pagination
+              total={ruleTotal}
+              page={rulePage}
+              perPage={rulePageSize}
+              totalPages={ruleTotalPages}
+              onPage={setRulePage}
+              onPerPage={setRulePageSize}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Mailbox Connections Tab */}
+      {activeTab === "mailboxes" && policies.billPay.canViewMailboxConnections && (
+        <div className="flex-1 flex flex-col min-h-0 overflow-auto">
+          <MailboxConnectionsSettings legalEntityId={legalEntityId} />
+        </div>
+      )}
 
       {/* Add Funding Account Modal */}
       <Dialog open={showAddFunding} onOpenChange={setShowAddFunding}>
